@@ -727,18 +727,24 @@ func validateReferences(value any, defs map[string]any) error {
 		}
 		if props, ok := schema["properties"].(map[string]any); ok {
 			for _, child := range props {
-				if err := visit(child); err != nil { return err }
+				if err := visit(child); err != nil {
+					return err
+				}
 			}
 		}
 		for _, keyword := range []string{"items", "not"} {
 			if child, exists := schema[keyword]; exists {
-				if err := visit(child); err != nil { return err }
+				if err := visit(child); err != nil {
+					return err
+				}
 			}
 		}
 		for _, keyword := range []string{"allOf", "anyOf", "oneOf"} {
 			if branches, ok := schema[keyword].([]any); ok {
 				for _, child := range branches {
-					if err := visit(child); err != nil { return err }
+					if err := visit(child); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -750,19 +756,25 @@ func validateReferences(value any, defs map[string]any) error {
 		return nil
 	}
 	root, ok := value.(map[string]any)
-	if !ok { return ErrInvalidSchema }
+	if !ok {
+		return ErrInvalidSchema
+	}
 	if err := walkSchema(root); err != nil { return err }
 	for _, child := range defs {
 		obj, ok := child.(map[string]any)
 		if !ok { return ErrUnsupportedSchema }
-		if err := walkSchema(obj); err != nil { return err }
+		if err := walkSchema(obj); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func jsonEqualWithinBudget(a, b any, budget *evaluationBudget) (bool, error) {
 	budget.steps++
-	if budget.steps > MaxEvaluationSteps { return false, ErrEvaluationLimit }
+	if budget.steps > MaxEvaluationSteps {
+		return false, ErrEvaluationLimit
+	}
 	if x, ok := rational(a); ok {
 		y, ok := rational(b)
 		return ok && x.Cmp(y) == 0, nil
@@ -770,12 +782,18 @@ func jsonEqualWithinBudget(a, b any, budget *evaluationBudget) (bool, error) {
 	switch x := a.(type) {
 	case map[string]any:
 		y, ok := b.(map[string]any)
-		if !ok || len(x) != len(y) { return false, nil }
+		if !ok || len(x) != len(y) {
+			return false, nil
+		}
 		for key, value := range x {
 			other, exists := y[key]
-			if !exists { return false, nil }
+			if !exists {
+				return false, nil
+			}
 			equal, err := jsonEqualWithinBudget(value, other, budget)
-			if err != nil || !equal { return equal, err }
+			if err != nil || !equal {
+				return equal, err
+			}
 		}
 		return true, nil
 	case []any:
