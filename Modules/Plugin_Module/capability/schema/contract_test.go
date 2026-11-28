@@ -95,8 +95,8 @@ func TestResolverCompileContractRejectsAmbiguousCapabilityMetadata(t *testing.T)
 
 func TestResolverCompileContractUsesOnlyDeclarationSchemaReferences(t *testing.T) {
 	reader := &contractPackageReader{documents: map[string][]byte{
-		"schemas/declared-input.json":  []byte(`{"type":"object","required":["declared"],"properties":{"declared":{"type":"string"}},"additionalProperties":false}`),
-		"schemas/declared-output.json": []byte(`{"type":"object","required":["result"],"properties":{"result":{"type":"string"}},"additionalProperties":false}`),
+		"schemas/declared-input.json":  []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["declared"],"properties":{"declared":{"type":"string"}},"additionalProperties":false}`),
+		"schemas/declared-output.json": []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","required":["result"],"properties":{"result":{"type":"string"}},"additionalProperties":false}`),
 		"schemas/forged.json":          []byte(`{"type":"null"}`),
 	}}
 	resolver, _ := NewResolver(reader)
