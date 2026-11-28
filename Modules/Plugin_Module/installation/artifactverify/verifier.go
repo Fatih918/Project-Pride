@@ -98,7 +98,7 @@ type descriptor struct {
 		Value     string `json:"value"`
 	} `json:"digest"`
 	PlatformMetadata json.RawMessage `json:"platform_metadata"`
-	Signature struct {
+	Signature        struct {
 		Algorithm string `json:"algorithm"`
 		KeyID     string `json:"key_id"`
 		Value     string `json:"value"`
