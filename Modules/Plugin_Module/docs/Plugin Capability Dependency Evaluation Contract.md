@@ -143,7 +143,7 @@ PDEC-0001 does not define:
 
 ## 9. Conformance
 
-The conformance suite MUST verify required and optional missing states, compatible version matching, multiple candidate preservation, deterministic output, required-cycle diagnostics, and exclusion of optional-only cycles from cycle detection.
+The conformance suite MUST verify required and optional missing states, Core-owned dependency delegation, compatible version matching, multiple candidate preservation, deterministic output, required-cycle diagnostics, and exclusion of optional-only cycles from cycle detection.
 
 Run from the Plugin Module:
 
