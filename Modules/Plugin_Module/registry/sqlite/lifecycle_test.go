@@ -110,7 +110,6 @@ func TestLifecycleRepositoryCommitDesiredStateIsAtomicAndPreservesRuntimeObserva
 	}
 }
 
-
 func TestLifecycleRepositoryDisableRevokesRuntimeIntentWithoutFabricatingObservation(t *testing.T) {
 	repository, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
 	ctx := context.Background()
