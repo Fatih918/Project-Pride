@@ -31,6 +31,7 @@ type pageSnapshotPlugin struct {
 	Type                domain.PluginType
 	State               domain.PluginState
 	Capabilities        []domain.Capability
+	CapabilityContracts []domain.CapabilityContract
 	Available           bool
 	CompatibilityStatus string
 	StatusMessage       string
@@ -61,6 +62,7 @@ func snapshotDigest(plugins []domain.Plugin, filter string) (string, error) {
 			Type:                plugin.Type,
 			State:               plugin.State,
 			Capabilities:        plugin.Protected.Capabilities,
+			CapabilityContracts: plugin.Protected.CapabilityContracts,
 			Available:           plugin.Available,
 			CompatibilityStatus: plugin.Protected.CompatibilityStatus,
 			StatusMessage:       plugin.StatusMessage,
