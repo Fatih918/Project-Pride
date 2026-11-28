@@ -121,7 +121,7 @@ func (v *Verifier) Verify(ctx context.Context, staged installation.StagedArtifac
 		return installation.VerifiedArtifact{}, fmt.Errorf("%w: %v", ErrInvalidDescriptor, err)
 	}
 	if err := validateDescriptorEnvelopeProperties(staged.DescriptorJSON, d.SchemaVersion); err != nil {
-		return installation.VerifiedArtifact{}, fmt.Errorf("%w: %v", ErrInvalidDescriptor, err)
+		return installation.VerifiedArtifact{}, fmt.Errorf("%w: %w", ErrInvalidDescriptor, err)
 	}
 	if err := validateDescriptor(d, plugin); err != nil {
 		return installation.VerifiedArtifact{}, err
