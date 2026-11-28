@@ -8,6 +8,7 @@ import (
 
 	"pride-plugin-module/capability"
 	"pride-plugin-module/domain"
+	"pride-plugin-module/registry"
 )
 
 func TestEvaluateCapabilityDependenciesDiscoversTransitiveCandidates(t *testing.T) {
@@ -186,5 +187,75 @@ func TestEvaluateCapabilityDependenciesDelegatesCoreOwnedDependencies(t *testing
 	}
 	if len(dependency.MatchingProviders) != 0 {
 		t.Fatalf("Plugin Module must not resolve Core-owned providers: %+v", dependency.MatchingProviders)
+	}
+}
+
+
+type mutatingListRepository struct {
+	registry.Repository
+	listCalls int
+	afterFirstList func()
+}
+
+func (r *mutatingListRepository) List(ctx context.Context) ([]domain.Plugin, error) {
+	r.listCalls++
+	plugins, err := r.Repository.List(ctx)
+	if err == nil && r.listCalls == 1 && r.afterFirstList != nil {
+		r.afterFirstList()
+	}
+	return plugins, err
+}
+
+func TestEvaluateCapabilityDependenciesUsesOneRegistrySnapshot(t *testing.T) {
+	consumer := pluginWithContract("com.example.consumer", "1.0.0", "1.0.0",
+		"acme.app/start", domain.PluginStateEnabled)
+	consumer.Protected.CapabilityContracts[0].Dependencies = []domain.CapabilityDependency{{
+		CapabilityID: "acme.storage/read", VersionRequirement: ">=1.0.0", Kind: "required",
+	}}
+
+	storage := pluginWithContract("com.example.storage", "1.0.0", "1.0.0",
+		"acme.storage/read", domain.PluginStateEnabled)
+	storage.Protected.CapabilityContracts[0].Dependencies = []domain.CapabilityDependency{{
+		CapabilityID: "acme.cache/get", VersionRequirement: ">=1.0.0", Kind: "required",
+	}}
+
+	base := registry.NewMemoryRepository()
+	for _, plugin := range []domain.Plugin{consumer, storage} {
+		if err := base.Create(context.Background(), plugin); err != nil {
+			t.Fatalf("Create(%q) error = %v", plugin.ID, err)
+		}
+	}
+	repository := &mutatingListRepository{Repository: base}
+	repository.afterFirstList = func() {
+		cache := pluginWithContract("com.example.cache", "1.0.0", "1.0.0",
+			"acme.cache/get", domain.PluginStateEnabled)
+		cache.Protected.CapabilityContracts[0].Dependencies = nil
+		if err := base.Create(context.Background(), cache); err != nil {
+			t.Fatalf("Create(cache) error = %v", err)
+		}
+	}
+	service, err := NewService(repository)
+	if err != nil {
+		t.Fatalf("NewService() error = %v", err)
+	}
+
+	result, err := service.EvaluateCapabilityDependencies(context.Background(), CapabilityDependencyQuery{
+		RootPluginIDs: []string{"com.example.consumer"},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateCapabilityDependencies() error = %v", err)
+	}
+	if repository.listCalls != 1 {
+		t.Fatalf("registry List() calls = %d, want exactly one snapshot read", repository.listCalls)
+	}
+	if len(result.Nodes) != 2 {
+		t.Fatalf("evaluation mixed registry snapshots: got %d nodes, want 2 from initial snapshot: %+v",
+			len(result.Nodes), result.Nodes)
+	}
+	if result.Nodes[0].Dependencies[0].Status != capability.DependencyStatusResolved {
+		t.Fatalf("consumer dependency = %+v, want resolved within initial snapshot", result.Nodes[0].Dependencies[0])
+	}
+	if result.Nodes[1].Dependencies[0].Status != capability.DependencyStatusMissingRequired {
+		t.Fatalf("storage dependency = %+v, want missing within initial snapshot", result.Nodes[1].Dependencies[0])
 	}
 }
