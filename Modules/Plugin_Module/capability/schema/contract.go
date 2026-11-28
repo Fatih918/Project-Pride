@@ -10,10 +10,10 @@ import (
 )
 
 var (
-	ErrInvalidContractSchema      = errors.New("invalid capability contract schema")
-	ErrRequestContractViolation   = errors.New("capability request violates its contract")
-	ErrResponseContractViolation  = errors.New("capability response violates its contract")
-	ErrCapabilityContractNotFound = errors.New("capability contract not found in verified artifact metadata")
+	ErrInvalidContractSchema       = errors.New("invalid capability contract schema")
+	ErrRequestContractViolation    = errors.New("capability request violates its contract")
+	ErrResponseContractViolation   = errors.New("capability response violates its contract")
+	ErrCapabilityContractNotFound  = errors.New("capability contract not found in verified artifact metadata")
 	ErrAmbiguousCapabilityContract = errors.New("multiple capability contracts share the same identifier")
 )
 
@@ -21,12 +21,12 @@ var (
 // response schemas for one capability declaration in one verified Plugin
 // artifact. The validators are immutable and safe for concurrent validation.
 type CompiledContractSchemas struct {
-	request        *Validator
-	response       *Validator
-	capabilityID   string
+	request         *Validator
+	response        *Validator
+	capabilityID    string
 	contractVersion string
-	artifactPath   string
-	artifactDigest string
+	artifactPath    string
+	artifactDigest  string
 }
 
 // CompileContract selects a capability declaration from the signed platform
