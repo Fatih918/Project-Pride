@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 )
 
 const MaxDependencyGraphNodes = MaxCapabilityDeclarations
