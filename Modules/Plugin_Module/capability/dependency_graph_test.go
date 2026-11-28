@@ -106,3 +106,25 @@ func TestEvaluateDependenciesEnforcesNodeLimit(t *testing.T) {
 		t.Fatalf("error = %v, want ErrDependencyGraphTooLarge", err)
 	}
 }
+
+
+func TestEvaluateDependenciesDelegatesPlatformOwnedDependenciesToCore(t *testing.T) {
+	result, err := EvaluateDependencies([]DependencyNode{
+		dependencyNode("plugin.consumer", dependencyDeclaration("acme.app/start", "1.0.0",
+			CapabilityDependency{CapabilityID: "io.pride/text.generate", VersionRequirement: ">=1.0.0", Kind: "required"},
+		)),
+	})
+	if err != nil {
+		t.Fatalf("EvaluateDependencies() error = %v", err)
+	}
+	dependency := result.Nodes[0].Dependencies[0]
+	if dependency.Status != DependencyStatusPlatformOwned {
+		t.Fatalf("dependency status = %v, want platform-owned", dependency.Status)
+	}
+	if len(dependency.MatchingProviders) != 0 {
+		t.Fatalf("Core-owned dependency must not expose Plugin candidates: %+v", dependency.MatchingProviders)
+	}
+	if len(result.PotentialCycles) != 0 {
+		t.Fatalf("Core-owned dependency must not create Plugin graph edges: %+v", result.PotentialCycles)
+	}
+}
