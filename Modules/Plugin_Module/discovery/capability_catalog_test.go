@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"pride-plugin-module/domain"
+	"pride-plugin-module/registry"
 )
 
 func pluginWithContract(pluginID, pluginVersion, contractVersion, capabilityID string, state domain.PluginState) domain.Plugin {
@@ -114,15 +115,19 @@ func TestFindCapabilityCandidatesRejectsStaleTokenWhenContractChanges(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored := service.repository.(*memoryRepositoryForTest)
-	_ = stored
-	// Mutate the authoritative in-memory registry through its public repository.
-	repo := service.repository
-	_ = repo
-	// The registry API is create-only; a new service snapshot is exercised by
-	// changing the test repository in the dedicated mutation test below.
 	if first.NextPageToken == "" {
 		t.Fatal("expected continuation token")
+	}
+	repo := service.repository.(*registry.MemoryRepository)
+	if err := repo.Create(context.Background(),
+		pluginWithContract("com.example.charlie", "1.0.0", "1.0.0", "acme.text/generate", domain.PluginStateEnabled)); err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	_, err = service.FindCapabilityCandidates(context.Background(), CapabilityCandidateQuery{
+		CapabilityID: "acme.text/generate", PageSize: 1, PageToken: first.NextPageToken,
+	})
+	if !errors.Is(err, ErrInvalidPageToken) {
+		t.Fatalf("stale page token error = %v, want ErrInvalidPageToken", err)
 	}
 }
 
