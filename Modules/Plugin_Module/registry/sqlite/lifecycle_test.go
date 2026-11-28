@@ -137,7 +137,7 @@ func TestLifecycleRepositoryDisableRevokesRuntimeIntentWithoutFabricatingObserva
 	// Model a previously started intent and a still-running worker. Disable
 	// revokes intent transactionally but must not claim the worker has stopped.
 	if _, err := repository.db.ExecContext(ctx, `UPDATE plugin_lifecycle_records
-		SET runtime_intent='STARTED', runtime_observation='RUNNING' WHERE plugin_id=?`, string(pluginID)); err != nil {
+		SET runtime_intent='STARTED', runtime_observation='RUNNING', revision=2 WHERE plugin_id=?`, string(pluginID)); err != nil {
 		t.Fatal(err)
 	}
 
