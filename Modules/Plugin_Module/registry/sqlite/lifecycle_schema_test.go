@@ -117,7 +117,6 @@ func TestLifecycleSchemaV6RejectsInvalidAuthorizationEvidenceShape(t *testing.T)
 	}
 }
 
-
 func TestLifecycleSchemaV6RejectsInvalidRuntimeIntent(t *testing.T) {
 	repository, _ := openTestRepository(t)
 	plugin := testPlugin("plugin.lifecycle.intent.constraint")
@@ -130,6 +129,21 @@ func TestLifecycleSchemaV6RejectsInvalidRuntimeIntent(t *testing.T) {
 		plugin.ID, plugin.Manifest.Version)
 	if err == nil {
 		t.Fatal("runtime intent constraint accepted an invalid value")
+	}
+}
+
+func TestLifecycleSchemaRejectsStartedIntentWhenDisabled(t *testing.T) {
+	repository, _ := openTestRepository(t)
+	plugin := testPlugin("plugin.lifecycle.intent.disabled")
+	if err := repository.Create(context.Background(), plugin); err != nil {
+		t.Fatal(err)
+	}
+	_, err := repository.db.ExecContext(context.Background(), `INSERT INTO plugin_lifecycle_records (
+		plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at
+	) VALUES (?, ?, 'DISABLED', 'UNKNOWN', 'STARTED', 1, '2026-11-26T00:00:00Z', '2026-11-26T00:00:00Z')`,
+		plugin.ID, plugin.Manifest.Version)
+	if err == nil {
+		t.Fatal("schema accepted Started runtime intent for a Disabled Plugin")
 	}
 }
 
