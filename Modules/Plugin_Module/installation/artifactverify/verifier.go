@@ -23,6 +23,7 @@ import (
 
 const (
 	descriptorSchemaV1  = "urn:pride:registry-artifact-descriptor:1"
+	descriptorSchema    = descriptorSchemaV1 // legacy test and fixture compatibility
 	descriptorSchemaV2  = "urn:pride:registry-artifact-descriptor:2"
 	descriptorMediaType = "application/vnd.pride.plugin+zip"
 	maxDescriptorBytes  = 1 << 20
