@@ -190,10 +190,9 @@ func TestEvaluateCapabilityDependenciesDelegatesCoreOwnedDependencies(t *testing
 	}
 }
 
-
 type mutatingListRepository struct {
 	registry.Repository
-	listCalls int
+	listCalls      int
 	afterFirstList func()
 }
 
