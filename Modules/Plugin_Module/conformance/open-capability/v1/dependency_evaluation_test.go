@@ -21,15 +21,15 @@ func TestDependencyEvaluationConformance(t *testing.T) {
 			),
 		},
 		{
-			PluginID: "com.example.storage-a",
+			PluginID:    "com.example.storage-a",
 			Declaration: conformanceDeclaration("acme.storage/read", "1.0.0"),
 		},
 		{
-			PluginID: "com.example.storage-b",
+			PluginID:    "com.example.storage-b",
 			Declaration: conformanceDeclaration("acme.storage/read", "1.5.0"),
 		},
 		{
-			PluginID: "com.example.storage-c",
+			PluginID:    "com.example.storage-c",
 			Declaration: conformanceDeclaration("acme.storage/read", "2.0.0"),
 		},
 	}
@@ -157,12 +157,12 @@ func conformanceDeclaration(
 	dependencies ...capability.CapabilityDependency,
 ) capability.CapabilityDeclaration {
 	return capability.CapabilityDeclaration{
-		ID:               id,
-		Name:             id,
-		ContractVersion:  version,
-		InvocationMode:   "io.pride.invocation/request-response",
-		InputSchemaRef:   "schemas/input.json",
-		OutputSchemaRef:  "schemas/output.json",
-		Dependencies:     dependencies,
+		ID:              id,
+		Name:            id,
+		ContractVersion: version,
+		InvocationMode:  "io.pride.invocation/request-response",
+		InputSchemaRef:  "schemas/input.json",
+		OutputSchemaRef: "schemas/output.json",
+		Dependencies:    dependencies,
 	}
 }
