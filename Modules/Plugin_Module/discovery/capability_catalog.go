@@ -73,15 +73,17 @@ func (s *Service) FindCapabilityCandidates(
 	matches := make([]domain.Plugin, 0)
 	for _, plugin := range plugins {
 		var selected *domain.CapabilityContract
+		found := false
 		for i := range plugin.Protected.CapabilityContracts {
 			contract := &plugin.Protected.CapabilityContracts[i]
 			if contract.ID != query.CapabilityID {
 				continue
 			}
-			if selected != nil {
+			if found {
 				return CapabilityCandidatePage{}, fmt.Errorf("%w: duplicate capability %q in Plugin %q",
 					ErrInvalidCapabilityMetadata, query.CapabilityID, plugin.ID)
 			}
+			found = true
 			if capability.ValidateID(contract.ID) != nil {
 				return CapabilityCandidatePage{}, fmt.Errorf("%w: invalid capability identifier in Plugin %q",
 					ErrInvalidCapabilityMetadata, plugin.ID)
