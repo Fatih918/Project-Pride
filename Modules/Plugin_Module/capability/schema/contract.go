@@ -9,8 +9,8 @@ import (
 )
 
 var (
-	ErrInvalidContractSchema = errors.New("invalid capability contract schema")
-	ErrRequestContractViolation = errors.New("capability request violates its contract")
+	ErrInvalidContractSchema     = errors.New("invalid capability contract schema")
+	ErrRequestContractViolation  = errors.New("capability request violates its contract")
 	ErrResponseContractViolation = errors.New("capability response violates its contract")
 )
 
