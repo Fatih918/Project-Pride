@@ -8,15 +8,15 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestLifecycleSchemaV5CreatesTablesAndConstraints(t *testing.T) {
+func TestLifecycleSchemaV6CreatesTablesAndConstraints(t *testing.T) {
 	repository, _ := openTestRepository(t)
 
 	var version int
 	if err := repository.db.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("schema version = %d, want 5", version)
+	if version != 6 {
+		t.Fatalf("schema version = %d, want 6", version)
 	}
 
 	for _, table := range []string{
@@ -47,7 +47,7 @@ func TestLifecycleSchemaV5CreatesTablesAndConstraints(t *testing.T) {
 	}
 }
 
-func TestLifecycleSchemaV5UpgradePreservesV4Data(t *testing.T) {
+func TestLifecycleSchemaV4UpgradePreservesData(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "plugin-registry.sqlite")
 	repository, err := New(context.Background(), path)
 	if err != nil {
@@ -87,8 +87,8 @@ func TestLifecycleSchemaV5UpgradePreservesV4Data(t *testing.T) {
 	if err := upgraded.db.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("schema version after upgrade = %d, want 5", version)
+	if version != 6 {
+		t.Fatalf("schema version after upgrade = %d, want 6", version)
 	}
 	got, err := upgraded.Get(context.Background(), plugin.ID)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestLifecycleSchemaV5UpgradePreservesV4Data(t *testing.T) {
 	}
 }
 
-func TestLifecycleSchemaV5RejectsInvalidAuthorizationEvidenceShape(t *testing.T) {
+func TestLifecycleSchemaV6RejectsInvalidAuthorizationEvidenceShape(t *testing.T) {
 	repository, _ := openTestRepository(t)
 	plugin := testPlugin("plugin.lifecycle.evidence")
 	if err := repository.Create(context.Background(), plugin); err != nil {
@@ -114,6 +114,71 @@ func TestLifecycleSchemaV5RejectsInvalidAuthorizationEvidenceShape(t *testing.T)
 		"2026-11-26T00:00:00Z", "2026-11-26T00:00:00Z")
 	if err == nil {
 		t.Fatal("authorization evidence constraint accepted a partial decision")
+	}
+}
+
+
+func TestLifecycleSchemaV6RejectsInvalidRuntimeIntent(t *testing.T) {
+	repository, _ := openTestRepository(t)
+	plugin := testPlugin("plugin.lifecycle.intent.constraint")
+	if err := repository.Create(context.Background(), plugin); err != nil {
+		t.Fatal(err)
+	}
+	_, err := repository.db.ExecContext(context.Background(), `INSERT INTO plugin_lifecycle_records (
+		plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at
+	) VALUES (?, ?, 'DISABLED', 'UNKNOWN', 'RUNNING', 1, '2026-11-26T00:00:00Z', '2026-11-26T00:00:00Z')`,
+		plugin.ID, plugin.Manifest.Version)
+	if err == nil {
+		t.Fatal("runtime intent constraint accepted an invalid value")
+	}
+}
+
+func TestLifecycleSchemaV5MigrationDefaultsExistingRecordsToStopped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugin-registry.sqlite")
+	repository, err := New(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin := testPlugin("plugin.lifecycle.intent.migration")
+	if err := repository.Create(context.Background(), plugin); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.db.ExecContext(context.Background(), `INSERT INTO plugin_lifecycle_records (
+		plugin_id, selected_version, desired_state, runtime_observation, revision, created_at, updated_at
+	) VALUES (?, ?, 'ENABLED', 'UNKNOWN', 1, '2026-11-26T00:00:00Z', '2026-11-26T00:00:00Z')`,
+		plugin.ID, plugin.Manifest.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.db.ExecContext(context.Background(), "ALTER TABLE plugin_lifecycle_records DROP COLUMN runtime_intent"); err != nil {
+		t.Fatalf("model v5 schema: %v", err)
+	}
+	if _, err := repository.db.ExecContext(context.Background(), "PRAGMA user_version = 5"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := New(context.Background(), path)
+	if err != nil {
+		t.Fatalf("upgrade v5 database: %v", err)
+	}
+	defer upgraded.Close()
+
+	var intent string
+	if err := upgraded.db.QueryRowContext(context.Background(),
+		"SELECT runtime_intent FROM plugin_lifecycle_records WHERE plugin_id=?", plugin.ID).Scan(&intent); err != nil {
+		t.Fatal(err)
+	}
+	if intent != "STOPPED" {
+		t.Fatalf("migrated runtime intent = %q, want STOPPED", intent)
+	}
+	var version int
+	if err := upgraded.db.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 6 {
+		t.Fatalf("schema version after v5 migration = %d, want 6", version)
 	}
 }
 
