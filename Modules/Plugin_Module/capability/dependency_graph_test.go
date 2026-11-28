@@ -5,10 +5,10 @@ import "testing"
 func dependencyDeclaration(id, version string, dependencies ...CapabilityDependency) CapabilityDeclaration {
 	return CapabilityDeclaration{
 		ID: id, Name: id, ContractVersion: version,
-		InvocationMode: "io.pride.invocation/request-response",
-		InputSchemaRef: "schemas/input.json",
+		InvocationMode:  "io.pride.invocation/request-response",
+		InputSchemaRef:  "schemas/input.json",
 		OutputSchemaRef: "schemas/output.json",
-		Dependencies: dependencies,
+		Dependencies:    dependencies,
 	}
 }
 
