@@ -58,7 +58,6 @@ func TestLifecycleRecordValidation(t *testing.T) {
 	}
 }
 
-
 func TestLifecycleRecordRejectsStartedIntentWhenDisabled(t *testing.T) {
 	now := time.Date(2026, time.November, 26, 12, 0, 0, 0, time.UTC)
 	record := LifecycleRecord{
