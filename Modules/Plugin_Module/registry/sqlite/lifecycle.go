@@ -201,6 +201,10 @@ func (r *LifecycleRepository) CommitDesiredState(ctx context.Context, id string,
 	}
 	var committed domain.LifecycleRecord
 	err := r.mutate(ctx, id, lease, domain.LifecycleOperationPhaseApplying, func(tx *sql.Tx, op domain.LifecycleOperation) error {
+		expectedState, err := op.Action.TargetState()
+		if err != nil || expectedState != target {
+			return lifecycle.ErrInvalidTransition
+		}
 		var selected string
 		err := tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id=? AND selected=1", string(op.PluginID)).Scan(&selected)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && selected != op.PluginVersion) {
