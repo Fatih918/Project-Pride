@@ -1,12 +1,14 @@
 # Open Capability Contract v1 Conformance Fixtures
 
-These fixtures accompany POCS-0001 and the versioned schema documents.
+These fixtures and tests accompany POCS-0001 and the versioned schema documents.
 
 ## Layout
 
 - `positive/descriptor-v2.json`: structurally valid Descriptor 2.0.0 and Platform Metadata 2.0.0 example.
 - `positive/request.schema.json` and `positive/response.schema.json`: package-local input/output schemas using only the initial supported vocabulary.
 - `negative/*.json`: one intentionally invalid case per file.
+- `conformance_test.go`: structural and semantic declaration/schema conformance tests.
+- `dependency_evaluation_test.go`: dependency graph evaluation conformance tests.
 
 ## Important test boundary
 
@@ -37,10 +39,22 @@ A conformance runner MUST classify each negative fixture by the semantic or sche
 | `duplicate-json-keys.json` | Duplicate JSON object key; reject before schema validation |
 | `capability-unknown-property.json` | Unknown property in strict capability declaration |
 
+## Dependency evaluation conformance
+
+The dependency evaluation tests verify:
+- SemVer requirement matching and preservation of multiple compatible provider candidates;
+- required and optional missing-dependency statuses;
+- deterministic results independent of input node ordering;
+- required-dependency cycle diagnostics;
+- exclusion of optional-only cycles from cycle detection.
+
+These tests exercise the SDK-neutral declaration graph evaluator. The discovery integration, pagination, lifecycle visibility, and graph-size limits are covered by the discovery package tests.
+
+The normative application boundary and result semantics are specified in [Plugin Capability Dependency Evaluation Contract](../../docs/Plugin%20Capability%20Dependency%20Evaluation%20Contract.md).
+
 ## Determinism
 
 Fixture bytes are normative test inputs. A conformance runner MUST NOT rewrite, normalize, or reserialize a fixture before tests that concern duplicate keys, exact bytes, signatures, or digests.
-
 
 ## Automated runner
 
