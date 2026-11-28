@@ -3,6 +3,7 @@ package schema
 import (
 	"errors"
 	"strings"
+	"strconv"
 	"testing"
 )
 
