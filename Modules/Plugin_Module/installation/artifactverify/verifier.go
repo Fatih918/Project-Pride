@@ -16,12 +16,15 @@ import (
 	"strings"
 	"time"
 
+	"pride-plugin-module/capability"
 	"pride-plugin-module/domain"
 	"pride-plugin-module/installation"
 )
 
 const (
-	descriptorSchema    = "urn:pride:registry-artifact-descriptor:1"
+	descriptorSchemaV1  = "urn:pride:registry-artifact-descriptor:1"
+	descriptorSchema    = descriptorSchemaV1 // legacy test and fixture compatibility
+	descriptorSchemaV2  = "urn:pride:registry-artifact-descriptor:2"
 	descriptorMediaType = "application/vnd.pride.plugin+zip"
 	maxDescriptorBytes  = 1 << 20
 )
@@ -94,14 +97,8 @@ type descriptor struct {
 		Algorithm string `json:"algorithm"`
 		Value     string `json:"value"`
 	} `json:"digest"`
-	PlatformMetadata struct {
-		SchemaVersion       string              `json:"schema_version"`
-		PluginType          string              `json:"plugin_type"`
-		Capabilities        []domain.Capability `json:"capabilities"`
-		PermissionIDs       []string            `json:"permission_ids"`
-		CompatibilityStatus string              `json:"compatibility_status"`
-	} `json:"platform_metadata"`
-	Signature struct {
+	PlatformMetadata json.RawMessage `json:"platform_metadata"`
+	Signature        struct {
 		Algorithm string `json:"algorithm"`
 		KeyID     string `json:"key_id"`
 		Value     string `json:"value"`
@@ -118,17 +115,20 @@ func (v *Verifier) Verify(ctx context.Context, staged installation.StagedArtifac
 	if err := rejectDuplicateKeys(staged.DescriptorJSON); err != nil {
 		return installation.VerifiedArtifact{}, fmt.Errorf("%w: %v", ErrInvalidDescriptor, err)
 	}
-	if err := validateDescriptorNestedProperties(staged.DescriptorJSON); err != nil {
-		return installation.VerifiedArtifact{}, fmt.Errorf("%w: %v", ErrInvalidDescriptor, err)
-	}
+
 	var d descriptor
 	if err := json.Unmarshal(staged.DescriptorJSON, &d); err != nil {
 		return installation.VerifiedArtifact{}, fmt.Errorf("%w: %v", ErrInvalidDescriptor, err)
+	}
+	if err := validateDescriptorEnvelopeProperties(staged.DescriptorJSON, d.SchemaVersion); err != nil {
+		return installation.VerifiedArtifact{}, fmt.Errorf("%w: %w", ErrInvalidDescriptor, err)
 	}
 	if err := validateDescriptor(d, plugin); err != nil {
 		return installation.VerifiedArtifact{}, err
 	}
 
+	// Descriptor metadata remains untrusted until both its Ed25519 signature
+	// and the referenced artifact digest have been verified.
 	now := v.now().UTC()
 	key, err := v.keys.ResolveDescriptorKey(ctx, d.Signature.KeyID, now)
 	if err != nil {
@@ -174,6 +174,13 @@ func (v *Verifier) Verify(ctx context.Context, staged installation.StagedArtifac
 	if err := ctx.Err(); err != nil {
 		return installation.VerifiedArtifact{}, err
 	}
+
+	// Structural and semantic metadata validation is deliberately performed
+	// only after cryptographic verification has authenticated the descriptor.
+	platformMetadata, err := validatePlatformMetadata(d.SchemaVersion, d.PlatformMetadata)
+	if err != nil {
+		return installation.VerifiedArtifact{}, fmt.Errorf("%w: invalid platform metadata: %v", ErrInvalidDescriptor, err)
+	}
 	finalPath, err := v.paths.ResolveFinalArtifactPath(ctx, plugin.ID, plugin.Manifest.Version)
 	if err != nil {
 		return installation.VerifiedArtifact{}, fmt.Errorf("resolve final artifact path: %w", err)
@@ -181,26 +188,32 @@ func (v *Verifier) Verify(ctx context.Context, staged installation.StagedArtifac
 	if strings.TrimSpace(finalPath) == "" {
 		return installation.VerifiedArtifact{}, installation.ErrRecordMismatch
 	}
-	platformType := domain.PluginTypeActive
-	if d.PlatformMetadata.PluginType == "passive" {
-		platformType = domain.PluginTypePassive
+	policyVersion := "1.1.0"
+	if d.SchemaVersion == "2.0.0" {
+		policyVersion = "2.0.0"
 	}
 	return installation.VerifiedArtifact{
-		PlatformMetadata:        installation.PlatformMetadata{Type: platformType, Protected: domain.ProtectedMetadata{Capabilities: append([]domain.Capability(nil), d.PlatformMetadata.Capabilities...), PermissionIDs: append([]string(nil), d.PlatformMetadata.PermissionIDs...), CompatibilityStatus: d.PlatformMetadata.CompatibilityStatus}},
+		PlatformMetadata:        platformMetadata,
 		FinalArtifactPath:       finalPath,
 		DigestAlgorithm:         "sha-256",
 		DigestValue:             actualDigest,
-		VerificationPolicy:      "registry-artifact-descriptor-v1.1.0+sha256+ed25519",
+		VerificationPolicy:      "registry-artifact-descriptor-v" + policyVersion + "+sha256+ed25519",
 		VerificationEvidenceRef: "marketplace-key:" + d.Signature.KeyID,
 		ManifestJSON:            string(append([]byte(nil), inspected.ManifestJSON...)),
 	}, nil
 }
 
 func validateDescriptor(d descriptor, plugin domain.Plugin) error {
-	if d.Schema != descriptorSchema {
-		return ErrInvalidDescriptor
-	}
-	if d.SchemaVersion != "1.1.0" {
+	switch d.SchemaVersion {
+	case "1.1.0":
+		if d.Schema != descriptorSchemaV1 {
+			return ErrInvalidDescriptor
+		}
+	case "2.0.0":
+		if d.Schema != descriptorSchemaV2 {
+			return ErrInvalidDescriptor
+		}
+	default:
 		return ErrUnsupportedDescriptorVersion
 	}
 	if d.PluginID == "" || len([]rune(d.PluginID)) > 255 || d.PluginID != string(plugin.ID) ||
@@ -210,9 +223,6 @@ func validateDescriptor(d descriptor, plugin domain.Plugin) error {
 		d.Digest.Algorithm != "sha-256" || len(d.Digest.Value) != sha256.Size*2 ||
 		d.Signature.Algorithm != "Ed25519" || strings.TrimSpace(d.Signature.KeyID) == "" || len([]rune(d.Signature.KeyID)) > 255 {
 		return ErrInvalidDescriptor
-	}
-	if err := validatePlatformMetadata(d.PlatformMetadata); err != nil {
-		return fmt.Errorf("%w: invalid platform metadata: %v", ErrInvalidDescriptor, err)
 	}
 	if _, err := hex.DecodeString(d.Digest.Value); err != nil || strings.ToLower(d.Digest.Value) != d.Digest.Value {
 		return ErrInvalidDescriptor
@@ -224,58 +234,79 @@ func validateDescriptor(d descriptor, plugin domain.Plugin) error {
 	return nil
 }
 
-func validateDescriptorNestedProperties(raw []byte) error {
+func validateDescriptorEnvelopeProperties(raw []byte, schemaVersion string) error {
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return errors.New("expected descriptor object")
+	}
+	allowed := []string{"$schema", "schema_version", "plugin_id", "version", "release_id", "download_uri", "media_type", "size_bytes", "digest", "signature", "platform_metadata"}
+	if err := validateOnlyJSONProperties(raw, allowed...); err != nil {
 		return err
 	}
 	if err := validateOnlyJSONProperties(fields["digest"], "algorithm", "value"); err != nil {
 		return fmt.Errorf("digest: %w", err)
 	}
+	if err := requireJSONProperties(fields["digest"], "algorithm", "value"); err != nil {
+		return fmt.Errorf("digest: %w", err)
+	}
 	if err := validateOnlyJSONProperties(fields["signature"], "algorithm", "key_id", "value"); err != nil {
 		return fmt.Errorf("signature: %w", err)
 	}
-	if err := validateOnlyJSONProperties(fields["platform_metadata"], "schema_version", "plugin_type", "capabilities", "permission_ids", "compatibility_status"); err != nil {
-		return fmt.Errorf("platform_metadata: %w", err)
+	if err := requireJSONProperties(fields["signature"], "algorithm", "key_id", "value"); err != nil {
+		return fmt.Errorf("signature: %w", err)
 	}
-	if err := requireJSONProperties(fields["platform_metadata"], "schema_version", "plugin_type", "capabilities", "permission_ids", "compatibility_status"); err != nil {
-		return fmt.Errorf("platform_metadata: %w", err)
+	if len(fields["platform_metadata"]) == 0 || string(fields["platform_metadata"]) == "null" {
+		return errors.New("platform_metadata is required")
+	}
+	if schemaVersion != "1.1.0" && schemaVersion != "2.0.0" {
+		return ErrUnsupportedDescriptorVersion
+	}
+	return nil
+}
+
+func validatePlatformMetadata(schemaVersion string, raw json.RawMessage) (installation.PlatformMetadata, error) {
+	switch schemaVersion {
+	case "1.1.0":
+		return validateLegacyPlatformMetadata(raw)
+	case "2.0.0":
+		return validateVersionedPlatformMetadata(raw)
+	default:
+		return installation.PlatformMetadata{}, ErrUnsupportedDescriptorVersion
+	}
+}
+
+func validateLegacyPlatformMetadata(raw json.RawMessage) (installation.PlatformMetadata, error) {
+	if err := validateOnlyJSONProperties(raw, "schema_version", "plugin_type", "capabilities", "permission_ids", "compatibility_status"); err != nil {
+		return installation.PlatformMetadata{}, err
+	}
+	if err := requireJSONProperties(raw, "schema_version", "plugin_type", "capabilities", "permission_ids", "compatibility_status"); err != nil {
+		return installation.PlatformMetadata{}, err
 	}
 	var metadata struct {
-		Capabilities []json.RawMessage `json:"capabilities"`
+		SchemaVersion       string              `json:"schema_version"`
+		PluginType          string              `json:"plugin_type"`
+		Capabilities        []domain.Capability `json:"capabilities"`
+		PermissionIDs       []string            `json:"permission_ids"`
+		CompatibilityStatus string              `json:"compatibility_status"`
 	}
-	if err := json.Unmarshal(fields["platform_metadata"], &metadata); err != nil {
-		return err
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return installation.PlatformMetadata{}, err
 	}
-	for i, capability := range metadata.Capabilities {
-		if err := validateOnlyJSONProperties(capability, "id", "name", "description"); err != nil {
-			return fmt.Errorf("platform_metadata.capabilities[%d]: %w", i, err)
-		}
-		if err := requireJSONProperties(capability, "id", "name", "description"); err != nil {
-			return fmt.Errorf("platform_metadata.capabilities[%d]: %w", i, err)
-		}
+	if err := validateLegacyMetadataValues(metadata); err != nil {
+		return installation.PlatformMetadata{}, err
 	}
-	return nil
+	pluginType := domain.PluginTypeActive
+	if metadata.PluginType == "passive" {
+		pluginType = domain.PluginTypePassive
+	}
+	return installation.PlatformMetadata{Type: pluginType, Protected: domain.ProtectedMetadata{
+		Capabilities:        append([]domain.Capability(nil), metadata.Capabilities...),
+		PermissionIDs:       append([]string(nil), metadata.PermissionIDs...),
+		CompatibilityStatus: metadata.CompatibilityStatus,
+	}}, nil
 }
 
-func validateOnlyJSONProperties(raw json.RawMessage, allowed ...string) error {
-	var fields map[string]json.RawMessage
-	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
-		return errors.New("expected JSON object")
-	}
-	allowedSet := make(map[string]struct{}, len(allowed))
-	for _, key := range allowed {
-		allowedSet[key] = struct{}{}
-	}
-	for key := range fields {
-		if _, ok := allowedSet[key]; !ok {
-			return fmt.Errorf("unknown property %q", key)
-		}
-	}
-	return nil
-}
-
-func validatePlatformMetadata(metadata struct {
+func validateLegacyMetadataValues(metadata struct {
 	SchemaVersion       string              `json:"schema_version"`
 	PluginType          string              `json:"plugin_type"`
 	Capabilities        []domain.Capability `json:"capabilities"`
@@ -286,14 +317,14 @@ func validatePlatformMetadata(metadata struct {
 		return errors.New("unsupported schema, plugin type, or collection/string limit")
 	}
 	seenCapabilities := make(map[string]struct{}, len(metadata.Capabilities))
-	for _, capability := range metadata.Capabilities {
-		if !boundedNonEmpty(capability.ID, 255) || !boundedNonEmpty(capability.Name, 128) || len([]rune(capability.Description)) > 1024 {
+	for _, item := range metadata.Capabilities {
+		if !boundedNonEmpty(item.ID, 255) || !boundedNonEmpty(item.Name, 128) || len([]rune(item.Description)) > 1024 {
 			return errors.New("invalid capability field")
 		}
-		if _, exists := seenCapabilities[capability.ID]; exists {
+		if _, exists := seenCapabilities[item.ID]; exists {
 			return errors.New("duplicate capability ID")
 		}
-		seenCapabilities[capability.ID] = struct{}{}
+		seenCapabilities[item.ID] = struct{}{}
 	}
 	seenPermissions := make(map[string]struct{}, len(metadata.PermissionIDs))
 	for _, permissionID := range metadata.PermissionIDs {
@@ -306,6 +337,63 @@ func validatePlatformMetadata(metadata struct {
 		seenPermissions[permissionID] = struct{}{}
 	}
 	return nil
+}
+
+func validateVersionedPlatformMetadata(raw json.RawMessage) (installation.PlatformMetadata, error) {
+	if err := validateOnlyJSONProperties(raw, "$schema", "schema_version", "plugin_type", "capabilities", "permission_ids", "compatibility_status"); err != nil {
+		return installation.PlatformMetadata{}, err
+	}
+	if err := requireJSONProperties(raw, "$schema", "schema_version", "plugin_type", "capabilities", "permission_ids", "compatibility_status"); err != nil {
+		return installation.PlatformMetadata{}, err
+	}
+	var metadata struct {
+		Schema              string            `json:"$schema"`
+		SchemaVersion       string            `json:"schema_version"`
+		PluginType          string            `json:"plugin_type"`
+		Capabilities        []json.RawMessage `json:"capabilities"`
+		PermissionIDs       []string          `json:"permission_ids"`
+		CompatibilityStatus string            `json:"compatibility_status"`
+	}
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return installation.PlatformMetadata{}, err
+	}
+	if metadata.Schema != "urn:pride:platform-metadata:2" || metadata.SchemaVersion != "2.0.0" ||
+		(metadata.PluginType != "active" && metadata.PluginType != "passive") ||
+		metadata.Capabilities == nil || len(metadata.Capabilities) > 256 ||
+		metadata.PermissionIDs == nil || len(metadata.PermissionIDs) > 256 ||
+		!boundedNonEmpty(metadata.CompatibilityStatus, 64) {
+		return installation.PlatformMetadata{}, errors.New("unsupported schema, plugin type, or collection/string limit")
+	}
+	declarations := make([]capability.CapabilityDeclaration, 0, len(metadata.Capabilities))
+	for index, rawDeclaration := range metadata.Capabilities {
+		declaration, err := capability.ValidateDeclaration(rawDeclaration)
+		if err != nil {
+			return installation.PlatformMetadata{}, fmt.Errorf("capabilities[%d]: %w", index, err)
+		}
+		declarations = append(declarations, declaration)
+	}
+	if err := capability.ValidateDeclarationSet(declarations); err != nil {
+		return installation.PlatformMetadata{}, err
+	}
+	seenPermissions := make(map[string]struct{}, len(metadata.PermissionIDs))
+	for _, permissionID := range metadata.PermissionIDs {
+		if !boundedNonEmpty(permissionID, 255) {
+			return installation.PlatformMetadata{}, errors.New("invalid permission ID")
+		}
+		if _, exists := seenPermissions[permissionID]; exists {
+			return installation.PlatformMetadata{}, errors.New("duplicate permission ID")
+		}
+		seenPermissions[permissionID] = struct{}{}
+	}
+	pluginType := domain.PluginTypeActive
+	if metadata.PluginType == "passive" {
+		pluginType = domain.PluginTypePassive
+	}
+	return installation.PlatformMetadata{Type: pluginType, Protected: domain.ProtectedMetadata{
+		CapabilityContracts: capability.ToDomainCapabilityContracts(declarations),
+		PermissionIDs:       append([]string(nil), metadata.PermissionIDs...),
+		CompatibilityStatus: metadata.CompatibilityStatus,
+	}}, nil
 }
 
 func boundedNonEmpty(value string, max int) bool {

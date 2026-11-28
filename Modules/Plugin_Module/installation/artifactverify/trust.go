@@ -194,3 +194,23 @@ func (r *TrustResolver) ResolveDescriptorKey(ctx context.Context, keyID string, 
 	}
 	return key, nil
 }
+
+// validateOnlyJSONProperties rejects unknown properties in a JSON object.
+// Required-property checks are intentionally handled separately so callers
+// can express version-specific required fields.
+func validateOnlyJSONProperties(raw json.RawMessage, allowed ...string) error {
+	var fields map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &fields) != nil || fields == nil {
+		return errors.New("expected JSON object")
+	}
+	allowedSet := make(map[string]struct{}, len(allowed))
+	for _, key := range allowed {
+		allowedSet[key] = struct{}{}
+	}
+	for key := range fields {
+		if _, ok := allowedSet[key]; !ok {
+			return fmt.Errorf("unknown property %q", key)
+		}
+	}
+	return nil
+}
