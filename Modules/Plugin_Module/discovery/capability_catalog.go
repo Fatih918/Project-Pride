@@ -69,7 +69,18 @@ func (s *Service) FindCapabilityCandidates(
 	if err != nil {
 		return CapabilityCandidatePage{}, err
 	}
+	return findCapabilityCandidatesInSnapshot(plugins, query, requirement, pageSize)
+}
 
+// findCapabilityCandidatesInSnapshot evaluates a candidate query against one
+// caller-owned registry snapshot. Callers performing multi-query operations
+// can reuse the same snapshot to prevent cross-query registry drift.
+func findCapabilityCandidatesInSnapshot(
+	plugins []domain.Plugin,
+	query CapabilityCandidateQuery,
+	requirement *capability.VersionRequirement,
+	pageSize int,
+) (CapabilityCandidatePage, error) {
 	matches := make([]domain.Plugin, 0)
 	for _, plugin := range plugins {
 		var selected *domain.CapabilityContract
