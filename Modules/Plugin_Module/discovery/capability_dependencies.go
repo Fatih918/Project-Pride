@@ -12,13 +12,13 @@ import (
 )
 
 const (
-	MaxDependencyRootPlugins = 64
+	MaxDependencyRootPlugins    = 64
 	dependencyCandidatePageSize = 100
 )
 
 var (
 	ErrInvalidDependencyQuery = errors.New("invalid capability dependency evaluation query")
-	ErrNoCapabilityContracts = errors.New("root Plugin has no versioned capability contracts")
+	ErrNoCapabilityContracts  = errors.New("root Plugin has no versioned capability contracts")
 )
 
 // CapabilityDependencyQuery requests a bounded dependency evaluation rooted at
