@@ -2,8 +2,8 @@ package schema
 
 import (
 	"errors"
-	"strings"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -119,7 +119,6 @@ func TestApplicators(t *testing.T) {
 	}
 }
 
-
 func TestCompileTreatsRefInsideConstAsLiteralData(t *testing.T) {
 	v := compileTestSchema(t, `{
 		"$schema":"https://json-schema.org/draft/2020-12/schema",
@@ -168,7 +167,9 @@ func TestUniqueItemsDeepComparisonConsumesEvaluationBudget(t *testing.T) {
 	var instance strings.Builder
 	instance.WriteByte('[')
 	for i := 0; i < 1000; i++ {
-		if i > 0 { instance.WriteByte(',') }
+		if i > 0 {
+			instance.WriteByte(',')
+		}
 		instance.WriteString(strconv.Itoa(i))
 	}
 	instance.WriteByte(']')
