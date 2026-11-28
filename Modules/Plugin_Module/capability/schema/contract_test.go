@@ -22,7 +22,7 @@ func TestResolverCompilesAndValidatesRequestResponseContract(t *testing.T) {
 		"additionalProperties":false
 	}`)
 	reader := &contractPackageReader{documents: map[string][]byte{
-		"schemas/request.json": requestSchema,
+		"schemas/request.json":  requestSchema,
 		"schemas/response.json": responseSchema,
 	}}
 	resolver, err := NewResolver(reader)
@@ -58,7 +58,7 @@ func TestResolverCompilesAndValidatesRequestResponseContract(t *testing.T) {
 
 func TestResolverCompileContractFailsClosedForInvalidSchema(t *testing.T) {
 	reader := &contractPackageReader{documents: map[string][]byte{
-		"schemas/request.json": []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","pattern":"x"}`),
+		"schemas/request.json":  []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","pattern":"x"}`),
 		"schemas/response.json": []byte(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object"}`),
 	}}
 	resolver, _ := NewResolver(reader)
