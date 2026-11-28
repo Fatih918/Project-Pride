@@ -210,10 +210,10 @@ func (r *LifecycleRepository) CommitDesiredState(ctx context.Context, id string,
 			return lifePersist("verify selected version", err)
 		}
 		now := r.now().UTC()
-		err = scanLifeRecord(tx.QueryRowContext(ctx, "SELECT plugin_id, selected_version, desired_state, runtime_observation, revision, created_at, updated_at FROM plugin_lifecycle_records WHERE plugin_id=?", string(op.PluginID)), &committed)
+		err = scanLifeRecord(tx.QueryRowContext(ctx, "SELECT plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at FROM plugin_lifecycle_records WHERE plugin_id=?", string(op.PluginID)), &committed)
 		if errors.Is(err, sql.ErrNoRows) {
-			committed = domain.LifecycleRecord{PluginID: op.PluginID, SelectedVersion: op.PluginVersion, DesiredState: target, RuntimeObservation: domain.RuntimeObservationUnknown, Revision: 1, CreatedAt: now, UpdatedAt: now}
-			_, err = tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_records (plugin_id, selected_version, desired_state, runtime_observation, revision, created_at, updated_at) VALUES (?, ?, ?, 'UNKNOWN', 1, ?, ?)`,
+			committed = domain.LifecycleRecord{PluginID: op.PluginID, SelectedVersion: op.PluginVersion, DesiredState: target, RuntimeObservation: domain.RuntimeObservationUnknown, RuntimeIntent: domain.RuntimeIntentStopped, Revision: 1, CreatedAt: now, UpdatedAt: now}
+			_, err = tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_records (plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at) VALUES (?, ?, ?, 'UNKNOWN', 'STOPPED', 1, ?, ?)`,
 				string(op.PluginID), op.PluginVersion, lifeDesiredName(target), formatLifeTime(now), formatLifeTime(now))
 			if err != nil {
 				return lifePersist("insert lifecycle record", err)
@@ -222,24 +222,29 @@ func (r *LifecycleRepository) CommitDesiredState(ctx context.Context, id string,
 			return lifePersist("read lifecycle record", err)
 		} else {
 			changed := committed.DesiredState != target
+			nextIntent, intentErr := domain.RuntimeIntentAfterAdministrativeAction(committed.RuntimeIntent, op.Action)
+			if intentErr != nil {
+				return intentErr
+			}
+			intentChanged := committed.RuntimeIntent != nextIntent
 			versionChanged := committed.SelectedVersion != op.PluginVersion
-			if changed && committed.Revision >= math.MaxInt64 {
+			if (changed || intentChanged) && committed.Revision >= math.MaxInt64 {
 				return lifePersist("lifecycle revision exhausted", errors.New("revision overflow"))
 			}
-			if changed || versionChanged {
+			if changed || intentChanged || versionChanged {
 				nextRevision := committed.Revision
-				if changed {
+				if changed || intentChanged {
 					nextRevision++
 				}
-				result, err := tx.ExecContext(ctx, "UPDATE plugin_lifecycle_records SET selected_version=?, desired_state=?, revision=?, updated_at=? WHERE plugin_id=? AND revision=?",
-					op.PluginVersion, lifeDesiredName(target), int64(nextRevision), formatLifeTime(now), string(op.PluginID), committed.Revision)
+				result, err := tx.ExecContext(ctx, "UPDATE plugin_lifecycle_records SET selected_version=?, desired_state=?, runtime_intent=?, revision=?, updated_at=? WHERE plugin_id=? AND revision=?",
+					op.PluginVersion, lifeDesiredName(target), lifeRuntimeIntentName(nextIntent), int64(nextRevision), formatLifeTime(now), string(op.PluginID), committed.Revision)
 				if err != nil {
 					return lifePersist("update lifecycle record", err)
 				}
 				if err := lifeOneRow(result); err != nil {
 					return err
 				}
-				committed.SelectedVersion, committed.DesiredState, committed.Revision, committed.UpdatedAt = op.PluginVersion, target, nextRevision, now
+				committed.SelectedVersion, committed.DesiredState, committed.RuntimeIntent, committed.Revision, committed.UpdatedAt = op.PluginVersion, target, nextIntent, nextRevision, now
 			}
 		}
 		result, err := tx.ExecContext(ctx, "UPDATE plugin_lifecycle_operations SET phase='SUCCEEDED', updated_at=? WHERE operation_id=? AND phase='APPLYING'", formatLifeTime(now), id)
@@ -520,9 +525,9 @@ func scanLifeOperationExpiry(row lifeScanner) (domain.LifecycleOperation, sql.Nu
 }
 
 func scanLifeRecord(row lifeScanner, record *domain.LifecycleRecord) error {
-	var pluginID, desired, observation, created, updated string
+	var pluginID, desired, observation, runtimeIntent, created, updated string
 	var revision int64
-	if err := row.Scan(&pluginID, &record.SelectedVersion, &desired, &observation, &revision, &created, &updated); err != nil {
+	if err := row.Scan(&pluginID, &record.SelectedVersion, &desired, &observation, &runtimeIntent, &revision, &created, &updated); err != nil {
 		return err
 	}
 	record.PluginID = domain.PluginID(pluginID)
@@ -532,6 +537,10 @@ func scanLifeRecord(row lifeScanner, record *domain.LifecycleRecord) error {
 		return err
 	}
 	record.RuntimeObservation, err = parseLifeObservation(observation)
+	if err != nil {
+		return err
+	}
+	record.RuntimeIntent, err = parseLifeRuntimeIntent(runtimeIntent)
 	if err != nil {
 		return err
 	}
@@ -622,6 +631,25 @@ func parseLifeDesired(v string) (domain.LifecycleDesiredState, error) {
 		return domain.LifecycleDesiredStateDisabled, nil
 	default:
 		return 0, fmt.Errorf("unknown desired state %q", v)
+	}
+}
+func lifeRuntimeIntentName(v domain.RuntimeIntent) string {
+	if v == domain.RuntimeIntentStarted {
+		return "STARTED"
+	}
+	if v == domain.RuntimeIntentStopped {
+		return "STOPPED"
+	}
+	return ""
+}
+func parseLifeRuntimeIntent(v string) (domain.RuntimeIntent, error) {
+	switch v {
+	case "STOPPED":
+		return domain.RuntimeIntentStopped, nil
+	case "STARTED":
+		return domain.RuntimeIntentStarted, nil
+	default:
+		return 0, fmt.Errorf("unknown runtime intent %q", v)
 	}
 }
 func parseLifeObservation(v string) (domain.RuntimeObservation, error) {
