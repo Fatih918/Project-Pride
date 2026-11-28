@@ -448,7 +448,11 @@ func (v *Validator) validate(s map[string]any, instance any, b *evaluationBudget
 		case "enum":
 			found := false
 			for _, candidate := range raw.([]any) {
-				if jsonEqual(candidate, instance) {
+				equal, err := jsonEqualWithinBudget(candidate, instance, b)
+				if err != nil {
+					return err
+				}
+				if equal {
 					found = true
 					break
 				}
@@ -457,7 +461,11 @@ func (v *Validator) validate(s map[string]any, instance any, b *evaluationBudget
 				return ErrInvalidInstance
 			}
 		case "const":
-			if !jsonEqual(raw, instance) {
+			equal, err := jsonEqualWithinBudget(raw, instance, b)
+			if err != nil {
+				return err
+			}
+			if !equal {
 				return ErrInvalidInstance
 			}
 		case "properties":
@@ -529,7 +537,11 @@ func (v *Validator) validate(s map[string]any, instance any, b *evaluationBudget
 				if ok {
 					for i := range arr {
 						for j := 0; j < i; j++ {
-							if jsonEqual(arr[i], arr[j]) {
+							equal, err := jsonEqualWithinBudget(arr[i], arr[j], b)
+							if err != nil {
+								return err
+							}
+							if equal {
 								return ErrInvalidInstance
 							}
 						}
@@ -578,8 +590,7 @@ func (v *Validator) validate(s map[string]any, instance any, b *evaluationBudget
 		case "allOf", "anyOf", "oneOf":
 			matches := 0
 			for _, branch := range raw.([]any) {
-				local := evaluationBudget{}
-				err := v.validate(branch.(map[string]any), instance, &local)
+				err := v.validate(branch.(map[string]any), instance, b)
 				if err == nil {
 					matches++
 				} else if !errors.Is(err, ErrInvalidInstance) {
@@ -588,18 +599,12 @@ func (v *Validator) validate(s map[string]any, instance any, b *evaluationBudget
 				if errors.Is(err, ErrEvaluationLimit) {
 					return err
 				}
-				b.steps += local.steps
-				b.refs += local.refs
-				if b.steps > MaxEvaluationSteps || b.refs > MaxReferenceResolutions {
-					return ErrEvaluationLimit
-				}
 			}
 			if keyword == "allOf" && matches != len(raw.([]any)) || keyword == "anyOf" && matches == 0 || keyword == "oneOf" && matches != 1 {
 				return ErrInvalidInstance
 			}
 		case "not":
-			local := evaluationBudget{}
-			err := v.validate(raw.(map[string]any), instance, &local)
+			err := v.validate(raw.(map[string]any), instance, b)
 			if errors.Is(err, ErrEvaluationLimit) {
 				return err
 			}
@@ -608,11 +613,6 @@ func (v *Validator) validate(s map[string]any, instance any, b *evaluationBudget
 			}
 			if !errors.Is(err, ErrInvalidInstance) {
 				return err
-			}
-			b.steps += local.steps
-			b.refs += local.refs
-			if b.steps > MaxEvaluationSteps || b.refs > MaxReferenceResolutions {
-				return ErrEvaluationLimit
 			}
 		}
 	}
@@ -704,35 +704,88 @@ func SupportedKeywords() []string {
 }
 
 func validateReferences(value any, defs map[string]any) error {
-	var walk func(any) error
-	walk = func(node any) error {
-		switch current := node.(type) {
-		case map[string]any:
-			if raw, exists := current["$ref"]; exists {
-				ref, ok := raw.(string)
-				if !ok || !validLocalRef(ref) {
-					return ErrUnsupportedSchema
-				}
-				if ref != "#" {
-					name := strings.TrimPrefix(ref, "#/$defs/")
-					if _, exists := defs[name]; !exists {
-						return fmt.Errorf("%w: unresolved local reference %q", ErrInvalidSchema, ref)
-					}
+	var walkSchema func(map[string]any) error
+	walkSchema = func(schema map[string]any) error {
+		if raw, exists := schema["$ref"]; exists {
+			ref, ok := raw.(string)
+			if !ok || !validLocalRef(ref) {
+				return ErrUnsupportedSchema
+			}
+			if ref != "#" {
+				name := strings.TrimPrefix(ref, "#/$defs/")
+				if _, exists := defs[name]; !exists {
+					return fmt.Errorf("%w: unresolved local reference %q", ErrInvalidSchema, ref)
 				}
 			}
-			for _, child := range current {
-				if err := walk(child); err != nil {
-					return err
+		}
+		visit := func(child any) error {
+			obj, ok := child.(map[string]any)
+			if !ok {
+				return ErrUnsupportedSchema
+			}
+			return walkSchema(obj)
+		}
+		if props, ok := schema["properties"].(map[string]any); ok {
+			for _, child := range props {
+				if err := visit(child); err != nil { return err }
+			}
+		}
+		for _, keyword := range []string{"items", "not"} {
+			if child, exists := schema[keyword]; exists {
+				if err := visit(child); err != nil { return err }
+			}
+		}
+		for _, keyword := range []string{"allOf", "anyOf", "oneOf"} {
+			if branches, ok := schema[keyword].([]any); ok {
+				for _, child := range branches {
+					if err := visit(child); err != nil { return err }
 				}
 			}
-		case []any:
-			for _, child := range current {
-				if err := walk(child); err != nil {
-					return err
-				}
+		}
+		if nested, ok := schema["$defs"].(map[string]any); ok {
+			for _, child := range nested {
+				if err := visit(child); err != nil { return err }
 			}
 		}
 		return nil
 	}
-	return walk(value)
+	root, ok := value.(map[string]any)
+	if !ok { return ErrInvalidSchema }
+	if err := walkSchema(root); err != nil { return err }
+	for _, child := range defs {
+		obj, ok := child.(map[string]any)
+		if !ok { return ErrUnsupportedSchema }
+		if err := walkSchema(obj); err != nil { return err }
+	}
+	return nil
+}
+
+func jsonEqualWithinBudget(a, b any, budget *evaluationBudget) (bool, error) {
+	budget.steps++
+	if budget.steps > MaxEvaluationSteps { return false, ErrEvaluationLimit }
+	if x, ok := rational(a); ok {
+		y, ok := rational(b)
+		return ok && x.Cmp(y) == 0, nil
+	}
+	switch x := a.(type) {
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		if !ok || len(x) != len(y) { return false, nil }
+		for key, value := range x {
+			other, exists := y[key]
+			if !exists { return false, nil }
+			equal, err := jsonEqualWithinBudget(value, other, budget)
+			if err != nil || !equal { return equal, err }
+		}
+		return true, nil
+	case []any:
+		y, ok := b.([]any)
+		if !ok || len(x) != len(y) { return false, nil }
+		for i := range x {
+			equal, err := jsonEqualWithinBudget(x[i], y[i], budget)
+			if err != nil || !equal { return equal, err }
+		}
+		return true, nil
+	}
+	return reflect.DeepEqual(a, b), nil
 }
