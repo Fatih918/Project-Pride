@@ -3,8 +3,8 @@
 **Status:** Accepted domain contract
 **Document ID:** PLR-DOM-0001
 **Decision authority:** PLR-ADR-0001
-**Scope:** SDK-neutral lifecycle state, commands, transitions, operation journal semantics, and recovery invariants
-**Out of scope:** Concrete runtime technology, database schema, Core policy implementation, SDK RPCs
+**Scope:** SDK-neutral lifecycle state, runtime intent, commands, transitions, operation journal semantics, and recovery invariants
+**Out of scope:** Concrete runtime technology, Core policy implementation, SDK RPCs
 
 ## 1. Purpose and boundary
 
@@ -58,7 +58,27 @@ Runtime observation is separate from desired state:
 
 The runtime state is an observation, not an authorization result. A stale `RUNNING` observation must be treated as `UNKNOWN` during startup until reconciliation establishes the actual runtime condition. The Module must never infer liveness from a database row alone.
 
-### 3.3 Lifecycle health/fault
+### 3.3 Runtime intent
+
+Runtime intent is a durable command-level fact, separate from administrative eligibility and observed runtime health:
+
+| Value | Meaning |
+|---|---|
+| `STOPPED` | The host has no standing intent to keep a runtime instance active |
+| `STARTED` | An explicit Start operation has committed intent to keep an eligible runtime active; this does not prove a worker exists or is ready |
+
+Existing lifecycle records and newly created records default to `STOPPED`. A database migration must backfill existing records to `STOPPED`; upgrades must never activate Plugins implicitly.
+
+Administrative command interaction:
+- `Enable` preserves runtime intent and never creates `STARTED` intent. Enabling a stopped Plugin leaves it Enabled-but-Stopped.
+- `Disable` atomically sets administrative desired state to `DISABLED` and runtime intent to `STOPPED`.
+- Neither command changes runtime observation. If Disable is committed while observation is `RUNNING`, the record remains `RUNNING` until the host confirms termination; the host must not report runtime readiness for a Disabled Plugin that remains active.
+- A future explicit Start operation may set intent to `STARTED` only after Enabled-state preconditions and fresh Core authorization. The observation becomes `RUNNING` only after authenticated RuntimePort readiness.
+- Host restart does not authorize automatic activation. Persisted `STARTED` intent is reconciled under host policy and fresh authorization; automatic restart remains disabled by default.
+
+Runtime intent is not a permission grant, process handle, or health observation.
+
+### 3.4 Lifecycle health/fault
 
 Lifecycle operation failure and runtime failure are represented by bounded typed failure codes and operation outcomes. They are not a third desired-state value.
 
@@ -70,8 +90,8 @@ The existing `domain.PluginState` enum (`Installed`, `Enabled`, `Disabled`, `Run
 
 The first implementation increment supports durable `Enable` and `Disable` only.
 
-- `Enable` changes desired state to `ENABLED`. It does not start a runtime and does not imply `RUNNING`.
-- `Disable` changes desired state to `DISABLED` and blocks new activation. If a later runtime implementation has an active instance, the disable workflow must coordinate quiescence/stop and must not report runtime quiescence until the runtime adapter confirms it.
+- `Enable` changes desired state to `ENABLED`, preserves the current runtime intent, and does not start a runtime or imply `RUNNING`.
+- `Disable` changes desired state to `DISABLED` and runtime intent to `STOPPED` atomically. It blocks new activation. If a runtime is still active, observation remains truthful until the host confirms termination; the host must reconcile/terminate the exact instance.
 - `Start` and `Stop` are reserved future commands. They must not be exposed before runtime protocol, health, timeout, cancellation, and supervision semantics are accepted.
 
 ### 4.2 Preconditions
@@ -116,7 +136,7 @@ No other desired-state transitions are valid in this increment.
 | Either | `UNKNOWN` | Runtime health is not established; do not claim running or quiescent |
 | Either | `FAILED` | Runtime failure is recorded; desired state remains independent |
 
-The first Enable/Disable implementation has no runtime adapter side effects. Since no start command exists yet, the initial implementation should only encounter `STOPPED` or `UNKNOWN` observations. Any `RUNNING` observation is a reconciliation blocker, not a state to overwrite.
+The Enable/Disable application service has no runtime adapter side effects. A `RUNNING` observation during Disable is preserved and is a host reconciliation/termination obligation, not a state to overwrite.
 
 ## 6. Core authorization contract
 
@@ -207,7 +227,7 @@ External responses must not include credentials, raw Registry responses, filesys
 The following must be separately specified before implementation:
 1. SDK-neutral AuthorizationPort request/decision schema and trust boundary.
 2. RuntimePort lifecycle and health protocol, including timeout/cancellation and process identity.
-3. Lifecycle repository schema, transactional semantics, cross-process locking, and retention.
+3. Lifecycle repository schema, including durable runtime intent, transactional semantics, cross-process locking, and retention.
 4. Enable/Disable application service, including exact no-op authorization policy.
 5. Runtime recovery and host readiness behavior.
 6. Start/Stop semantics and SDK protocol evolution.
