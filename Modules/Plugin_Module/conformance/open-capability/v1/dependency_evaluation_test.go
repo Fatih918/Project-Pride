@@ -167,7 +167,6 @@ func conformanceDeclaration(
 	}
 }
 
-
 func TestDependencyEvaluationConformanceDelegatesCoreOwnedCapabilities(t *testing.T) {
 	evaluation, err := capability.EvaluateDependencies([]capability.DependencyNode{{
 		PluginID: "com.example.consumer",
