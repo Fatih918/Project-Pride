@@ -157,12 +157,12 @@ func conformanceDeclaration(
 	dependencies ...capability.CapabilityDependency,
 ) capability.CapabilityDeclaration {
 	return capability.CapabilityDeclaration{
-		ID: id,
-		Name: id,
-		ContractVersion: version,
-		InvocationMode: "io.pride.invocation/request-response",
-		InputSchemaRef: "schemas/input.json",
-		OutputSchemaRef: "schemas/output.json",
-		Dependencies: dependencies,
+		ID:               id,
+		Name:             id,
+		ContractVersion:  version,
+		InvocationMode:   "io.pride.invocation/request-response",
+		InputSchemaRef:   "schemas/input.json",
+		OutputSchemaRef:  "schemas/output.json",
+		Dependencies:     dependencies,
 	}
 }
