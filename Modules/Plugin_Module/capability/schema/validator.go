@@ -750,7 +750,9 @@ func validateReferences(value any, defs map[string]any) error {
 		}
 		if nested, ok := schema["$defs"].(map[string]any); ok {
 			for _, child := range nested {
-				if err := visit(child); err != nil { return err }
+				if err := visit(child); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -759,10 +761,14 @@ func validateReferences(value any, defs map[string]any) error {
 	if !ok {
 		return ErrInvalidSchema
 	}
-	if err := walkSchema(root); err != nil { return err }
+	if err := walkSchema(root); err != nil {
+		return err
+	}
 	for _, child := range defs {
 		obj, ok := child.(map[string]any)
-		if !ok { return ErrUnsupportedSchema }
+		if !ok {
+			return ErrUnsupportedSchema
+		}
 		if err := walkSchema(obj); err != nil {
 			return err
 		}
@@ -798,10 +804,14 @@ func jsonEqualWithinBudget(a, b any, budget *evaluationBudget) (bool, error) {
 		return true, nil
 	case []any:
 		y, ok := b.([]any)
-		if !ok || len(x) != len(y) { return false, nil }
+		if !ok || len(x) != len(y) {
+			return false, nil
+		}
 		for i := range x {
 			equal, err := jsonEqualWithinBudget(x[i], y[i], budget)
-			if err != nil || !equal { return equal, err }
+			if err != nil || !equal {
+				return equal, err
+			}
 		}
 		return true, nil
 	}
