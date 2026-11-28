@@ -107,7 +107,6 @@ func TestEvaluateDependenciesEnforcesNodeLimit(t *testing.T) {
 	}
 }
 
-
 func TestEvaluateDependenciesDelegatesPlatformOwnedDependenciesToCore(t *testing.T) {
 	result, err := EvaluateDependencies([]DependencyNode{
 		dependencyNode("plugin.consumer", dependencyDeclaration("acme.app/start", "1.0.0",
