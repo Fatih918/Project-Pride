@@ -162,7 +162,7 @@ func EvaluateDependencies(nodes []DependencyNode) (DependencyEvaluation, error) 
 // Core-owned namespace. Plugin catalog evaluation delegates these references
 // to Core instead of treating them as missing Plugin providers.
 func IsPlatformOwnedCapabilityID(id string) bool {
-	return strings.HasPrefix(id, "io.pride/")
+	return strings.HasPrefix(id, "io.pride/") || strings.HasPrefix(id, "io.pride.")
 }
 
 func validDependencyPluginID(id string) bool {
