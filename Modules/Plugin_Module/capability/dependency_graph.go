@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 const MaxDependencyGraphNodes = MaxCapabilityDeclarations
@@ -20,6 +21,7 @@ const (
 	DependencyStatusResolved
 	DependencyStatusMissingRequired
 	DependencyStatusMissingOptional
+	DependencyStatusPlatformOwned
 )
 
 // DependencyNode is one validated capability declaration supplied by a
@@ -112,13 +114,18 @@ func EvaluateDependencies(nodes []DependencyNode) (DependencyEvaluation, error) 
 			Dependencies:    make([]DependencyResult, 0, len(node.Declaration.Dependencies)),
 		}
 		for _, dependency := range node.Declaration.Dependencies {
-			requirement, _ := ParseVersionRequirement(dependency.VersionRequirement)
 			dependencyResult := DependencyResult{
 				CapabilityID:       dependency.CapabilityID,
 				VersionRequirement: dependency.VersionRequirement,
 				Kind:               dependency.Kind,
 				MatchingProviders:  make([]DependencyProvider, 0),
 			}
+			if IsPlatformOwnedCapabilityID(dependency.CapabilityID) {
+				dependencyResult.Status = DependencyStatusPlatformOwned
+				result.Dependencies = append(result.Dependencies, dependencyResult)
+				continue
+			}
+			requirement, _ := ParseVersionRequirement(dependency.VersionRequirement)
 			for _, candidateIndex := range providers[dependency.CapabilityID] {
 				if requirement.Matches(versions[candidateIndex]) {
 					candidate := ordered[candidateIndex]
@@ -149,6 +156,13 @@ func EvaluateDependencies(nodes []DependencyNode) (DependencyEvaluation, error) 
 
 	evaluation.PotentialCycles = findPotentialCycles(ordered, adjacency)
 	return evaluation, nil
+}
+
+// IsPlatformOwnedCapabilityID identifies references in PRIDE's reserved
+// Core-owned namespace. Plugin catalog evaluation delegates these references
+// to Core instead of treating them as missing Plugin providers.
+func IsPlatformOwnedCapabilityID(id string) bool {
+	return strings.HasPrefix(id, "io.pride/") || strings.HasPrefix(id, "io.pride.")
 }
 
 func validDependencyPluginID(id string) bool {

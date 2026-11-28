@@ -60,8 +60,8 @@ Each dependency result contains:
 - `CapabilityID`: required capability identifier.
 - `VersionRequirement`: original validated SemVer requirement.
 - `Kind`: `required` or `optional`.
-- `Status`: `resolved`, `missing_required`, or `missing_optional`.
-- `MatchingProviders`: every Plugin declaration whose contract version satisfies the requirement.
+- `Status`: `resolved`, `missing_required`, `missing_optional`, or `platform_owned`.
+- `MatchingProviders`: every Plugin declaration whose contract version satisfies the requirement; empty for `platform_owned` dependencies.
 
 A matching provider is descriptive evidence only. It is not an execution target, authorization grant, lifecycle guarantee, or selected provider.
 
@@ -72,6 +72,9 @@ A matching provider is descriptive evidence only. It is not an execution target,
 | `resolved` | At least one compatible Plugin declaration was found |
 | `missing_required` | No compatible Plugin declaration was found for a required dependency |
 | `missing_optional` | No compatible Plugin declaration was found for an optional dependency |
+| `platform_owned` | The dependency uses the reserved `io.pride/*` namespace and is delegated to Core's complete Capability Registry |
+
+`platform_owned` is neither resolved nor missing: the Plugin Module deliberately does not query its Plugin-only catalog for Core-owned declarations. Core MUST resolve the dependency against its complete platform Capability Registry and report its own resolution outcome.
 
 `resolved` does not mean that the dependency is executable. Core must still evaluate platform support, trust, lifecycle, runtime compatibility, provider policy, and authorization.
 
@@ -132,7 +135,7 @@ PDEC-0001 does not define:
 
 - complete cross-Plugin composition or execution plans;
 - provider ranking, conflict resolution, or fallback;
-- Core-owned capability matching;
+- Core-owned capability matching; the `platform_owned` status only marks the ownership hand-off and does not perform that matching;
 - authorization or permission inheritance;
 - runtime loading, invocation, retries, or failure recovery;
 - automatic installation of missing dependencies;
@@ -140,7 +143,7 @@ PDEC-0001 does not define:
 
 ## 9. Conformance
 
-The conformance suite MUST verify required and optional missing states, compatible version matching, multiple candidate preservation, deterministic output, required-cycle diagnostics, and exclusion of optional-only cycles from cycle detection.
+The conformance suite MUST verify required and optional missing states, Core-owned dependency delegation, compatible version matching, multiple candidate preservation, deterministic output, required-cycle diagnostics, and exclusion of optional-only cycles from cycle detection.
 
 Run from the Plugin Module:
 

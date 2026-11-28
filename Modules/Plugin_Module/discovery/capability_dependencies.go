@@ -90,6 +90,9 @@ func (s *Service) EvaluateCapabilityDependencies(
 		current := queued[0]
 		queued = queued[1:]
 		for _, dependency := range current.Declaration.Dependencies {
+			if capability.IsPlatformOwnedCapabilityID(dependency.CapabilityID) {
+				continue
+			}
 			cacheKey := dependency.CapabilityID + "\x00" + dependency.VersionRequirement
 			cached, ok := candidateCache[cacheKey]
 			if !ok {
