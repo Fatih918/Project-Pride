@@ -1,7 +1,7 @@
 # Plugin Capability Dependency Evaluation Contract
 
 **Contract ID:** PDEC-0001  
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Status:** Accepted implementation contract  
 **Owner:** PRIDE Plugin Module  
 **Consumers:** PRIDE Core Capability Registry and diagnostics  
@@ -25,6 +25,8 @@ The query contains `RootPluginIDs`, one to 64 distinct installed Plugin IDs. Roo
 
 Every root must contain at least one versioned capability contract. Legacy declarations containing only `id`, `name`, and `description` are not sufficient input to this operation.
 
+The operation reads the installed Plugin repository exactly once and uses that returned snapshot for root lookup and every transitive candidate query. The repository snapshot is the consistency boundary for one evaluation; no later repository reads are permitted during that operation.
+
 The operation uses the verified, persisted `domain.ProtectedMetadata.CapabilityContracts` and validates those declarations again before graph evaluation. It does not accept caller-supplied schema references or arbitrary dependency metadata.
 
 ## 3. Discovery semantics
@@ -32,7 +34,7 @@ The operation uses the verified, persisted `domain.ProtectedMetadata.CapabilityC
 1. Every capability declaration belonging to each root Plugin is included as a graph node.
 2. For every dependency, the discovery service queries the existing versioned Capability Catalog by exact capability ID and version requirement.
 3. All matching declarations are included. The evaluator MUST NOT select a single candidate.
-4. Candidate pagination is exhausted using the catalog's deterministic snapshot token. A stale snapshot or repository error fails the whole operation; partial results are not returned.
+4. Candidate pagination is exhausted against the same captured repository snapshot using the catalog's deterministic snapshot token. No independent repository read occurs for later dependency queries. A pagination-token error or repository snapshot-read error fails the whole operation; partial results are not returned.
 5. Each discovered candidate's dependencies are traversed recursively.
 6. Repeated immutable declaration nodes are included once. Node identity is the tuple `(PluginID, capability ID, contract version)`.
 7. Disabled and unavailable Plugins remain visible as descriptive candidates. Lifecycle eligibility is evaluated by Core, not this operation.
@@ -90,7 +92,7 @@ A cycle is diagnostic data, not an authorization or provider-selection decision.
 
 ## 5. Determinism
 
-For the same repository snapshot and query, the evaluator returns the same result ordering:
+For the same repository snapshot and query, the evaluator returns the same result ordering. One evaluation MUST use exactly one repository snapshot for roots and all recursively discovered candidates:
 
 - root Plugin IDs are sorted;
 - catalog candidates use the catalog's deterministic Plugin ordering;
