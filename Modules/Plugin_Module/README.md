@@ -8,6 +8,15 @@ The production host boundary and required startup ordering are specified in [Plu
 
 The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). These are design contracts; lifecycle implementation remains pending.
 
+## Versioned capability dependency evaluation
+
+- The versioned Capability Catalog exposes descriptive candidate declarations; Core retains final provider selection.
+- `Service.EvaluateCapabilityDependencies` discovers a bounded transitive declaration graph rooted at installed Plugins and evaluates required/optional dependency declarations.
+- Evaluation is limited to 64 roots and 256 unique declaration nodes; it preserves all compatible provider candidates and reports potential required-dependency cycles.
+- Disabled/unavailable Plugins remain visible. The operation performs no provider selection, lifecycle filtering, authorization, composition, or invocation.
+- The application boundary and deterministic result semantics are specified in [Plugin Capability Dependency Evaluation Contract](docs/Plugin%20Capability%20Dependency%20Evaluation%20Contract.md).
+- Conformance coverage includes multiple candidates, SemVer matching, missing required/optional dependencies, deterministic results, required cycles, and optional-only cycles. Run `go test ./conformance/open-capability/v1`.
+
 ## Increment 13 — Trust configuration transport
 
 - Added `artifactverify.HTTPTrustConfigurationSource` for a distribution-configured HTTPS endpoint; no Marketplace endpoint or authentication protocol is invented.
