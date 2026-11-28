@@ -137,7 +137,9 @@ func TestApplicatorBranchesShareOneEvaluationBudget(t *testing.T) {
 	var source strings.Builder
 	source.WriteString(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"array","allOf":[`)
 	for i := 0; i < MaxApplicatorBranches; i++ {
-		if i > 0 { source.WriteByte(',') }
+		if i > 0 {
+			source.WriteByte(',')
+		}
 		source.WriteString(`{"items":{"type":"string"}}`)
 	}
 	source.WriteString(`]}`)
@@ -146,7 +148,9 @@ func TestApplicatorBranchesShareOneEvaluationBudget(t *testing.T) {
 	var instance strings.Builder
 	instance.WriteByte('[')
 	for i := 0; i < 4096; i++ {
-		if i > 0 { instance.WriteByte(',') }
+		if i > 0 {
+			instance.WriteByte(',')
+		}
 		instance.WriteString(`"x"`)
 	}
 	instance.WriteByte(']')
