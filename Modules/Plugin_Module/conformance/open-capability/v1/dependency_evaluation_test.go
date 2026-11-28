@@ -166,3 +166,25 @@ func conformanceDeclaration(
 		Dependencies:    dependencies,
 	}
 }
+
+
+func TestDependencyEvaluationConformanceDelegatesCoreOwnedCapabilities(t *testing.T) {
+	evaluation, err := capability.EvaluateDependencies([]capability.DependencyNode{{
+		PluginID: "com.example.consumer",
+		Declaration: conformanceDeclaration("acme.app/run", "1.0.0",
+			capability.CapabilityDependency{
+				CapabilityID: "io.pride/text.generate", VersionRequirement: ">=1.0.0", Kind: "required",
+			},
+		),
+	}})
+	if err != nil {
+		t.Fatalf("EvaluateDependencies() error = %v", err)
+	}
+	dependency := evaluation.Nodes[0].Dependencies[0]
+	if dependency.Status != capability.DependencyStatusPlatformOwned {
+		t.Fatalf("Core-owned dependency status = %v, want platform-owned", dependency.Status)
+	}
+	if len(dependency.MatchingProviders) != 0 {
+		t.Fatalf("Core-owned dependency has Plugin candidates: %+v", dependency.MatchingProviders)
+	}
+}
