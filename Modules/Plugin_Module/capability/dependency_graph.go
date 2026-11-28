@@ -9,7 +9,7 @@ import (
 const MaxDependencyGraphNodes = MaxCapabilityDeclarations
 
 var (
-	ErrInvalidDependencyGraph = errors.New("invalid capability dependency graph")
+	ErrInvalidDependencyGraph  = errors.New("invalid capability dependency graph")
 	ErrDependencyGraphTooLarge = errors.New("capability dependency graph exceeds limits")
 )
 
@@ -25,8 +25,8 @@ const (
 // DependencyNode is one validated capability declaration supplied by a
 // Plugin. PluginID identifies the immutable Plugin release that declared it.
 type DependencyNode struct {
-	PluginID     string
-	Declaration  CapabilityDeclaration
+	PluginID    string
+	Declaration CapabilityDeclaration
 }
 
 // DependencyProvider is a catalog entry satisfying a dependency's
@@ -109,22 +109,22 @@ func EvaluateDependencies(nodes []DependencyNode) (DependencyEvaluation, error) 
 		result := DependencyNodeResult{
 			PluginID: node.PluginID, CapabilityID: node.Declaration.ID,
 			ContractVersion: node.Declaration.ContractVersion,
-			Dependencies: make([]DependencyResult, 0, len(node.Declaration.Dependencies)),
+			Dependencies:    make([]DependencyResult, 0, len(node.Declaration.Dependencies)),
 		}
 		for _, dependency := range node.Declaration.Dependencies {
 			requirement, _ := ParseVersionRequirement(dependency.VersionRequirement)
 			dependencyResult := DependencyResult{
-				CapabilityID: dependency.CapabilityID,
+				CapabilityID:       dependency.CapabilityID,
 				VersionRequirement: dependency.VersionRequirement,
-				Kind: dependency.Kind,
-				MatchingProviders: make([]DependencyProvider, 0),
+				Kind:               dependency.Kind,
+				MatchingProviders:  make([]DependencyProvider, 0),
 			}
 			for _, candidateIndex := range providers[dependency.CapabilityID] {
 				if requirement.Matches(versions[candidateIndex]) {
 					candidate := ordered[candidateIndex]
 					dependencyResult.MatchingProviders = append(dependencyResult.MatchingProviders, DependencyProvider{
-						PluginID: candidate.PluginID,
-						CapabilityID: candidate.Declaration.ID,
+						PluginID:        candidate.PluginID,
+						CapabilityID:    candidate.Declaration.ID,
 						ContractVersion: candidate.Declaration.ContractVersion,
 					})
 					if dependency.Kind == "required" {
@@ -221,8 +221,8 @@ func findPotentialCycles(nodes []DependencyNode, adjacency [][]int) [][]Dependen
 		for _, member := range component {
 			node := nodes[member]
 			cycle = append(cycle, DependencyProvider{
-				PluginID: node.PluginID,
-				CapabilityID: node.Declaration.ID,
+				PluginID:        node.PluginID,
+				CapabilityID:    node.Declaration.ID,
 				ContractVersion: node.Declaration.ContractVersion,
 			})
 		}
@@ -249,4 +249,3 @@ func hasEdge(edges []int, target int) bool {
 	}
 	return false
 }
-
