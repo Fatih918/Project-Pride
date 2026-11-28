@@ -250,5 +250,3 @@ func hasEdge(edges []int, target int) bool {
 	return false
 }
 
-// Keep strings imported in this package's validation boundary explicit.
-var _ = strings.TrimSpace
