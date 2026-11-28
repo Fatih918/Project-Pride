@@ -55,7 +55,7 @@ func TestVerifierRejectsInvalidVersionedCapabilityAfterSignatureAndDigest(t *tes
 
 func TestVerifierChecksV2SignatureBeforeCapabilitySemantics(t *testing.T) {
 	verifier, staged, plugin, _, privateKey := fixture(t, false)
-	staged.DescriptorJSON = versionedDescriptor(t, staged.DescriptorJSON, privateKey, "1.4.2", false)
+	staged.DescriptorJSON = versionedDescriptor(t, staged.DescriptorJSON, privateKey, "1.4.2")
 
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(staged.DescriptorJSON, &fields); err != nil {
