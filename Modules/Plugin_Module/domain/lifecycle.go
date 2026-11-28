@@ -82,6 +82,7 @@ func (r LifecycleRecord) Validate() error {
 		!r.DesiredState.Valid() ||
 		!r.RuntimeObservation.Valid() ||
 		!r.RuntimeIntent.Valid() ||
+		(r.DesiredState == LifecycleDesiredStateDisabled && r.RuntimeIntent == RuntimeIntentStarted) ||
 		r.Revision == 0 ||
 		r.CreatedAt.IsZero() ||
 		r.UpdatedAt.IsZero() ||
