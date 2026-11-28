@@ -58,6 +58,19 @@ func TestLifecycleRecordValidation(t *testing.T) {
 	}
 }
 
+
+func TestLifecycleRecordRejectsStartedIntentWhenDisabled(t *testing.T) {
+	now := time.Date(2026, time.November, 26, 12, 0, 0, 0, time.UTC)
+	record := LifecycleRecord{
+		PluginID: PluginID("example.plugin"), SelectedVersion: "1.2.3",
+		DesiredState: LifecycleDesiredStateDisabled, RuntimeObservation: RuntimeObservationRunning,
+		RuntimeIntent: RuntimeIntentStarted, Revision: 1, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := record.Validate(); !errors.Is(err, ErrInvalidLifecycleRecord) {
+		t.Fatalf("disabled Plugin with Started intent error = %v, want ErrInvalidLifecycleRecord", err)
+	}
+}
+
 func TestLifecycleOperationValidation(t *testing.T) {
 	now := time.Date(2026, time.November, 26, 12, 0, 0, 0, time.UTC)
 	valid := LifecycleOperation{
