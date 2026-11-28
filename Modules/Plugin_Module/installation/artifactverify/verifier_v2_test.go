@@ -127,8 +127,8 @@ func versionedDescriptor(t *testing.T, legacy []byte, privateKey ed25519.Private
 	signature := ed25519.Sign(privateKey, canonical)
 	fields["signature"], _ = json.Marshal(map[string]string{
 		"algorithm": "Ed25519",
-		"key_id": "marketplace-2026",
-		"value": base64.StdEncoding.EncodeToString(signature),
+		"key_id":    "marketplace-2026",
+		"value":     base64.StdEncoding.EncodeToString(signature),
 	})
 	raw, err := json.Marshal(fields)
 	if err != nil {
