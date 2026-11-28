@@ -162,3 +162,30 @@ func TestEvaluateCapabilityDependenciesRequiresVersionedRootContracts(t *testing
 		t.Fatalf("error = %v, want ErrNoCapabilityContracts", err)
 	}
 }
+
+
+func TestEvaluateCapabilityDependenciesDelegatesCoreOwnedDependencies(t *testing.T) {
+	consumer := pluginWithContract("com.example.consumer", "1.0.0", "1.0.0",
+		"acme.app/start", domain.PluginStateEnabled)
+	consumer.Protected.CapabilityContracts[0].Dependencies = []domain.CapabilityDependency{{
+		CapabilityID: "io.pride/text.generate", VersionRequirement: ">=1.0.0", Kind: "required",
+	}}
+	service := newTestService(t, consumer)
+
+	result, err := service.EvaluateCapabilityDependencies(context.Background(), CapabilityDependencyQuery{
+		RootPluginIDs: []string{"com.example.consumer"},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateCapabilityDependencies() error = %v", err)
+	}
+	if len(result.Nodes) != 1 || len(result.Nodes[0].Dependencies) != 1 {
+		t.Fatalf("evaluation = %+v", result)
+	}
+	dependency := result.Nodes[0].Dependencies[0]
+	if dependency.Status != capability.DependencyStatusPlatformOwned {
+		t.Fatalf("dependency status = %v, want platform-owned", dependency.Status)
+	}
+	if len(dependency.MatchingProviders) != 0 {
+		t.Fatalf("Plugin Module must not resolve Core-owned providers: %+v", dependency.MatchingProviders)
+	}
+}
