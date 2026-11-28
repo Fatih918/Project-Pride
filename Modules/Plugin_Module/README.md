@@ -12,10 +12,11 @@ The accepted lifecycle architecture and domain transition model are specified in
 
 - The versioned Capability Catalog exposes descriptive candidate declarations; Core retains final provider selection.
 - `Service.EvaluateCapabilityDependencies` discovers a bounded transitive declaration graph rooted at installed Plugins and evaluates required/optional dependency declarations.
+- Each evaluation reads the installed registry once and uses that immutable in-memory snapshot for roots and all transitive candidate queries, preventing mixed-time dependency graphs.
 - Evaluation is limited to 64 roots and 256 unique declaration nodes; it preserves all compatible provider candidates and reports potential required-dependency cycles.
 - Disabled/unavailable Plugins remain visible. The operation performs no provider selection, lifecycle filtering, authorization, composition, or invocation.
 - The application boundary and deterministic result semantics are specified in [Plugin Capability Dependency Evaluation Contract](docs/Plugin%20Capability%20Dependency%20Evaluation%20Contract.md).
-- Conformance coverage includes multiple candidates, SemVer matching, missing required/optional dependencies, deterministic results, required cycles, and optional-only cycles. Run `go test ./conformance/open-capability/v1`.
+- Conformance and discovery tests cover multiple candidates, SemVer matching, missing required/optional dependencies, deterministic results, one-snapshot consistency, required cycles, and optional-only cycles. Run `go test ./conformance/open-capability/v1`.
 
 ## Increment 13 — Trust configuration transport
 
