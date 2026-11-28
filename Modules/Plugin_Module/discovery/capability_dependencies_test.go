@@ -163,7 +163,6 @@ func TestEvaluateCapabilityDependenciesRequiresVersionedRootContracts(t *testing
 	}
 }
 
-
 func TestEvaluateCapabilityDependenciesDelegatesCoreOwnedDependencies(t *testing.T) {
 	consumer := pluginWithContract("com.example.consumer", "1.0.0", "1.0.0",
 		"acme.app/start", domain.PluginStateEnabled)
