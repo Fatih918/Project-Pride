@@ -244,7 +244,7 @@ func (r *Repository) migrate(ctx context.Context) error {
 	if version < 6 {
 		if _, err := tx.ExecContext(ctx, `ALTER TABLE plugin_lifecycle_records
 			ADD COLUMN runtime_intent TEXT NOT NULL DEFAULT 'STOPPED'
-			CHECK (runtime_intent IN ('STOPPED', 'STARTED'))`); err != nil {
+			CHECK (runtime_intent IN ('STOPPED', 'STARTED') AND (desired_state = 'ENABLED' OR runtime_intent = 'STOPPED'))`); err != nil {
 			return fmt.Errorf("add Plugin runtime intent persistence: %w", err)
 		}
 		version = 6
