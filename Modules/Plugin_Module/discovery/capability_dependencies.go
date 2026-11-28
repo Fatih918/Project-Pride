@@ -53,6 +53,17 @@ func (s *Service) EvaluateCapabilityDependencies(
 	}
 	sortStrings(rootIDs)
 
+	// Read the installed registry once. Root declarations and every recursive
+	// candidate query below must observe this same snapshot.
+	plugins, err := s.repository.List(ctx)
+	if err != nil {
+		return capability.DependencyEvaluation{}, err
+	}
+	pluginsByID := make(map[domain.PluginID]domain.Plugin, len(plugins))
+	for _, plugin := range plugins {
+		pluginsByID[plugin.ID] = plugin
+	}
+
 	nodes := make([]capability.DependencyNode, 0)
 	queued := make([]capability.DependencyNode, 0)
 	seenNodes := make(map[string]struct{})
@@ -60,9 +71,9 @@ func (s *Service) EvaluateCapabilityDependencies(
 		if err := ctx.Err(); err != nil {
 			return capability.DependencyEvaluation{}, err
 		}
-		plugin, err := s.getPlugin(ctx, id)
-		if err != nil {
-			return capability.DependencyEvaluation{}, err
+		plugin, exists := pluginsByID[domain.PluginID(id)]
+		if !exists {
+			return capability.DependencyEvaluation{}, fmt.Errorf("%w: %s", ErrPluginNotFound, id)
 		}
 		declarations, err := validatedDomainContracts(plugin.ID, plugin.Protected.CapabilityContracts)
 		if err != nil {
@@ -96,7 +107,7 @@ func (s *Service) EvaluateCapabilityDependencies(
 			cacheKey := dependency.CapabilityID + "\x00" + dependency.VersionRequirement
 			cached, ok := candidateCache[cacheKey]
 			if !ok {
-				discovered, err := s.findAllDependencyCandidates(ctx, dependency.CapabilityID, dependency.VersionRequirement)
+				discovered, err := s.findAllDependencyCandidates(ctx, plugins, dependency.CapabilityID, dependency.VersionRequirement)
 				if err != nil {
 					return capability.DependencyEvaluation{}, err
 				}
@@ -116,21 +127,30 @@ func (s *Service) EvaluateCapabilityDependencies(
 
 func (s *Service) findAllDependencyCandidates(
 	ctx context.Context,
+	plugins []domain.Plugin,
 	capabilityID string,
 	versionRequirement string,
 ) ([]capability.DependencyNode, error) {
 	result := make([]capability.DependencyNode, 0)
 	pageToken := ""
+	parsedRequirement, err := capability.ParseVersionRequirement(versionRequirement)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid dependency version requirement", ErrInvalidCapabilityMetadata)
+	}
+	pageSize, err := normalizePageSize(dependencyCandidatePageSize)
+	if err != nil {
+		return nil, err
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		page, err := s.FindCapabilityCandidates(ctx, CapabilityCandidateQuery{
+		page, err := findCapabilityCandidatesInSnapshot(plugins, CapabilityCandidateQuery{
 			CapabilityID:       capabilityID,
 			VersionRequirement: versionRequirement,
 			PageSize:           dependencyCandidatePageSize,
 			PageToken:          pageToken,
-		})
+		}, &parsedRequirement, pageSize)
 		if err != nil {
 			return nil, err
 		}
