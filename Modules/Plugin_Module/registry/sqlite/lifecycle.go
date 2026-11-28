@@ -206,7 +206,7 @@ func (r *LifecycleRepository) CommitDesiredState(ctx context.Context, id string,
 			return lifecycle.ErrInvalidTransition
 		}
 		var selected string
-		err := tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id=? AND selected=1", string(op.PluginID)).Scan(&selected)
+		err = tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id=? AND selected=1", string(op.PluginID)).Scan(&selected)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && selected != op.PluginVersion) {
 			return lifecycle.ErrVersionNotSelected
 		}
