@@ -300,8 +300,8 @@ func validateLegacyPlatformMetadata(raw json.RawMessage) (installation.PlatformM
 		pluginType = domain.PluginTypePassive
 	}
 	return installation.PlatformMetadata{Type: pluginType, Protected: domain.ProtectedMetadata{
-		Capabilities: append([]domain.Capability(nil), metadata.Capabilities...),
-		PermissionIDs: append([]string(nil), metadata.PermissionIDs...),
+		Capabilities:        append([]domain.Capability(nil), metadata.Capabilities...),
+		PermissionIDs:       append([]string(nil), metadata.PermissionIDs...),
 		CompatibilityStatus: metadata.CompatibilityStatus,
 	}}, nil
 }
@@ -347,12 +347,12 @@ func validateVersionedPlatformMetadata(raw json.RawMessage) (installation.Platfo
 		return installation.PlatformMetadata{}, err
 	}
 	var metadata struct {
-		Schema string `json:"$schema"`
-		SchemaVersion string `json:"schema_version"`
-		PluginType string `json:"plugin_type"`
-		Capabilities []json.RawMessage `json:"capabilities"`
-		PermissionIDs []string `json:"permission_ids"`
-		CompatibilityStatus string `json:"compatibility_status"`
+		Schema              string            `json:"$schema"`
+		SchemaVersion       string            `json:"schema_version"`
+		PluginType          string            `json:"plugin_type"`
+		Capabilities        []json.RawMessage `json:"capabilities"`
+		PermissionIDs       []string          `json:"permission_ids"`
+		CompatibilityStatus string            `json:"compatibility_status"`
 	}
 	if err := json.Unmarshal(raw, &metadata); err != nil {
 		return installation.PlatformMetadata{}, err
@@ -390,9 +390,9 @@ func validateVersionedPlatformMetadata(raw json.RawMessage) (installation.Platfo
 		pluginType = domain.PluginTypePassive
 	}
 	return installation.PlatformMetadata{Type: pluginType, Protected: domain.ProtectedMetadata{
-		CapabilityContracts: capability.ToDomainCapabilityContracts(declarations),
-		PermissionIDs: append([]string(nil), metadata.PermissionIDs...),
-		CompatibilityStatus: metadata.CompatibilityStatus,
+		CapabilityContracts:  capability.ToDomainCapabilityContracts(declarations),
+		PermissionIDs:        append([]string(nil), metadata.PermissionIDs...),
+		CompatibilityStatus:  metadata.CompatibilityStatus,
 	}}, nil
 }
 
