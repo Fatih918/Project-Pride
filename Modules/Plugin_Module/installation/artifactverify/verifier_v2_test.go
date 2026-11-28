@@ -2,6 +2,7 @@ package artifactverify
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,7 @@ import (
 
 func TestVerifierAcceptsVersionedCapabilityMetadata(t *testing.T) {
 	verifier, staged, plugin, _, privateKey := fixture(t, false)
-	staged.DescriptorJSON = versionedDescriptor(t, staged.DescriptorJSON, privateKey, "1.4.2", false)
+	staged.DescriptorJSON = versionedDescriptor(t, staged.DescriptorJSON, privateKey, "1.4.2")
 
 	got, err := verifier.Verify(context.Background(), staged, installation.InspectedPackage{}, plugin)
 	if err != nil {
@@ -41,7 +42,7 @@ func TestVerifierAcceptsVersionedCapabilityMetadata(t *testing.T) {
 
 func TestVerifierRejectsInvalidVersionedCapabilityAfterSignatureAndDigest(t *testing.T) {
 	verifier, staged, plugin, _, privateKey := fixture(t, false)
-	staged.DescriptorJSON = versionedDescriptor(t, staged.DescriptorJSON, privateKey, "not-semver", false)
+	staged.DescriptorJSON = versionedDescriptor(t, staged.DescriptorJSON, privateKey, "not-semver")
 
 	_, err := verifier.Verify(context.Background(), staged, installation.InspectedPackage{}, plugin)
 	if !errors.Is(err, ErrInvalidDescriptor) {
@@ -84,7 +85,7 @@ func TestVerifierChecksV2SignatureBeforeCapabilitySemantics(t *testing.T) {
 	}
 }
 
-func versionedDescriptor(t *testing.T, legacy []byte, privateKey []byte, contractVersion string, _ bool) []byte {
+func versionedDescriptor(t *testing.T, legacy []byte, privateKey ed25519.PrivateKey, contractVersion string) []byte {
 	t.Helper()
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(legacy, &fields); err != nil {
@@ -123,7 +124,7 @@ func versionedDescriptor(t *testing.T, legacy []byte, privateKey []byte, contrac
 	if err != nil {
 		t.Fatal(err)
 	}
-	signature := ed25519.Sign(ed25519.PrivateKey(privateKey), canonical)
+	signature := ed25519.Sign(privateKey, canonical)
 	fields["signature"], _ = json.Marshal(map[string]string{
 		"algorithm": "Ed25519",
 		"key_id": "marketplace-2026",
