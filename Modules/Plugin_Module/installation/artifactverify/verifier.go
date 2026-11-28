@@ -390,8 +390,8 @@ func validateVersionedPlatformMetadata(raw json.RawMessage) (installation.Platfo
 		pluginType = domain.PluginTypePassive
 	}
 	return installation.PlatformMetadata{Type: pluginType, Protected: domain.ProtectedMetadata{
-		CapabilityContracts:  capability.ToDomainCapabilityContracts(declarations),
-		PermissionIDs:        append([]string(nil), metadata.PermissionIDs...),
+		CapabilityContracts: capability.ToDomainCapabilityContracts(declarations),
+		PermissionIDs:       append([]string(nil), metadata.PermissionIDs...),
 		CompatibilityStatus:  metadata.CompatibilityStatus,
 	}}, nil
 }
