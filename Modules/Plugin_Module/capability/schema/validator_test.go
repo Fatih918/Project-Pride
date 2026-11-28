@@ -2,6 +2,7 @@ package schema
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -115,5 +116,64 @@ func TestApplicators(t *testing.T) {
 		if err := v.Validate([]byte(instance)); !errors.Is(err, ErrInvalidInstance) {
 			t.Errorf("%s error=%v", instance, err)
 		}
+	}
+}
+
+func TestCompileTreatsRefInsideConstAsLiteralData(t *testing.T) {
+	v := compileTestSchema(t, `{
+		"$schema":"https://json-schema.org/draft/2020-12/schema",
+		"type":"object",
+		"properties":{"payload":{"const":{"$ref":"https://example.invalid/not-a-schema"}}},
+		"required":["payload"],
+		"additionalProperties":false
+	}`)
+	if err := v.Validate([]byte(`{"payload":{"$ref":"https://example.invalid/not-a-schema"}}`)); err != nil {
+		t.Fatalf("literal $ref data rejected: %v", err)
+	}
+}
+
+func TestApplicatorBranchesShareOneEvaluationBudget(t *testing.T) {
+	var source strings.Builder
+	source.WriteString(`{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"array","allOf":[`)
+	for i := 0; i < MaxApplicatorBranches; i++ {
+		if i > 0 {
+			source.WriteByte(',')
+		}
+		source.WriteString(`{"items":{"type":"string"}}`)
+	}
+	source.WriteString(`]}`)
+	v := compileTestSchema(t, source.String())
+
+	var instance strings.Builder
+	instance.WriteByte('[')
+	for i := 0; i < 4096; i++ {
+		if i > 0 {
+			instance.WriteByte(',')
+		}
+		instance.WriteString(`"x"`)
+	}
+	instance.WriteByte(']')
+	if err := v.Validate([]byte(instance.String())); !errors.Is(err, ErrEvaluationLimit) {
+		t.Fatalf("Validate() error = %v, want shared evaluation limit", err)
+	}
+}
+
+func TestUniqueItemsDeepComparisonConsumesEvaluationBudget(t *testing.T) {
+	v := compileTestSchema(t, `{
+		"$schema":"https://json-schema.org/draft/2020-12/schema",
+		"type":"array",
+		"uniqueItems":true
+	}`)
+	var instance strings.Builder
+	instance.WriteByte('[')
+	for i := 0; i < 1000; i++ {
+		if i > 0 {
+			instance.WriteByte(',')
+		}
+		instance.WriteString(strconv.Itoa(i))
+	}
+	instance.WriteByte(']')
+	if err := v.Validate([]byte(instance.String())); !errors.Is(err, ErrEvaluationLimit) {
+		t.Fatalf("Validate() error = %v, want evaluation limit", err)
 	}
 }
