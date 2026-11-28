@@ -57,15 +57,15 @@ type Capability struct {
 // It remains declarative metadata: storing it does not resolve dependencies,
 // authorize access, or enable invocation.
 type CapabilityContract struct {
-	ID                    string                       `json:"id"`
-	Name                  string                       `json:"name"`
-	Description           string                       `json:"description"`
-	ContractVersion       string                       `json:"contract_version"`
-	InvocationMode        string                       `json:"invocation_mode"`
-	InputSchemaRef        string                       `json:"input_schema_ref"`
-	OutputSchemaRef       string                       `json:"output_schema_ref"`
+	ID                    string                           `json:"id"`
+	Name                  string                           `json:"name"`
+	Description           string                           `json:"description"`
+	ContractVersion       string                           `json:"contract_version"`
+	InvocationMode        string                           `json:"invocation_mode"`
+	InputSchemaRef        string                           `json:"input_schema_ref"`
+	OutputSchemaRef       string                           `json:"output_schema_ref"`
 	PlatformCompatibility *CapabilityPlatformCompatibility `json:"platform_compatibility,omitempty"`
-	Dependencies          []CapabilityDependency       `json:"dependencies,omitempty"`
+	Dependencies          []CapabilityDependency           `json:"dependencies,omitempty"`
 }
 
 type CapabilityPlatformCompatibility struct {
