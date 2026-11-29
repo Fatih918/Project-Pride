@@ -96,7 +96,7 @@ func (r Record) Validate() error {
 		r.CreatedAt.IsZero() || r.UpdatedAt.IsZero() || r.UpdatedAt.Before(r.CreatedAt) {
 		return ErrInvalidRecord
 	}
-	if r.Process.Validate(r.State == StateSpawned || r.State == StateAuthenticated || r.State == StateReleasing || r.State == StateUnknown) != nil {
+	if r.Process.Validate(r.State == StateSpawned || r.State == StateAuthenticated || r.State == StateReleasing) != nil {
 		return ErrInvalidRecord
 	}
 	return nil
