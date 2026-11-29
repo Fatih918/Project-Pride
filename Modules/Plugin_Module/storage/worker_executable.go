@@ -75,7 +75,7 @@ func (a *Adapter) PrepareWorkerExecutable(
 	pluginID domain.PluginID,
 	pluginVersion string,
 	entryPoint string,
-	runtimeDirectory string,
+	runtimeInstanceID string,
 ) (PreparedWorkerExecutable, error) {
 	if err := ctx.Err(); err != nil {
 		return PreparedWorkerExecutable{}, err
@@ -93,6 +93,10 @@ func (a *Adapter) PrepareWorkerExecutable(
 	if err := validateWorkerEntryPoint(entryPoint); err != nil {
 		return PreparedWorkerExecutable{}, err
 	}
+	if err := validateComponent(runtimeInstanceID); err != nil {
+		return PreparedWorkerExecutable{}, err
+	}
+	runtimeDirectory := path.Join("runtime", runtimeInstanceID)
 	if err := a.validateRuntimeWorkspace(runtimeDirectory); err != nil {
 		return PreparedWorkerExecutable{}, err
 	}
