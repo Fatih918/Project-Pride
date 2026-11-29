@@ -56,7 +56,8 @@ func (s *Supervisor) GracefulShutdown(ctx context.Context, request lifecycle.Run
 	}
 	if acknowledged {
 		if previousRequestID != request.OperationID {
-			return ErrShutdownOperationConflict
+			return errors.Join(ErrShutdownOperationConflict,
+				lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown})
 		}
 		return waitForWorkerExit(ctx, process)
 	}
@@ -108,13 +109,15 @@ func (s *Supervisor) GracefulShutdown(ctx context.Context, request lifecycle.Run
 		}
 	}
 	if err := validateShutdownAcknowledgement(message, acknowledgement); err != nil {
-		return fmt.Errorf("%w: %v", ErrShutdownRejected, err)
+		return errors.Join(fmt.Errorf("%w: %v", ErrShutdownRejected, err),
+			lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown})
 	}
 
 	process.mu.Lock()
 	if process.shutdownAcked && process.shutdownRequestID != request.OperationID {
 		process.mu.Unlock()
-		return ErrShutdownOperationConflict
+		return errors.Join(ErrShutdownOperationConflict,
+			lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown})
 	}
 	process.shutdownAcked = true
 	process.shutdownRequestID = request.OperationID
