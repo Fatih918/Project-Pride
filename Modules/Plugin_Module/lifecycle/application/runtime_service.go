@@ -178,6 +178,8 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 			if err := s.repository.BindRuntimeIdentity(ctx, request.OperationID, lease, identity); err != nil {
 				return Result{}, fail(failureRuntimeStop, err)
 			}
+			operation.RuntimeInstanceID = identity.InstanceID
+			operation.RuntimeArtifactSHA256 = identity.Artifact.SHA256
 			activeIdentity = &identity
 		} else if !errors.Is(identityErr, lifecycle.ErrRuntimeInstanceNotFound) {
 			return Result{}, fail(failureRuntimeStop, fmt.Errorf("read runtime identity under lease: %w", identityErr))
