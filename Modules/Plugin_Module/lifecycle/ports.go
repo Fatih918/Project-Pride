@@ -59,7 +59,17 @@ func (t RuntimeTarget) Validate() error {
 		return err
 	}
 	artifact := RuntimeArtifact{PluginID: t.Target.PluginID, PluginVersion: t.Target.PluginVersion, SHA256: t.ArtifactSHA256}
-	if artifact.Validate() != nil || !validOpaqueReference(t.ConfigurationRef) || !validOpaqueReference(t.IsolationProfileRef) {
+	if artifact.Validate() != nil {
+		return ErrInvalidSelectedTarget
+	}
+	return nil
+}
+
+func (t RuntimeTarget) ValidateForStart() error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	if !validOpaqueReference(t.ConfigurationRef) || !validOpaqueReference(t.IsolationProfileRef) {
 		return ErrInvalidSelectedTarget
 	}
 	return nil
