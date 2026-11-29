@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	ErrPeerAuthentication = errors.New("runtime IPC peer authentication failed")
+	ErrPeerAuthentication   = errors.New("runtime IPC peer authentication failed")
 	ErrUnsupportedTransport = errors.New("runtime IPC transport is unsupported on this platform")
 )
 
