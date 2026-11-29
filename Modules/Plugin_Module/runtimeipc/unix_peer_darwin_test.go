@@ -12,7 +12,7 @@ import (
 )
 
 func TestUnixPeerTransportAuthenticatesBothDirections(t *testing.T) {
-	directory := t.TempDir()
+	directory := shortUnixPeerTempDir(t)
 	if err := os.Chmod(directory, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestUnixPeerTransportAuthenticatesBothDirections(t *testing.T) {
 }
 
 func TestUnixPeerTransportRejectsUnexpectedPID(t *testing.T) {
-	directory := t.TempDir()
+	directory := shortUnixPeerTempDir(t)
 	if err := os.Chmod(directory, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestUnixPeerTransportRejectsUnexpectedPID(t *testing.T) {
 }
 
 func TestListenUnixPeerRejectsInsecureDirectory(t *testing.T) {
-	parent := t.TempDir()
+	parent := shortUnixPeerTempDir(t)
 	directory := filepath.Join(parent, "shared")
 	if err := os.Mkdir(directory, 0755); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestListenUnixPeerRejectsInsecureDirectory(t *testing.T) {
 }
 
 func TestListenUnixPeerRejectsExistingPath(t *testing.T) {
-	directory := t.TempDir()
+	directory := shortUnixPeerTempDir(t)
 	if err := os.Chmod(directory, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -115,4 +115,19 @@ func TestListenUnixPeerRejectsExistingPath(t *testing.T) {
 	if !errors.Is(err, ErrPeerAuthentication) {
 		t.Fatalf("expected authentication error, got %v", err)
 	}
+}
+
+
+func shortUnixPeerTempDir(t *testing.T) string {
+	t.Helper()
+	directory, err := os.MkdirTemp("/private/tmp", "pride-")
+	if err != nil {
+		t.Fatalf("create short macOS temp directory: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(directory); err != nil {
+			t.Errorf("remove temp directory: %v", err)
+		}
+	})
+	return directory
 }
