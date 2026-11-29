@@ -13,7 +13,7 @@ import (
 	"pride-plugin-module/domain"
 )
 
-func setupWorkerExecutableStorage(t *testing.T) (*Adapter, string, string) {
+func setupWorkerExecutableStorage(t *testing.T) (*Adapter, string) {
 	t.Helper()
 	layout, err := NewLayout(Config{RootOverride: t.TempDir()})
 	if err != nil {
@@ -25,12 +25,11 @@ func setupWorkerExecutableStorage(t *testing.T) (*Adapter, string, string) {
 	}
 	t.Cleanup(func() { _ = adapter.Close() })
 
-	artifactDirectory := "installed/example.plugin/1.2.3"
-	packageRoot := filepath.Join(layout.PluginStorageRoot(), filepath.FromSlash(artifactDirectory), "package")
+	packageRoot := filepath.Join(layout.PluginStorageRoot(), "installed", "example.plugin", "1.2.3", "package")
 	if err := os.MkdirAll(packageRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return adapter, domain.PluginID("example.plugin"), "1.2.3", packageRoot
+	return adapter, packageRoot
 }
 
 func workerExecutableName() string {
@@ -68,20 +67,25 @@ func writeWorkerFixture(t *testing.T, packageRoot, relative string, mode os.File
 	return fullPath
 }
 
+func prepareWorker(t *testing.T, adapter *Adapter, entryPoint, instanceID string) (PreparedWorkerExecutable, error) {
+	t.Helper()
+	return adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, instanceID)
+}
+
 func TestPrepareWorkerExecutableCopiesVerifiedPackageEntryPoint(t *testing.T) {
-	adapter, _, packageRoot := setupWorkerExecutableStorage(t)
+	adapter, packageRoot := setupWorkerExecutableStorage(t)
 	mode := os.FileMode(0o600)
-	entryPoint := "bin/" + workerExecutableName()
 	if runtime.GOOS != "windows" {
 		mode = 0o700
 	}
+	entryPoint := "bin/" + workerExecutableName()
 	sourcePath := writeWorkerFixture(t, packageRoot, entryPoint, mode)
 	runtimeDirectory, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-123")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	prepared, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, "instance-repeat")
+	prepared, err := prepareWorker(t, adapter, entryPoint, "instance-123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +99,7 @@ func TestPrepareWorkerExecutableCopiesVerifiedPackageEntryPoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got) != string(source) {
-		t.Fatalf("prepared bytes = %q, want %q", got, source)
+		t.Fatalf("prepared bytes differ from package entrypoint")
 	}
 	digest := sha256.Sum256(source)
 	if prepared.SHA256 != hex.EncodeToString(digest[:]) {
@@ -116,9 +120,8 @@ func TestPrepareWorkerExecutableCopiesVerifiedPackageEntryPoint(t *testing.T) {
 }
 
 func TestPrepareWorkerExecutableRejectsUnsafeEntryPoints(t *testing.T) {
-	adapter, _, packageRoot := setupWorkerExecutableStorage(t)
-	runtimeDirectory, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-unsafe")
-	if err != nil {
+	adapter, _ := setupWorkerExecutableStorage(t)
+	if _, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-unsafe"); err != nil {
 		t.Fatal(err)
 	}
 	for _, entryPoint := range []string{
@@ -126,7 +129,7 @@ func TestPrepareWorkerExecutableRejectsUnsafeEntryPoints(t *testing.T) {
 		"bin\\worker", "bin//worker", "bin/./worker", "bin/worker?x=1",
 	} {
 		t.Run(entryPoint, func(t *testing.T) {
-			_, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory)
+			_, err := prepareWorker(t, adapter, entryPoint, "instance-unsafe")
 			if !errors.Is(err, ErrInvalidWorkerExecutable) {
 				t.Fatalf("error = %v, want ErrInvalidWorkerExecutable", err)
 			}
@@ -135,62 +138,59 @@ func TestPrepareWorkerExecutableRejectsUnsafeEntryPoints(t *testing.T) {
 }
 
 func TestPrepareWorkerExecutableRejectsSymlink(t *testing.T) {
-	adapter, _, packageRoot := setupWorkerExecutableStorage(t)
+	adapter, packageRoot := setupWorkerExecutableStorage(t)
 	target := writeWorkerFixture(t, packageRoot, "bin/target"+filepath.Ext(workerExecutableName()), 0o700)
 	link := filepath.Join(packageRoot, "bin", workerExecutableName())
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	runtimeDirectory, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-symlink")
-	if err != nil {
+	if _, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-symlink"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/"+workerExecutableName(), "instance-symlink"); !errors.Is(err, ErrInvalidWorkerExecutable) {
+	if _, err := prepareWorker(t, adapter, "bin/"+workerExecutableName(), "instance-symlink"); !errors.Is(err, ErrInvalidWorkerExecutable) {
 		t.Fatalf("error = %v, want ErrInvalidWorkerExecutable", err)
 	}
 }
 
 func TestPrepareWorkerExecutableRejectsNonExecutableAndWrongPlatform(t *testing.T) {
-	adapter, domain.PluginID("example.plugin"), "1.2.3", packageRoot := setupWorkerExecutableStorage(t)
-	runtimeDirectory, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-mode")
-	if err != nil {
+	adapter, packageRoot := setupWorkerExecutableStorage(t)
+	if _, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-mode"); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS == "windows" {
 		writeWorkerFixture(t, packageRoot, "bin/worker.dll", 0o600)
-		if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker.dll", "instance-mode"); !errors.Is(err, ErrInvalidWorkerExecutable) {
+		if _, err := prepareWorker(t, adapter, "bin/worker.dll", "instance-mode"); !errors.Is(err, ErrInvalidWorkerExecutable) {
 			t.Fatalf("wrong-platform error = %v, want ErrInvalidWorkerExecutable", err)
 		}
 		return
 	}
 	writeWorkerFixture(t, packageRoot, "bin/worker", 0o600)
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker", "instance-mode"); !errors.Is(err, ErrInvalidWorkerExecutable) {
+	if _, err := prepareWorker(t, adapter, "bin/worker", "instance-mode"); !errors.Is(err, ErrInvalidWorkerExecutable) {
 		t.Fatalf("non-executable error = %v, want ErrInvalidWorkerExecutable", err)
 	}
 }
 
 func TestPrepareWorkerExecutableDoesNotOverwritePreparedFile(t *testing.T) {
-	adapter, domain.PluginID("example.plugin"), "1.2.3", packageRoot := setupWorkerExecutableStorage(t)
+	adapter, packageRoot := setupWorkerExecutableStorage(t)
 	entryPoint := "bin/" + workerExecutableName()
 	mode := os.FileMode(0o600)
 	if runtime.GOOS != "windows" {
 		mode = 0o700
 	}
 	writeWorkerFixture(t, packageRoot, entryPoint, mode)
-	runtimeDirectory, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-repeat")
-	if err != nil {
+	if _, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-repeat"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory); err != nil {
+	if _, err := prepareWorker(t, adapter, entryPoint, "instance-repeat"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory); !errors.Is(err, ErrWorkerExecutableExists) {
+	if _, err := prepareWorker(t, adapter, entryPoint, "instance-repeat"); !errors.Is(err, ErrWorkerExecutableExists) {
 		t.Fatalf("second preparation error = %v, want ErrWorkerExecutableExists", err)
 	}
 }
 
 func TestCreateRuntimeInstanceDirectoryIsPrivateAndExclusive(t *testing.T) {
-	adapter, _, _ := setupWorkerExecutableStorage(t)
+	adapter, _ := setupWorkerExecutableStorage(t)
 	ctx := context.Background()
 	relative, err := adapter.CreateRuntimeInstanceDirectory(ctx, "private-instance")
 	if err != nil {
