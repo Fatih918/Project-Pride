@@ -1,0 +1,118 @@
+//go:build darwin
+
+package runtimeipc
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestUnixPeerTransportAuthenticatesBothDirections(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	socketPath := filepath.Join(directory, "worker.sock")
+	listener, err := ListenUnixPeer(socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	accepted := make(chan *UnixPeerConn, 1)
+	acceptErr := make(chan error, 1)
+	go func() {
+		connection, err := listener.Accept(ctx, os.Getpid())
+		if err != nil {
+			acceptErr <- err
+			return
+		}
+		accepted <- connection
+	}()
+
+	client, err := DialUnixPeer(ctx, socketPath, os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Conn.Close()
+	if client.Peer.PID != os.Getpid() || client.Peer.UID != uint32(os.Getuid()) {
+		t.Fatalf("unexpected server credentials: %+v", client.Peer)
+	}
+	select {
+	case server := <-accepted:
+		defer server.Conn.Close()
+		if server.Peer.PID != os.Getpid() || server.Peer.UID != uint32(os.Getuid()) {
+			t.Fatalf("unexpected client credentials: %+v", server.Peer)
+		}
+	case err := <-acceptErr:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestUnixPeerTransportRejectsUnexpectedPID(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "worker.sock")
+	listener, err := ListenUnixPeer(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := listener.Accept(ctx, os.Getpid()+1)
+		result <- err
+	}()
+	client, err := DialUnixPeer(ctx, path, os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = client.Conn.Close()
+	select {
+	case err := <-result:
+		if !errors.Is(err, ErrPeerAuthentication) {
+			t.Fatalf("expected peer authentication error, got %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestListenUnixPeerRejectsInsecureDirectory(t *testing.T) {
+	parent := t.TempDir()
+	directory := filepath.Join(parent, "shared")
+	if err := os.Mkdir(directory, 0755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ListenUnixPeer(filepath.Join(directory, "worker.sock"))
+	if !errors.Is(err, ErrPeerAuthentication) {
+		t.Fatalf("expected authentication error, got %v", err)
+	}
+}
+
+func TestListenUnixPeerRejectsExistingPath(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "worker.sock")
+	if err := os.WriteFile(path, []byte("not a socket"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ListenUnixPeer(path)
+	if !errors.Is(err, ErrPeerAuthentication) {
+		t.Fatalf("expected authentication error, got %v", err)
+	}
+}
