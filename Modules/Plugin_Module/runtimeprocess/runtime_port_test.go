@@ -35,9 +35,9 @@ func TestRuntimePortAdapterObserveDoesNotInferStoppedFromMissingProcess(t *testi
 	identity := lifecycle.RuntimeIdentity{
 		InstanceID: "runtime-instance-001",
 		Artifact: lifecycle.RuntimeArtifact{
-			PluginID: "example/plugin",
+			PluginID:      "example/plugin",
 			PluginVersion: "1.0.0",
-			SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 	}
 	observation, err := adapter.Observe(context.Background(), lifecycle.RuntimeObserveRequest{Identity: identity})
