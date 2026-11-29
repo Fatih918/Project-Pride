@@ -196,7 +196,7 @@ Production Plugin execution remains disabled until all of the following are impl
 - Cross-process startup lock integration and reverse-order failure cleanup.
 - CPU, memory, process, wall-clock, filesystem, network, IPC, stdout/stderr, and temporary-storage enforcement under an accepted platform policy.
 - End-to-end crash tests at every launch and stop boundary, proving that no untracked worker can execute Plugin work.
-- CI coverage on every declared supported operating system.
+- CI coverage on every declared supported operating system, including authenticated Windows named-pipe peer-PID validation and its connection-lifetime race regression.
 - Explicit reconciliation of the dormant bootstrap design with PLR-ADR-0006 executable-entrypoint rules.
 
 Passing this ADR or implementing attachment persistence alone does not enable production execution.
