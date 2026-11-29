@@ -117,8 +117,8 @@ func TestDecodeMessageRejectsDuplicateKeysAndExcessiveDepth(t *testing.T) {
 	if _, err := DecodeMessage([]byte(nestedDuplicate)); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatalf("nested duplicate key error = %v", err)
 	}
-	deep := `{"protocol_version":"1","type":"error","request_id":"r1","error_code":"FAILED","extra":` + strings.Repeat("[", maxJSONDepth+1) + "0" + strings.Repeat("]", maxJSONDepth+1) + "}"
-	if _, err := DecodeMessage([]byte(deep)); !errors.Is(err, ErrInvalidMessage) {
+	deep := strings.Repeat("[", maxJSONDepth+1) + "0" + strings.Repeat("]", maxJSONDepth+1)
+	if err := validateJSONStructure([]byte(deep)); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatalf("excessive depth error = %v", err)
 	}
 }
