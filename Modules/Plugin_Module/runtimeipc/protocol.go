@@ -52,9 +52,9 @@ type RuntimeIdentity struct {
 }
 
 func (i RuntimeIdentity) Validate() error {
-	if strings.TrimSpace(i.PluginID) == "" || len(i.PluginID) > 256 ||
-		strings.TrimSpace(i.PluginVersion) == "" || len(i.PluginVersion) > 128 ||
-		strings.TrimSpace(i.InstanceID) == "" || len(i.InstanceID) > 128 ||
+	if strings.TrimSpace(i.PluginID) == "" || len(i.PluginID) > 256 || !utf8.ValidString(i.PluginID) ||
+		strings.TrimSpace(i.PluginVersion) == "" || len(i.PluginVersion) > 128 || !utf8.ValidString(i.PluginVersion) ||
+		strings.TrimSpace(i.InstanceID) == "" || len(i.InstanceID) > 128 || !utf8.ValidString(i.InstanceID) ||
 		!sha256Pattern.MatchString(i.ArtifactSHA256) {
 		return ErrInvalidMessage
 	}
@@ -199,6 +199,25 @@ func WriteFrame(writer io.Writer, payload []byte) error {
 }
 
 // ReadFrame validates the declared size before allocating the payload buffer.
+// WriteMessage validates, encodes, and writes one protocol message.
+func WriteMessage(writer io.Writer, message Message) error {
+	payload, err := EncodeMessage(message)
+	if err != nil {
+		return err
+	}
+	return WriteFrame(writer, payload)
+}
+
+// ReadMessage reads one bounded frame and strictly decodes its protocol message.
+func ReadMessage(reader io.Reader) (Message, error) {
+	payload, err := ReadFrame(reader)
+	if err != nil {
+		return Message{}, err
+	}
+	return DecodeMessage(payload)
+}
+
+// ReadFrame validates the declared size before allocating the payload buffer.
 func ReadFrame(reader io.Reader) ([]byte, error) {
 	if reader == nil {
 		return nil, ErrInvalidFrame
@@ -227,7 +246,7 @@ func writeFull(writer io.Writer, data []byte) error {
 		if err != nil {
 			return err
 		}
-		if n <= 0 {
+		if n <= 0 || n > len(data) {
 			return io.ErrShortWrite
 		}
 		data = data[n:]
