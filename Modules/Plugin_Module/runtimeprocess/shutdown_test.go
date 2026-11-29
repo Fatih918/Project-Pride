@@ -11,7 +11,7 @@ import (
 	"pride-plugin-module/runtimeipc"
 )
 
-func readyTestProcess(t *testing.T, operationID string) (*Supervisor, *Process, *testProcessBoundary, net.Conn, net.Conn) {
+func readyTestProcess(t *testing.T) (*Supervisor, *Process, *testProcessBoundary, net.Conn) {
 	t.Helper()
 	identity := testRuntimeIdentity()
 	supervisor, process, boundary := testSupervisorWithProcess(identity, "launch-operation")
@@ -20,11 +20,11 @@ func readyTestProcess(t *testing.T, operationID string) (*Supervisor, *Process, 
 	process.ipcConn = host
 	process.ready = true
 	process.mu.Unlock()
-	return supervisor, process, boundary, host, worker
+	return supervisor, process, boundary, worker
 }
 
 func TestSupervisorGracefulShutdownAcknowledgesAndWaitsForExit(t *testing.T) {
-	supervisor, process, boundary, _, worker := readyTestProcess(t, "stop-operation")
+	supervisor, process, boundary, worker := readyTestProcess(t)
 	defer worker.Close()
 
 	workerErr := make(chan error, 1)
@@ -73,7 +73,7 @@ func TestSupervisorGracefulShutdownAcknowledgesAndWaitsForExit(t *testing.T) {
 }
 
 func TestSupervisorGracefulShutdownTimeoutAllowsForcedTermination(t *testing.T) {
-	supervisor, process, _, _, worker := readyTestProcess(t, "stop-timeout")
+	supervisor, process, _, worker := readyTestProcess(t)
 	defer worker.Close()
 
 	workerRead := make(chan error, 1)
@@ -113,7 +113,7 @@ func TestSupervisorGracefulShutdownTimeoutAllowsForcedTermination(t *testing.T) 
 }
 
 func TestSupervisorGracefulShutdownRejectsMismatchedAcknowledgement(t *testing.T) {
-	supervisor, process, _, _, worker := readyTestProcess(t, "stop-mismatch")
+	supervisor, process, _, worker := readyTestProcess(t)
 	defer worker.Close()
 
 	go func() {
@@ -146,7 +146,7 @@ func TestSupervisorGracefulShutdownRejectsMismatchedAcknowledgement(t *testing.T
 }
 
 func TestSupervisorGracefulShutdownIsIdempotentAfterExit(t *testing.T) {
-	supervisor, process, boundary, _, worker := readyTestProcess(t, "stop-replay")
+	supervisor, process, boundary, worker := readyTestProcess(t)
 	defer worker.Close()
 	if err := boundary.Terminate(); err != nil {
 		t.Fatal(err)
