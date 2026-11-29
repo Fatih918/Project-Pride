@@ -93,6 +93,15 @@ func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.Li
 		if selected != op.PluginVersion {
 			return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
 		}
+		if op.Action == domain.LifecycleActionStart {
+			var algorithm, digest string
+			if err := tx.QueryRowContext(ctx, "SELECT digest_algorithm, digest_value FROM installed_plugin_versions WHERE plugin_id=? AND version=?", string(op.PluginID), op.PluginVersion).Scan(&algorithm, &digest); err != nil {
+				return lifecycle.OperationReservation{}, lifePersist("read verified artifact digest for Start", err)
+			}
+			if algorithm != "SHA-256" || digest != op.RuntimeArtifactSHA256 {
+				return lifecycle.OperationReservation{}, lifecycle.ErrRuntimeIdentityMismatch
+			}
+		}
 	}
 
 	now := r.now().UTC()
