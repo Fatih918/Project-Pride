@@ -95,6 +95,7 @@ func TestTrustSequenceSchemaMigrationFromVersionTwo(t *testing.T) {
 		"plugin_lifecycle_operations",
 		"plugin_lifecycle_records",
 		"plugin_lifecycle_fencing_tokens",
+		"plugin_runtime_instances",
 	} {
 		if _, err := repository.db.Exec("DROP TABLE " + table); err != nil {
 			t.Fatalf("remove v5-only table %q from v2 fixture: %v", table, err)
