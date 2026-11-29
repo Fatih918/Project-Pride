@@ -51,7 +51,7 @@ func (r LaunchRequest) Validate() error {
 		len(r.ExecutableSHA256) != 64 || strings.ToLower(r.ExecutableSHA256) != r.ExecutableSHA256 ||
 		!filepath.IsAbs(r.WorkingDirectory) || filepath.Clean(r.WorkingDirectory) != r.WorkingDirectory ||
 		r.IPCEndpoint == "" || len(r.IPCEndpoint) > 240 ||
-		strings.ContainsAny(r.IPCEndpoint, "\x00\\r\\n") {
+		strings.ContainsAny(r.IPCEndpoint, "\x00\r\n") {
 		return ErrInvalidLaunchRequest
 	}
 	return nil
