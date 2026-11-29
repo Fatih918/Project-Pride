@@ -115,9 +115,11 @@ type Process struct {
 	done        chan struct{}
 	waitErr     error
 	mu          sync.RWMutex
-	handshakeMu sync.Mutex
-	ipcConn     IPCConn
-	ready       bool
+	handshakeMu       sync.Mutex
+	ipcConn           IPCConn
+	ready             bool
+	shutdownRequestID string
+	shutdownAcked     bool
 }
 
 func (p *Process) Identity() lifecycle.RuntimeIdentity { return p.identity }
@@ -247,21 +249,29 @@ func (s *Supervisor) Terminate(ctx context.Context, identity lifecycle.RuntimeId
 	if !ok {
 		return ErrProcessStillRunning
 	}
+	process := record.process
+	process.handshakeMu.Lock()
+	defer process.handshakeMu.Unlock()
 	select {
-	case <-record.process.Done():
+	case <-process.Done():
+		process.closeIPCConnection()
 		return nil
 	default:
 	}
-	if err := record.process.boundary.Terminate(); err != nil {
+	process.closeIPCConnection()
+	if process.boundary == nil {
+		return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+	}
+	if err := process.boundary.Terminate(); err != nil {
 		select {
-		case <-record.process.Done():
+		case <-process.Done():
 			return nil
 		default:
 			return fmt.Errorf("terminate Plugin worker process boundary: %w", err)
 		}
 	}
 	select {
-	case <-record.process.Done():
+	case <-process.Done():
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
