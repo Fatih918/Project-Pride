@@ -1,6 +1,6 @@
 # Plugin Worker Launcher and Supervision Decision Review
 
-**Status:** Proposed — owner decision required  
+**Status:** Superseded — accepted as PLR-ADR-0006 on 2026-11-29  
 **Scope:** Concrete host-owned process launch, supervision, output capture, and bounded shutdown for the first isolated Plugin worker.  
 **Related ADR:** PLR-ADR-0005 — Plugin Worker Process and IPC Architecture Decision Record
 
@@ -100,6 +100,6 @@ The implementation must include deterministic tests for:
 
 Passing these tests is necessary but not sufficient for production enablement; mandatory OS resource controls and host composition remain separate gates.
 
-## 7. Owner decisions
+## 7. Decision outcome
 
-Please review W15–W27. The recommended options are designed to preserve the accepted PRIDE boundary: Core authorizes, Plugin Module orchestrates lifecycle, and the trusted host owns OS process execution and isolation. No recommendation grants a Plugin control over the host command line or ambient host authority.
+W15–W27 were accepted without changing the recommended options in PLR-ADR-0006. The accepted ADR is normative. The recommendations preserve the PRIDE boundary: Core authorizes, Plugin Module orchestrates lifecycle, and the trusted host owns OS process execution and isolation. No recommendation grants a Plugin control over the host command line or ambient host authority.
