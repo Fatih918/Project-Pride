@@ -59,7 +59,7 @@ func ListenWindowsPeer(name string) (*WindowsPeerListener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build named-pipe security descriptor: %w", err)
 	}
-	attributes := windows.SECURITY_ATTRIBUTES{
+	attributes := windows.SecurityAttributes{
 		Length:             uint32(unsafe.Sizeof(windows.SECURITY_ATTRIBUTES{})),
 		SecurityDescriptor: security,
 	}
@@ -132,7 +132,8 @@ func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*
 			}
 		}
 	}
-	peerPID, err := windows.GetNamedPipeClientProcessId(handle)
+	var peerPID uint32
+	err = windows.GetNamedPipeClientProcessId(handle, &peerPID)
 	if err != nil || peerPID == 0 || peerPID != expectedPID {
 		_ = windows.DisconnectNamedPipe(handle)
 		return nil, ErrWindowsPeerAuthentication
@@ -189,29 +190,25 @@ func DialWindowsPeer(ctx context.Context, name string, expectedPID uint32) (*Win
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		waitErr := windows.WaitNamedPipe(namePtr, pipePollMillis)
-		if waitErr == nil {
-			handle, err = windows.CreateFile(
-				namePtr,
-				windows.GENERIC_READ|windows.GENERIC_WRITE,
-				0,
-				nil,
-				windows.OPEN_EXISTING,
-				windows.FILE_FLAG_OVERLAPPED,
-				0,
-			)
-			if err == nil {
-				break
-			}
+		handle, err = windows.CreateFile(
+			namePtr,
+			windows.GENERIC_READ|windows.GENERIC_WRITE,
+			0,
+			nil,
+			windows.OPEN_EXISTING,
+			windows.FILE_FLAG_OVERLAPPED,
+			0,
+		)
+		if err == nil {
+			break
 		}
-		if !errors.Is(waitErr, windows.ERROR_SEM_TIMEOUT) &&
-			!errors.Is(waitErr, windows.ERROR_FILE_NOT_FOUND) &&
-			waitErr != nil {
-			return nil, fmt.Errorf("wait for Plugin IPC named pipe: %w", waitErr)
+		if !errors.Is(err, windows.ERROR_PIPE_BUSY) && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			return nil, fmt.Errorf("connect to Plugin IPC named pipe: %w", err)
 		}
 		time.Sleep(pipePollMillis * time.Millisecond)
 	}
-	peerPID, peerErr := windows.GetNamedPipeServerProcessId(handle)
+	var peerPID uint32
+	peerErr := windows.GetNamedPipeServerProcessId(handle, &peerPID)
 	if peerErr != nil || peerPID == 0 || peerPID != expectedPID {
 		_ = windows.CloseHandle(handle)
 		return nil, ErrWindowsPeerAuthentication
