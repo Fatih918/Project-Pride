@@ -155,6 +155,7 @@ type LifecycleRepository interface {
 	CommitDesiredState(context.Context, string, OperationLease, domain.LifecycleDesiredState) (domain.LifecycleRecord, error)
 	GetLifecycleRecord(context.Context, domain.PluginID) (domain.LifecycleRecord, error)
 	GetRuntimeIdentity(context.Context, domain.PluginID) (RuntimeIdentity, error)
+	HasPriorRuntimeStart(context.Context, domain.PluginID) (bool, error)
 	BindRuntimeIdentity(context.Context, string, OperationLease, RuntimeIdentity) error
 	// CommitRuntimeState atomically persists runtime intent/observation and the
 	// terminal operation result. A nil identity means no runtime remains active.
