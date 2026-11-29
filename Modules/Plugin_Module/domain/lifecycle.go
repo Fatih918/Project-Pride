@@ -44,6 +44,8 @@ const (
 	LifecycleActionUnspecified LifecycleAction = iota
 	LifecycleActionEnable
 	LifecycleActionDisable
+	LifecycleActionStart
+	LifecycleActionStop
 )
 
 type LifecycleOperationPhase uint8
@@ -101,7 +103,12 @@ func (s RuntimeObservation) Valid() bool {
 }
 
 func (a LifecycleAction) Valid() bool {
-	return a == LifecycleActionEnable || a == LifecycleActionDisable
+	return a == LifecycleActionEnable || a == LifecycleActionDisable ||
+		a == LifecycleActionStart || a == LifecycleActionStop
+}
+
+func (a LifecycleAction) IsRuntimeAction() bool {
+	return a == LifecycleActionStart || a == LifecycleActionStop
 }
 
 func (a LifecycleAction) TargetState() (LifecycleDesiredState, error) {
@@ -132,19 +139,21 @@ func DesiredStateTransition(current LifecycleDesiredState, action LifecycleActio
 // evidence, and bounded outcome metadata. It intentionally contains no
 // credentials, raw policy text, or caller-controlled diagnostic strings.
 type LifecycleOperation struct {
-	OperationID    string
-	PrincipalID    string
-	PluginID       PluginID
-	PluginVersion  string
-	Action         LifecycleAction
-	Phase          LifecycleOperationPhase
-	FailureCode    string
-	DecisionID     string
-	PolicyRevision string
-	EvaluatedAt    time.Time
-	ReasonCode     string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	OperationID           string
+	PrincipalID           string
+	PluginID              PluginID
+	PluginVersion         string
+	Action                LifecycleAction
+	Phase                 LifecycleOperationPhase
+	FailureCode           string
+	DecisionID            string
+	PolicyRevision        string
+	EvaluatedAt           time.Time
+	ReasonCode            string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	RuntimeInstanceID     string
+	RuntimeArtifactSHA256 string
 }
 
 func (o LifecycleOperation) Validate() error {
@@ -168,13 +177,33 @@ func (o LifecycleOperation) Validate() error {
 		len(o.FailureCode) > 64 ||
 		len(o.DecisionID) > 128 ||
 		len(o.PolicyRevision) > 128 ||
-		len(o.ReasonCode) > 64 {
+		len(o.ReasonCode) > 64 ||
+		len(o.RuntimeInstanceID) > 128 ||
+		len(o.RuntimeArtifactSHA256) > 64 {
 		return ErrInvalidLifecycleRecord
 	}
 	if hasAuthorizationEvidence &&
 		(strings.TrimSpace(o.DecisionID) == "" ||
 			strings.TrimSpace(o.PolicyRevision) == "" ||
 			o.EvaluatedAt.IsZero()) {
+		return ErrInvalidLifecycleRecord
+	}
+	hasRuntimeIdentity := o.RuntimeInstanceID != "" || o.RuntimeArtifactSHA256 != ""
+	if hasRuntimeIdentity && (strings.TrimSpace(o.RuntimeInstanceID) == "" ||
+		len(o.RuntimeArtifactSHA256) != 64 || o.RuntimeArtifactSHA256 != strings.ToLower(o.RuntimeArtifactSHA256)) {
+		return ErrInvalidLifecycleRecord
+	}
+	if hasRuntimeIdentity {
+		for _, char := range o.RuntimeArtifactSHA256 {
+			if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
+				return ErrInvalidLifecycleRecord
+			}
+		}
+	}
+	if o.Action == LifecycleActionStart && !hasRuntimeIdentity {
+		return ErrInvalidLifecycleRecord
+	}
+	if (o.Action == LifecycleActionEnable || o.Action == LifecycleActionDisable) && hasRuntimeIdentity {
 		return ErrInvalidLifecycleRecord
 	}
 	return nil

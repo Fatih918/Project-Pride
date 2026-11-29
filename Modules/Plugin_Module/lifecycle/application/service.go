@@ -222,6 +222,8 @@ func replayResult(operation domain.LifecycleOperation) (Result, error) {
 		return Result{Operation: operation, Replayed: true}, nil
 	case domain.LifecycleOperationPhaseFailed:
 		return Result{Operation: operation, Replayed: true}, fmt.Errorf("%w: %s", ErrOperationFailed, operation.FailureCode)
+	case domain.LifecycleOperationPhaseRecoveryRequired:
+		return Result{Operation: operation, Replayed: true}, lifecycle.ErrRecoveryRequired
 	default:
 		return Result{Operation: operation, Replayed: true}, lifecycle.ErrOperationInProgress
 	}
@@ -234,7 +236,7 @@ func validateRequest(request Request) error {
 		len(request.PrincipalID) > 128 ||
 		strings.TrimSpace(string(request.PluginID)) == "" ||
 		len(string(request.PluginID)) > 256 ||
-		!request.Action.Valid() {
+		(request.Action != domain.LifecycleActionEnable && request.Action != domain.LifecycleActionDisable) {
 		return ErrInvalidRequest
 	}
 	return nil
@@ -252,7 +254,9 @@ func sameOperationIdentity(left, right domain.LifecycleOperation) bool {
 		left.PrincipalID == right.PrincipalID &&
 		left.PluginID == right.PluginID &&
 		left.PluginVersion == right.PluginVersion &&
-		left.Action == right.Action
+		left.Action == right.Action &&
+		left.RuntimeInstanceID == right.RuntimeInstanceID &&
+		left.RuntimeArtifactSHA256 == right.RuntimeArtifactSHA256
 }
 
 func requestFingerprint(request Request) string {

@@ -3,7 +3,7 @@
 **Status:** Accepted boundary specification
 **Document ID:** PLR-BND-0001
 **Decision authority:** PLR-ADR-0001 and PLR-DOM-0001
-**Scope:** SDK-neutral contracts between Plugin Module, Core authorization, lifecycle persistence, and a future isolated runtime
+**Scope:** SDK-neutral contracts between Plugin Module, Core authorization, lifecycle persistence, and the isolated-runtime boundary
 **Out of scope:** Concrete Core adapter, database schema, runtime technology, process supervision, SDK RPCs
 
 ## 1. Purpose
@@ -14,7 +14,7 @@ The boundaries are:
 
 1. Plugin Module application service → Core authorization through `AuthorizationPort`.
 2. Plugin Module application service → durable lifecycle state through `LifecycleRepository`.
-3. Plugin Module runtime coordinator → isolated execution environment through a future `RuntimePort`.
+3. Plugin Module runtime application service → host-managed execution environment through the implemented SDK-neutral `RuntimePort` interface.
 
 All contracts are SDK-neutral. No generated Protobuf, gRPC, Marketplace, or concrete runtime SDK types may cross these boundaries.
 
@@ -37,7 +37,7 @@ The Module may validate a Core decision's structural completeness and binding to
 
 `AuthorizationPort` asks Core whether one authenticated principal may perform one lifecycle action against one exact immutable Plugin version.
 
-It is a synchronous decision boundary for the initial Enable/Disable commands. It does not authenticate users, store policy, issue long-lived grants, or own credentials.
+It is a synchronous decision boundary for Enable, Disable, Start, and Stop commands. It does not authenticate users, store policy, issue long-lived grants, or own credentials.
 
 ### 3.2 Request contract
 
@@ -47,9 +47,9 @@ The conceptual SDK-neutral request contains:
 |---|---|
 | `RequestID` | Required; same durable lifecycle operation ID |
 | `PrincipalID` | Required; injected from trusted host authentication context, never accepted as authoritative caller input |
-| `Action` | Required; initially `plugin.enable` or `plugin.disable` |
+| `Action` | Required; `plugin.enable`, `plugin.disable`, `plugin.start`, or `plugin.stop` |
 | `PluginID` | Required; canonical Module Plugin identity |
-| `PluginVersion` | Required; exact selected immutable installed version |
+| `PluginVersion` | Required; exact selected immutable version for Start/administrative actions, or exact active runtime version for Stop |
 | `PermissionIDs` | Verified platform metadata for that exact version; copied defensively |
 | `Context` | Trusted host/Core request context; not arbitrary caller-supplied policy attributes |
 
@@ -99,7 +99,7 @@ The concrete request and decision types belong to a future SDK-neutral lifecycle
 
 The repository persists desired administrative state, runtime observations, lifecycle operations, idempotency identity, and per-Plugin serialization metadata.
 
-It is separate from `installation.Repository`. It must not mutate installation journal phases or installed artifact contents.
+It is separate from `installation.Repository`. It must not mutate installation journal phases or installed artifact contents. It also persists runtime-instance identity separately from lifecycle observation; the identity is evidence for exact targeting, not proof of process liveness.
 
 ### 4.2 Conceptual records
 
@@ -108,6 +108,7 @@ It is separate from `installation.Repository`. It must not mutate installation j
 - PluginID;
 - desired state (`ENABLED` or `DISABLED`);
 - observed runtime state (`UNKNOWN`, `STOPPED`, `STARTING`, `RUNNING`, `STOPPING`, `FAILED`);
+- durable runtime intent (`STOPPED` or `STARTED`);
 - selected installed version identity;
 - monotonically increasing record revision;
 - created/updated timestamps.
@@ -122,6 +123,7 @@ It is separate from `installation.Repository`. It must not mutate installation j
 - target desired state;
 - authorization decision audit reference and policy revision, when authorized;
 - bounded failure code;
+- for Start/Stop, bounded host-generated runtime instance ID and verified SHA-256 artifact digest;
 - created/updated timestamps.
 
 Do not persist bearer tokens, secrets, raw authorization policy, raw Plugin output, stack traces, or unbounded caller-controlled text.
@@ -134,8 +136,10 @@ The repository contract must provide equivalent guarantees to these operations:
 2. **Record authorization** — advances the matching operation from `REQUESTED` to `AUTHORIZED`, bound to the active lease/fencing token and authorization decision reference.
 3. **Begin apply** — advances `AUTHORIZED` to `APPLYING` under the same active fencing token.
 4. **Commit desired state** — atomically updates desired state/revision and advances the operation to `SUCCEEDED`. This is one storage transaction.
-5. **Fail operation** — records a bounded terminal failure where the outcome is known and no desired-state mutation was committed.
-6. **Recover operations** — lists non-terminal operations and reconciles them using explicit recovery rules; it must not guess about an external runtime side effect.
+5. **Commit runtime state** — atomically updates runtime intent/observation, creates or removes the exact runtime-instance record, and advances Start/Stop to `SUCCEEDED`.
+6. **Mark recovery required** — records an ambiguous external outcome without pretending it failed or succeeded.
+7. **Fail operation** — records a bounded terminal failure where the outcome is known and no desired-state mutation was committed.
+8. **Recover operations** — lists non-terminal operations and reconciles them using explicit recovery rules; it must not guess about an external runtime side effect.
 
 The implementation may use different method names, but it must preserve these atomicity and isolation guarantees.
 
@@ -174,15 +178,16 @@ If the chosen persistence engine cannot guarantee this transaction, implementati
 
 The accepted architecture requires a narrow runtime boundary and targets out-of-process isolation. It does not select process, container, WASM, or another concrete runtime.
 
-The first lifecycle implementation slice is Enable/Disable only and has no RuntimePort side effects. The following is a future boundary contract, not authorization to execute Marketplace code now.
+The SDK-neutral RuntimePort interface and application orchestration are implemented. No concrete worker/process adapter is included, and production execution remains disabled until the host isolation, IPC, resource enforcement, and startup reconciliation gates are met.
 
 ### 5.2 Responsibility
 
 A future RuntimePort is responsible for controlled interaction with an isolated runtime adapter:
 
-- start an exact PluginID/version instance;
-- stop an exact runtime instance;
-- inspect runtime health and observed state;
+- start an exact PluginID/version/digest instance;
+- gracefully stop an exact runtime instance;
+- force-terminate that exact instance after a bounded graceful-stop timeout;
+- observe an exact runtime instance;
 - return opaque runtime instance identity and bounded status;
 - propagate context cancellation and deadlines.
 
@@ -190,7 +195,7 @@ It must not decide whether the caller is authorized, select a Plugin version, mu
 
 ### 5.3 Request identity
 
-Every future runtime request must bind:
+Every runtime request must bind:
 - a unique operation/request ID;
 - PluginID;
 - exact immutable installed version;
@@ -202,9 +207,9 @@ The runtime adapter must reject mismatched Plugin/version/artifact identity. It 
 
 ### 5.4 Result and health semantics
 
-A start result must not be treated as `RUNNING` until the adapter confirms the instance is active. It returns an opaque instance ID, exact Plugin/version identity, and a bounded observed status.
+A Start result is treated as `RUNNING` only when the adapter confirms authenticated readiness for the exact requested instance identity. The application service persists the host-generated instance ID and artifact digest before calling Start, then commits `STARTED`/`RUNNING` only after validating the exact returned identity.
 
-A stop result must not be treated as `STOPPED` until the adapter confirms termination. Timeout or lost contact yields `UNKNOWN`/reconciliation-required, not a fabricated stopped result.
+A Stop result is treated as `STOPPED` only when the adapter confirms termination. The application service attempts graceful Stop and invokes bounded Terminate only after a stop timeout. Timeout, lost contact, mismatched identity, or a failed post-side-effect commit yields `RECOVERY_REQUIRED`, not a fabricated stopped result.
 
 Health inspection returns bounded structured status and safe failure codes. Plugin-controlled strings, logs, and output are untrusted and must be size-limited and redacted before persistence or exposure.
 
@@ -229,7 +234,8 @@ The future API may have operations equivalent to:
 type RuntimePort interface {
     Start(ctx context.Context, request RuntimeStartRequest) (RuntimeInstance, error)
     Stop(ctx context.Context, request RuntimeStopRequest) (RuntimeObservation, error)
-    Inspect(ctx context.Context, request RuntimeInspectRequest) (RuntimeObservation, error)
+    Terminate(ctx context.Context, request RuntimeTerminateRequest) (RuntimeObservation, error)
+    Observe(ctx context.Context, request RuntimeObserveRequest) (RuntimeObservation, error)
 }
 ```
 
@@ -260,7 +266,7 @@ Underlying errors may be retained in restricted diagnostics only if redacted and
 
 ## 7. Lifecycle operation protocol
 
-The initial Enable/Disable application flow is:
+The administrative Enable/Disable application flow is:
 
 1. Host authenticates caller and supplies trusted principal context.
 2. Module validates PluginID, exact selected version, command, and request ID.
@@ -272,7 +278,18 @@ The initial Enable/Disable application flow is:
 8. Repository atomically commits desired state, record revision, and `SUCCEEDED` journal outcome.
 9. Module returns the durable operation result and releases the lease.
 
-No RuntimePort call occurs in this initial flow. Enable does not start a process; Disable does not claim process termination until a future runtime contract and implementation exist.
+Enable does not start a process. Disable revokes runtime intent but preserves a running observation and its identity until an explicit Stop/reconciliation confirms termination.
+
+The explicit Start/Stop flow is:
+
+1. Host authenticates the caller and supplies trusted principal context.
+2. Module resolves the exact verified immutable runtime target and obtains a host-generated instance ID for Start, or reads the exact persisted identity for Stop.
+3. Repository reserves the operation and existing per-Plugin lease/fencing token. Start identity is persisted in the operation row before any external side effect; Stop binds its exact identity under the lease.
+4. Module obtains fresh Core authorization for the exact Plugin/version/action and verified permission metadata.
+5. Repository records authorization and marks the operation `APPLYING` under the current fencing token.
+6. Module invokes RuntimePort. Start requires authenticated readiness for the exact identity. Stop tries graceful shutdown and uses bounded forced termination after timeout.
+7. Repository atomically commits runtime intent/observation, runtime-instance identity creation/deletion, and operation `SUCCEEDED`.
+8. Ambiguous external outcomes or failed post-side-effect commits become `RECOVERY_REQUIRED`; the same operation ID is never used to blindly repeat the side effect.
 
 ## 8. Crash and retry rules
 
@@ -282,15 +299,18 @@ No RuntimePort call occurs in this initial flow. Enable does not start a process
 | After `REQUESTED`, before authorization | Request and lease/journal state | Lease expires; recovery marks/reconciles without applying; retry must obtain a fresh authorization |
 | During authorization | No trusted decision persisted | Treat as indeterminate; do not apply |
 | After authorization, before apply | Authorized operation record | Revalidate operation lease and authorization freshness policy before apply; if uncertain, require a new authorization |
-| During atomic desired-state commit | Transaction either committed or rolled back | Read operation by ID; return success if committed, otherwise recover/re-authorize; never repeat blindly |
-| After `SUCCEEDED` | Terminal durable result | Return stored result for same request ID |
+| During atomic desired-state/runtime-state commit | Transaction either committed or rolled back | Read operation by ID; return success if committed. If a runtime side effect already occurred but commit did not, mark/reconcile `RECOVERY_REQUIRED`; never repeat blindly |
+| After `SUCCEEDED` | Terminal durable result | Return stored result for same request ID
+| After RuntimePort side effect, before state commit | Operation identity and phase `APPLYING` remain durable | Recovery must inspect/reconcile exact instance identity; never infer outcome from the operation phase |
 
 A host restart invalidates process-local ownership. Any lease held by the previous process is reclaimed only after expiry or safe lease fencing. Recovery must never use a stale fencing token.
 
 ## 9. Startup and readiness
 
 - Installation recovery and its cross-process lock remain the first existing startup gate.
-- Lifecycle journal recovery must complete before Enable/Disable commands are accepted.
+- Lifecycle journal recovery must complete before lifecycle commands are accepted.
+- Runtime instance IDs persisted before a host restart are not proof that the worker survived. Startup runtime reconciliation must invalidate stale handles, set observations to `UNKNOWN`, and establish actual state before Start/Stop readiness is exposed.
+- Automatic restart remains disabled by default; a persisted `STARTED` intent requires fresh Core authorization and an explicit host policy decision before launching a new instance.
 - Runtime readiness is a separate condition and is not required for discovery-only readiness.
 - If RuntimePort is absent, discovery and initial administrative Enable/Disable may be available only if host policy explicitly permits; the system must not claim runtime execution readiness.
 - A stale runtime observation is reconciled to `UNKNOWN` until a future adapter confirms its state.
@@ -298,13 +318,13 @@ A host restart invalidates process-local ownership. Any lease held by the previo
 
 ## 10. Implementation gates
 
-Before Go implementation, approve or specify:
-1. Concrete SDK-neutral Go package location and exported DTO names.
-2. Trusted caller/principal context adapter between Core and Module.
-3. Exact Core authorization decision and audit-reference contract.
-4. Lifecycle repository schema, lease clock, fencing-token allocation, transaction isolation, and idempotency retention.
-5. Error mapping and public disclosure policy.
-6. Runtime protocol, artifact-handle delivery, isolation profile, resource limits, and process reconciliation.
-7. Host composition and lifecycle readiness integration.
+Before production runtime enablement, complete:
+1. Production Core AuthorizationPort adapter and trusted caller/principal context.
+2. Startup runtime reconciliation and stale-handle invalidation.
+3. Concrete worker/process adapter and supported platform matrix.
+4. Authenticated local IPC, artifact-handle delivery, isolation profile, resource limits, and process supervision.
+5. Crash-window and end-to-end security tests against the real host runtime.
+6. Host composition and lifecycle readiness integration.
+7. SDK lifecycle RPCs, only after host behavior is stable.
 
 This document authorizes boundary design, not runtime execution or production authorization. Any implementation must preserve the accepted ADR and domain contract.

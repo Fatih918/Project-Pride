@@ -37,7 +37,7 @@ func newLifecycleRepository(db *sql.DB, now func() time.Time) *LifecycleReposito
 	return &LifecycleRepository{db: db, now: now}
 }
 
-const lifecycleOperationSelect = "SELECT operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action, phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at FROM plugin_lifecycle_operations"
+const lifecycleOperationSelect = "SELECT operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action, phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at, runtime_instance_id, runtime_artifact_sha256 FROM plugin_lifecycle_operations"
 
 func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.LifecycleOperation, fingerprint string) (lifecycle.OperationReservation, error) {
 	if err := ctx.Err(); err != nil {
@@ -82,15 +82,26 @@ func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.Li
 	}
 
 	var selected string
-	err = tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id = ? AND selected = 1", string(op.PluginID)).Scan(&selected)
-	if errors.Is(err, sql.ErrNoRows) {
-		return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
-	}
-	if err != nil {
-		return lifecycle.OperationReservation{}, lifePersist("read selected installed version", err)
-	}
-	if selected != op.PluginVersion {
-		return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
+	if op.Action != domain.LifecycleActionStop || op.RuntimeInstanceID == "" {
+		err = tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id = ? AND selected = 1", string(op.PluginID)).Scan(&selected)
+		if errors.Is(err, sql.ErrNoRows) {
+			return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
+		}
+		if err != nil {
+			return lifecycle.OperationReservation{}, lifePersist("read selected installed version", err)
+		}
+		if selected != op.PluginVersion {
+			return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
+		}
+		if op.Action == domain.LifecycleActionStart {
+			var algorithm, digest string
+			if err := tx.QueryRowContext(ctx, "SELECT digest_algorithm, digest_value FROM installed_plugin_versions WHERE plugin_id=? AND version=?", string(op.PluginID), op.PluginVersion).Scan(&algorithm, &digest); err != nil {
+				return lifecycle.OperationReservation{}, lifePersist("read verified artifact digest for Start", err)
+			}
+			if algorithm != "SHA-256" || digest != op.RuntimeArtifactSHA256 {
+				return lifecycle.OperationReservation{}, lifecycle.ErrRuntimeIdentityMismatch
+			}
+		}
 	}
 
 	now := r.now().UTC()
@@ -147,10 +158,12 @@ func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.Li
 	expires := now.Add(lifecycleLeaseDuration)
 	_, err = tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_operations (
 		operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action,
-		phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, 'REQUESTED', NULL, NULL, NULL, NULL, NULL, ?, ?)`,
+		phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at,
+		runtime_instance_id, runtime_artifact_sha256
+	) VALUES (?, ?, ?, ?, ?, ?, 'REQUESTED', NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)`,
 		op.OperationID, fingerprint, op.PrincipalID, string(op.PluginID), op.PluginVersion,
-		lifeActionName(op.Action), formatLifeTime(op.CreatedAt), formatLifeTime(op.UpdatedAt))
+		lifeActionName(op.Action), formatLifeTime(op.CreatedAt), formatLifeTime(op.UpdatedAt),
+		nullableLifeText(op.RuntimeInstanceID), nullableLifeText(op.RuntimeArtifactSHA256))
 	if err != nil {
 		return lifecycle.OperationReservation{}, lifePersist("insert operation", err)
 	}
@@ -190,6 +203,258 @@ func (r *LifecycleRepository) BeginApply(ctx context.Context, id string, lease l
 		result, err := tx.ExecContext(ctx, "UPDATE plugin_lifecycle_operations SET phase='APPLYING', updated_at=? WHERE operation_id=? AND phase='AUTHORIZED'", formatLifeTime(r.now().UTC()), id)
 		if err != nil {
 			return lifePersist("begin apply", err)
+		}
+		return lifeOneRow(result)
+	})
+}
+
+func (r *LifecycleRepository) GetLifecycleRecord(ctx context.Context, pluginID domain.PluginID) (domain.LifecycleRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.LifecycleRecord{}, err
+	}
+	var record domain.LifecycleRecord
+	err := scanLifeRecord(r.db.QueryRowContext(ctx, "SELECT plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at FROM plugin_lifecycle_records WHERE plugin_id=?", string(pluginID)), &record)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.LifecycleRecord{}, lifecycle.ErrLifecycleRecordNotFound
+	}
+	if err != nil {
+		return domain.LifecycleRecord{}, lifePersist("read lifecycle record", err)
+	}
+	return record, nil
+}
+
+func (r *LifecycleRepository) GetRuntimeIdentity(ctx context.Context, pluginID domain.PluginID) (lifecycle.RuntimeIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return lifecycle.RuntimeIdentity{}, err
+	}
+	var version, instanceID, digest string
+	err := r.db.QueryRowContext(ctx, "SELECT plugin_version, instance_id, artifact_sha256 FROM plugin_runtime_instances WHERE plugin_id=?", string(pluginID)).Scan(&version, &instanceID, &digest)
+	if errors.Is(err, sql.ErrNoRows) {
+		return lifecycle.RuntimeIdentity{}, lifecycle.ErrRuntimeInstanceNotFound
+	}
+	if err != nil {
+		return lifecycle.RuntimeIdentity{}, lifePersist("read runtime instance identity", err)
+	}
+	identity := lifecycle.RuntimeIdentity{
+		InstanceID: instanceID,
+		Artifact:   lifecycle.RuntimeArtifact{PluginID: pluginID, PluginVersion: version, SHA256: digest},
+	}
+	if err := identity.Validate(); err != nil {
+		return lifecycle.RuntimeIdentity{}, lifePersist("validate runtime instance identity", err)
+	}
+	return identity, nil
+}
+
+func (r *LifecycleRepository) HasPriorRuntimeStart(ctx context.Context, pluginID domain.PluginID, excludingOperationID string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	var exists int
+	err := r.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START' AND operation_id<>?)", string(pluginID), excludingOperationID).Scan(&exists)
+	if err != nil {
+		return false, lifePersist("check prior runtime Start history", err)
+	}
+	return exists == 1, nil
+}
+
+func (r *LifecycleRepository) BindRuntimeIdentity(ctx context.Context, id string, lease lifecycle.OperationLease, identity lifecycle.RuntimeIdentity) error {
+	if err := identity.Validate(); err != nil {
+		return err
+	}
+	return r.mutate(ctx, id, lease, domain.LifecycleOperationPhaseRequested, func(tx *sql.Tx, op domain.LifecycleOperation) error {
+		if op.Action != domain.LifecycleActionStop || op.PluginID != identity.Artifact.PluginID ||
+			op.PluginVersion != identity.Artifact.PluginVersion {
+			return lifecycle.ErrInvalidTransition
+		}
+		if op.RuntimeInstanceID == identity.InstanceID && op.RuntimeArtifactSHA256 == identity.Artifact.SHA256 {
+			return nil
+		}
+		if op.RuntimeInstanceID != "" || op.RuntimeArtifactSHA256 != "" {
+			return lifecycle.ErrOperationIDConflict
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE plugin_lifecycle_operations
+			SET runtime_instance_id=?, runtime_artifact_sha256=?
+			WHERE operation_id=? AND phase='REQUESTED'
+			AND runtime_instance_id IS NULL AND runtime_artifact_sha256 IS NULL`,
+			identity.InstanceID, identity.Artifact.SHA256, id)
+		if err != nil {
+			return lifePersist("bind Stop runtime identity", err)
+		}
+		return lifeOneRow(result)
+	})
+}
+
+func (r *LifecycleRepository) CommitRuntimeState(
+	ctx context.Context,
+	id string,
+	lease lifecycle.OperationLease,
+	intent domain.RuntimeIntent,
+	observation domain.RuntimeObservation,
+	identity *lifecycle.RuntimeIdentity,
+) (domain.LifecycleRecord, error) {
+	if !intent.Valid() || !observation.Valid() {
+		return domain.LifecycleRecord{}, lifecycle.ErrInvalidTransition
+	}
+	if identity != nil {
+		if err := identity.Validate(); err != nil {
+			return domain.LifecycleRecord{}, err
+		}
+	}
+	var committed domain.LifecycleRecord
+	err := r.mutate(ctx, id, lease, domain.LifecycleOperationPhaseApplying, func(tx *sql.Tx, op domain.LifecycleOperation) error {
+		switch op.Action {
+		case domain.LifecycleActionStart:
+			if intent != domain.RuntimeIntentStarted || observation != domain.RuntimeObservationRunning || identity == nil ||
+				identity.Artifact.PluginID != op.PluginID || identity.Artifact.PluginVersion != op.PluginVersion ||
+				identity.InstanceID != op.RuntimeInstanceID || identity.Artifact.SHA256 != op.RuntimeArtifactSHA256 {
+				return lifecycle.ErrInvalidTransition
+			}
+		case domain.LifecycleActionStop:
+			if intent != domain.RuntimeIntentStopped || observation != domain.RuntimeObservationStopped {
+				return lifecycle.ErrInvalidTransition
+			}
+			if identity != nil && (identity.Artifact.PluginID != op.PluginID ||
+				identity.Artifact.PluginVersion != op.PluginVersion ||
+				identity.InstanceID != op.RuntimeInstanceID ||
+				identity.Artifact.SHA256 != op.RuntimeArtifactSHA256) {
+				return lifecycle.ErrInvalidTransition
+			}
+		default:
+			return lifecycle.ErrInvalidTransition
+		}
+
+		err := scanLifeRecord(tx.QueryRowContext(ctx, "SELECT plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at FROM plugin_lifecycle_records WHERE plugin_id=?", string(op.PluginID)), &committed)
+		if errors.Is(err, sql.ErrNoRows) {
+			if op.Action == domain.LifecycleActionStart {
+				return lifecycle.ErrInvalidTransition
+			}
+			now := r.now().UTC()
+			committed = domain.LifecycleRecord{
+				PluginID: op.PluginID, SelectedVersion: op.PluginVersion,
+				DesiredState:       domain.LifecycleDesiredStateDisabled,
+				RuntimeObservation: domain.RuntimeObservationStopped,
+				RuntimeIntent:      domain.RuntimeIntentStopped, Revision: 1,
+				CreatedAt: now, UpdatedAt: now,
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_records (
+				plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at
+			) VALUES (?, ?, 'DISABLED', 'STOPPED', 'STOPPED', 1, ?, ?)`,
+				string(op.PluginID), op.PluginVersion, formatLifeTime(now), formatLifeTime(now))
+			if err != nil {
+				return lifePersist("create stopped lifecycle record", err)
+			}
+		} else if err != nil {
+			return lifePersist("read runtime lifecycle record", err)
+		}
+
+		if op.Action == domain.LifecycleActionStart {
+			var digestAlgorithm, verifiedDigest string
+			err := tx.QueryRowContext(ctx, "SELECT digest_algorithm, digest_value FROM installed_plugin_versions WHERE plugin_id=? AND version=?", string(op.PluginID), op.PluginVersion).Scan(&digestAlgorithm, &verifiedDigest)
+			if errors.Is(err, sql.ErrNoRows) {
+				return lifecycle.ErrVersionNotFound
+			}
+			if err != nil {
+				return lifePersist("read verified runtime artifact digest", err)
+			}
+			if digestAlgorithm != "SHA-256" || verifiedDigest != op.RuntimeArtifactSHA256 {
+				return lifecycle.ErrRuntimeIdentityMismatch
+			}
+			var priorStarts int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START' AND operation_id<>?", string(op.PluginID), id).Scan(&priorStarts); err != nil {
+				return lifePersist("check prior runtime Start operations", err)
+			}
+			observationEligible := committed.RuntimeObservation == domain.RuntimeObservationStopped ||
+				(committed.RuntimeObservation == domain.RuntimeObservationFailed && priorStarts == 0) ||
+				(committed.RuntimeObservation == domain.RuntimeObservationUnknown && priorStarts == 0)
+			if committed.DesiredState != domain.LifecycleDesiredStateEnabled ||
+				committed.SelectedVersion != op.PluginVersion || !observationEligible ||
+				committed.RuntimeIntent != domain.RuntimeIntentStopped {
+				return lifecycle.ErrInvalidTransition
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO plugin_runtime_instances (
+				plugin_id, plugin_version, instance_id, artifact_sha256, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?)`,
+				string(op.PluginID), op.PluginVersion, identity.InstanceID, identity.Artifact.SHA256,
+				formatLifeTime(r.now().UTC()), formatLifeTime(r.now().UTC()))
+			if err != nil {
+				if isConstraintError(err) {
+					return lifecycle.ErrPluginOperationConflict
+				}
+				return lifePersist("persist runtime instance identity", err)
+			}
+		} else if identity != nil {
+			result, err := tx.ExecContext(ctx, `DELETE FROM plugin_runtime_instances
+				WHERE plugin_id=? AND plugin_version=? AND instance_id=? AND artifact_sha256=?`,
+				string(op.PluginID), identity.Artifact.PluginVersion, identity.InstanceID, identity.Artifact.SHA256)
+			if err != nil {
+				return lifePersist("remove stopped runtime instance", err)
+			}
+			if err := lifeOneRow(result); err != nil {
+				return lifecycle.ErrRuntimeInstanceNotFound
+			}
+		} else {
+			var count int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM plugin_runtime_instances WHERE plugin_id=?", string(op.PluginID)).Scan(&count); err != nil {
+				return lifePersist("check unbound runtime instance", err)
+			}
+			var priorStarts int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START' AND operation_id<>?", string(op.PluginID), id).Scan(&priorStarts); err != nil {
+				return lifePersist("check prior runtime Start operations before Stop", err)
+			}
+			if count != 0 || committed.RuntimeObservation == domain.RuntimeObservationRunning ||
+				committed.RuntimeObservation == domain.RuntimeObservationStarting ||
+				committed.RuntimeObservation == domain.RuntimeObservationStopping ||
+				committed.RuntimeIntent == domain.RuntimeIntentStarted ||
+				(priorStarts > 0 && committed.RuntimeObservation != domain.RuntimeObservationStopped) {
+				return lifecycle.ErrRecoveryRequired
+			}
+		}
+
+		now := r.now().UTC()
+		changed := committed.RuntimeIntent != intent || committed.RuntimeObservation != observation || identity != nil
+		if changed && committed.Revision >= math.MaxInt64 {
+			return lifePersist("lifecycle revision exhausted", errors.New("revision overflow"))
+		}
+		if changed {
+			committed.Revision++
+			committed.RuntimeIntent = intent
+			committed.RuntimeObservation = observation
+			committed.UpdatedAt = now
+			result, err := tx.ExecContext(ctx, `UPDATE plugin_lifecycle_records
+				SET runtime_intent=?, runtime_observation=?, revision=?, updated_at=?
+				WHERE plugin_id=? AND revision=?`,
+				lifeRuntimeIntentName(intent), lifeObservationName(observation), int64(committed.Revision),
+				formatLifeTime(now), string(op.PluginID), int64(committed.Revision-1))
+			if err != nil {
+				return lifePersist("commit runtime lifecycle state", err)
+			}
+			if err := lifeOneRow(result); err != nil {
+				return err
+			}
+		}
+		result, err := tx.ExecContext(ctx, "UPDATE plugin_lifecycle_operations SET phase='SUCCEEDED', updated_at=? WHERE operation_id=? AND phase='APPLYING'", formatLifeTime(now), id)
+		if err != nil {
+			return lifePersist("complete runtime lifecycle operation", err)
+		}
+		return lifeOneRow(result)
+	})
+	if err != nil {
+		return domain.LifecycleRecord{}, err
+	}
+	return committed, nil
+}
+
+func (r *LifecycleRepository) MarkRecoveryRequired(ctx context.Context, id string, lease lifecycle.OperationLease, code string) error {
+	if !validLifeFailureCode(code) {
+		return fmt.Errorf("%w: invalid bounded recovery code", lifecycle.ErrPersistence)
+	}
+	return r.mutate(ctx, id, lease, 0, func(tx *sql.Tx, _ domain.LifecycleOperation) error {
+		result, err := tx.ExecContext(ctx, `UPDATE plugin_lifecycle_operations
+			SET phase='RECOVERY_REQUIRED', failure_code=?, updated_at=?
+			WHERE operation_id=? AND phase IN ('REQUESTED','AUTHORIZED','APPLYING')`,
+			code, formatLifeTime(r.now().UTC()), id)
+		if err != nil {
+			return lifePersist("mark runtime operation recovery required", err)
 		}
 		return lifeOneRow(result)
 	})
@@ -365,7 +630,7 @@ func (r *LifecycleRepository) ListRecoveryCandidates(ctx context.Context, limit 
 	if limit < 1 || limit > 1000 {
 		return nil, fmt.Errorf("%w: recovery limit must be 1..1000", lifecycle.ErrPersistence)
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT o.operation_id, o.request_fingerprint, o.principal_id, o.plugin_id, o.plugin_version, o.action, o.phase, o.failure_code, o.decision_id, o.policy_revision, o.evaluated_at, o.reason_code, o.created_at, o.updated_at, l.expires_at
+	rows, err := r.db.QueryContext(ctx, `SELECT o.operation_id, o.request_fingerprint, o.principal_id, o.plugin_id, o.plugin_version, o.action, o.phase, o.failure_code, o.decision_id, o.policy_revision, o.evaluated_at, o.reason_code, o.created_at, o.updated_at, o.runtime_instance_id, o.runtime_artifact_sha256, l.expires_at
 		FROM plugin_lifecycle_operations o LEFT JOIN plugin_lifecycle_leases l ON l.operation_id=o.operation_id
 		WHERE o.phase IN ('REQUESTED','AUTHORIZED','APPLYING','RECOVERY_REQUIRED') ORDER BY o.created_at, o.operation_id LIMIT ?`, limit)
 	if err != nil {
@@ -449,8 +714,8 @@ type lifeScanner interface {
 func scanLifeOperation(row lifeScanner) (domain.LifecycleOperation, string, error) {
 	var op domain.LifecycleOperation
 	var fp, pluginID, action, phase, created, updated string
-	var failure, decision, policy, evaluated, reason sql.NullString
-	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated)
+	var failure, decision, policy, evaluated, reason, runtimeInstance, runtimeDigest sql.NullString
+	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated, &runtimeInstance, &runtimeDigest)
 	if err != nil {
 		return domain.LifecycleOperation{}, "", err
 	}
@@ -464,6 +729,7 @@ func scanLifeOperation(row lifeScanner) (domain.LifecycleOperation, string, erro
 		return op, "", err
 	}
 	op.FailureCode, op.DecisionID, op.PolicyRevision, op.ReasonCode = failure.String, decision.String, policy.String, reason.String
+	op.RuntimeInstanceID, op.RuntimeArtifactSHA256 = runtimeInstance.String, runtimeDigest.String
 	if evaluated.Valid {
 		op.EvaluatedAt, err = time.Parse(time.RFC3339Nano, evaluated.String)
 		if err != nil {
@@ -493,8 +759,8 @@ func scanLifeOperation(row lifeScanner) (domain.LifecycleOperation, string, erro
 func scanLifeOperationExpiry(row lifeScanner) (domain.LifecycleOperation, sql.NullString, error) {
 	var op domain.LifecycleOperation
 	var fp, pluginID, action, phase, created, updated string
-	var failure, decision, policy, evaluated, reason, expiry sql.NullString
-	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated, &expiry)
+	var failure, decision, policy, evaluated, reason, runtimeInstance, runtimeDigest, expiry sql.NullString
+	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated, &runtimeInstance, &runtimeDigest, &expiry)
 	if err != nil {
 		return op, expiry, err
 	}
@@ -508,6 +774,7 @@ func scanLifeOperationExpiry(row lifeScanner) (domain.LifecycleOperation, sql.Nu
 		return op, expiry, err
 	}
 	op.FailureCode, op.DecisionID, op.PolicyRevision, op.ReasonCode = failure.String, decision.String, policy.String, reason.String
+	op.RuntimeInstanceID, op.RuntimeArtifactSHA256 = runtimeInstance.String, runtimeDigest.String
 	if evaluated.Valid {
 		op.EvaluatedAt, err = time.Parse(time.RFC3339Nano, evaluated.String)
 		if err != nil {
@@ -569,6 +836,10 @@ func parseLifeAction(v string) (domain.LifecycleAction, error) {
 		return domain.LifecycleActionEnable, nil
 	case "DISABLE":
 		return domain.LifecycleActionDisable, nil
+	case "START":
+		return domain.LifecycleActionStart, nil
+	case "STOP":
+		return domain.LifecycleActionStop, nil
 	default:
 		return 0, fmt.Errorf("unknown action %q", v)
 	}
@@ -579,6 +850,12 @@ func lifeActionName(v domain.LifecycleAction) string {
 	}
 	if v == domain.LifecycleActionDisable {
 		return "DISABLE"
+	}
+	if v == domain.LifecycleActionStart {
+		return "START"
+	}
+	if v == domain.LifecycleActionStop {
+		return "STOP"
 	}
 	return ""
 }
@@ -656,6 +933,24 @@ func parseLifeRuntimeIntent(v string) (domain.RuntimeIntent, error) {
 		return 0, fmt.Errorf("unknown runtime intent %q", v)
 	}
 }
+func lifeObservationName(v domain.RuntimeObservation) string {
+	switch v {
+	case domain.RuntimeObservationUnknown:
+		return "UNKNOWN"
+	case domain.RuntimeObservationStopped:
+		return "STOPPED"
+	case domain.RuntimeObservationStarting:
+		return "STARTING"
+	case domain.RuntimeObservationRunning:
+		return "RUNNING"
+	case domain.RuntimeObservationStopping:
+		return "STOPPING"
+	case domain.RuntimeObservationFailed:
+		return "FAILED"
+	default:
+		return ""
+	}
+}
 func parseLifeObservation(v string) (domain.RuntimeObservation, error) {
 	switch v {
 	case "UNKNOWN":
@@ -673,6 +968,12 @@ func parseLifeObservation(v string) (domain.RuntimeObservation, error) {
 	default:
 		return 0, fmt.Errorf("unknown runtime observation %q", v)
 	}
+}
+func nullableLifeText(value string) any {
+	if value == "" {
+		return nil
+	}
+	return value
 }
 func validLifeFailureCode(v string) bool {
 	if len(v) == 0 || len(v) > 64 {

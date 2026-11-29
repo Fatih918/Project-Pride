@@ -1,12 +1,23 @@
 # PRIDE Plugin Module
 
-**Status:** Increment 19 — durable Plugin runtime intent is modeled separately from administrative desired state and runtime observation, with SQLite schema v6 and fail-safe migration defaults. Concrete worker execution and production host composition remain pending.
+**Status:** Increment 20 — authorized Start/Stop application orchestration now uses the SDK-neutral RuntimePort, with durable runtime identity and operation evidence in SQLite schema v7. The current implementation is validated with a fake RuntimePort; production worker execution and host reconciliation remain pending.
 
 The Plugin Module owns SDK-neutral installed Plugin records, local persistence, storage layout, and read-only discovery. The SDK integration adapter is isolated in the nested `sdkadapter` Go module.
 
 The production host boundary and required startup ordering are specified in [Plugin Module Production Host Integration Contract](docs/Plugin%20Module%20Production%20Host%20Integration%20Contract.md). The contract is not evidence that production composition is implemented.
 
-The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). Lifecycle Enable/Disable orchestration, persistence, recovery classification, and the SDK-neutral RuntimePort contract are implemented. Runtime intent persistence is now part of schema v6. Concrete Start/Stop orchestration, worker execution, sandboxing, authenticated IPC, and production host composition remain pending.
+The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). Lifecycle Enable/Disable and explicit Start/Stop application orchestration, persistence, operation idempotency, per-Plugin fencing, and the SDK-neutral RuntimePort contract are implemented. Runtime intent and runtime-instance identity persistence use SQLite schema v7. Start commits STARTED/RUNNING only after authenticated RuntimePort readiness; Stop commits STOPPED only after graceful shutdown or bounded forced termination confirms it. Ambiguous external outcomes become RECOVERY_REQUIRED. Tests use a fake RuntimePort; production worker execution, startup runtime reconciliation, sandboxing, authenticated IPC, resource enforcement, and production host composition remain pending.
+
+## Increment 20 — RuntimePort orchestration
+
+- Added explicit Start and Stop lifecycle actions, separate from administrative Enable and Disable.
+- Added a RuntimeService that resolves an exact immutable verified artifact, obtains fresh Core authorization, reserves the existing per-Plugin fenced operation lease, and invokes the SDK-neutral RuntimePort.
+- Start uses a host-generated runtime instance ID and persists the exact Plugin/version/SHA-256 identity in the operation journal before invoking the RuntimePort.
+- Runtime intent becomes STARTED and observation becomes RUNNING only after the RuntimePort returns the exact requested identity with authenticated readiness.
+- Stop targets the persisted immutable runtime identity, tries graceful shutdown first, and falls back to bounded forced termination only after a stop timeout.
+- Runtime intent/observation and the terminal operation outcome are committed atomically. Unknown external outcomes or post-side-effect commit failures become RECOVERY_REQUIRED; they are never reported as ordinary failures.
+- SQLite schema v7 adds the runtime-instance registry and expands the lifecycle operation journal to START/STOP, preserving existing v6 operations and leases through migration.
+- Application and SQLite integration tests use a fake RuntimePort. No production worker, sandbox, IPC, startup runtime reconciliation, automatic restart, or production host wiring is included.
 
 ## Versioned capability dependency evaluation
 

@@ -23,7 +23,7 @@ func setupLifecycleRepository(t *testing.T) (*Repository, *LifecycleRepository, 
 	if _, err := repository.db.ExecContext(context.Background(), `INSERT INTO installed_plugin_versions (
 		plugin_id, version, artifact_path, source_reference, digest_algorithm, digest_value,
 		verification_policy, verification_evidence_ref, manifest_json, installed_at, selected
-	) VALUES (?, ?, 'installed/plugin.lifecycle.persistence/1.2.3', 'test:source', 'SHA-256', 'digest', 'test-policy', NULL, '{}', ?, 1)`,
+	) VALUES (?, ?, 'installed/plugin.lifecycle.persistence/1.2.3', 'test:source', 'SHA-256', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'test-policy', NULL, '{}', ?, 1)`,
 		string(plugin.ID), plugin.Manifest.Version, formatLifeTime(now)); err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +157,88 @@ func TestLifecycleRepositoryDisableRevokesRuntimeIntentWithoutFabricatingObserva
 		record.RuntimeObservation != domain.RuntimeObservationRunning ||
 		record.Revision != 3 {
 		t.Fatalf("Disable did not revoke intent while preserving observation: %#v", record)
+	}
+}
+
+func TestLifecycleRepositoryRuntimeStartAndStopAreDurableAndFenced(t *testing.T) {
+	_, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
+	ctx := context.Background()
+	now := clock()
+
+	enable := lifecycleTestOperation(pluginID, "runtime-enable-first", now)
+	first, err := adapter.ReserveOperation(ctx, enable, lifecycleFingerprint("runtime-enable-first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorizeAndApply(t, adapter, enable.OperationID, first.Lease, now)
+	if _, err := adapter.CommitDesiredState(ctx, enable.OperationID, first.Lease, domain.LifecycleDesiredStateEnabled); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.ReleaseLease(ctx, enable.OperationID, first.Lease); err != nil {
+		t.Fatal(err)
+	}
+
+	identity := lifecycle.RuntimeIdentity{
+		InstanceID: "runtime-instance-1",
+		Artifact: lifecycle.RuntimeArtifact{
+			PluginID: pluginID, PluginVersion: "1.2.3",
+			SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		},
+	}
+	now = clock()
+	start := lifecycleTestOperation(pluginID, "runtime-start-1", now)
+	start.Action = domain.LifecycleActionStart
+	start.RuntimeInstanceID = identity.InstanceID
+	start.RuntimeArtifactSHA256 = identity.Artifact.SHA256
+	startReservation, err := adapter.ReserveOperation(ctx, start, lifecycleFingerprint("runtime-start-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorizeAndApply(t, adapter, start.OperationID, startReservation.Lease, now)
+	record, err := adapter.CommitRuntimeState(ctx, start.OperationID, startReservation.Lease,
+		domain.RuntimeIntentStarted, domain.RuntimeObservationRunning, &identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.RuntimeIntent != domain.RuntimeIntentStarted || record.RuntimeObservation != domain.RuntimeObservationRunning || record.Revision != 2 {
+		t.Fatalf("unexpected committed Start state: %#v", record)
+	}
+	persistedIdentity, err := adapter.GetRuntimeIdentity(ctx, pluginID)
+	if err != nil || persistedIdentity != identity {
+		t.Fatalf("persisted runtime identity = %#v, err=%v", persistedIdentity, err)
+	}
+	persistedStart, err := adapter.GetOperation(ctx, start.OperationID)
+	if err != nil || persistedStart.RuntimeInstanceID != identity.InstanceID || persistedStart.RuntimeArtifactSHA256 != identity.Artifact.SHA256 {
+		t.Fatalf("Start operation identity was not journaled: %#v err=%v", persistedStart, err)
+	}
+	if err := adapter.ReleaseLease(ctx, start.OperationID, startReservation.Lease); err != nil {
+		t.Fatal(err)
+	}
+
+	now = clock()
+	stop := lifecycleTestOperation(pluginID, "runtime-stop-1", now)
+	stop.Action = domain.LifecycleActionStop
+	stopReservation, err := adapter.ReserveOperation(ctx, stop, lifecycleFingerprint("runtime-stop-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.BindRuntimeIdentity(ctx, stop.OperationID, stopReservation.Lease, identity); err != nil {
+		t.Fatal(err)
+	}
+	authorizeAndApply(t, adapter, stop.OperationID, stopReservation.Lease, now)
+	record, err = adapter.CommitRuntimeState(ctx, stop.OperationID, stopReservation.Lease,
+		domain.RuntimeIntentStopped, domain.RuntimeObservationStopped, &identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.RuntimeIntent != domain.RuntimeIntentStopped || record.RuntimeObservation != domain.RuntimeObservationStopped || record.Revision != 3 {
+		t.Fatalf("unexpected committed Stop state: %#v", record)
+	}
+	if _, err := adapter.GetRuntimeIdentity(ctx, pluginID); !errors.Is(err, lifecycle.ErrRuntimeInstanceNotFound) {
+		t.Fatalf("runtime identity after Stop = %v, want not found", err)
+	}
+	if err := adapter.ReleaseLease(ctx, stop.OperationID, stopReservation.Lease); err != nil {
+		t.Fatal(err)
 	}
 }
 

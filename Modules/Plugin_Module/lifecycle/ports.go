@@ -45,6 +45,46 @@ type SelectedTargetResolver interface {
 	ResolveSelectedTarget(context.Context, domain.PluginID) (SelectedTarget, error)
 }
 
+// RuntimeTarget binds runtime launch inputs to one immutable verified version.
+// The resolver must not return mutable or caller-controlled artifact metadata.
+type RuntimeTarget struct {
+	Target              SelectedTarget
+	ArtifactSHA256      string
+	ConfigurationRef    string
+	IsolationProfileRef string
+}
+
+func (t RuntimeTarget) Validate() error {
+	if err := t.Target.Validate(); err != nil {
+		return err
+	}
+	artifact := RuntimeArtifact{PluginID: t.Target.PluginID, PluginVersion: t.Target.PluginVersion, SHA256: t.ArtifactSHA256}
+	if artifact.Validate() != nil {
+		return ErrInvalidSelectedTarget
+	}
+	return nil
+}
+
+func (t RuntimeTarget) ValidateForStart() error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	if !validOpaqueReference(t.ConfigurationRef) || !validOpaqueReference(t.IsolationProfileRef) {
+		return ErrInvalidSelectedTarget
+	}
+	return nil
+}
+
+type RuntimeTargetResolver interface {
+	// Empty version resolves the selected version. A non-empty version resolves
+	// that exact immutable installed version, including its verified permissions.
+	ResolveRuntimeTarget(context.Context, domain.PluginID, string) (RuntimeTarget, error)
+}
+
+type RuntimeInstanceIDGenerator interface {
+	NewRuntimeInstanceID(context.Context) (string, error)
+}
+
 type AuthorizationRequest struct {
 	RequestID     string
 	PrincipalID   string
@@ -123,6 +163,14 @@ type LifecycleRepository interface {
 	// CommitDesiredState atomically persists the desired state and transitions
 	// the associated operation from Applying to Succeeded.
 	CommitDesiredState(context.Context, string, OperationLease, domain.LifecycleDesiredState) (domain.LifecycleRecord, error)
+	GetLifecycleRecord(context.Context, domain.PluginID) (domain.LifecycleRecord, error)
+	GetRuntimeIdentity(context.Context, domain.PluginID) (RuntimeIdentity, error)
+	HasPriorRuntimeStart(context.Context, domain.PluginID, string) (bool, error)
+	BindRuntimeIdentity(context.Context, string, OperationLease, RuntimeIdentity) error
+	// CommitRuntimeState atomically persists runtime intent/observation and the
+	// terminal operation result. A nil identity means no runtime remains active.
+	CommitRuntimeState(context.Context, string, OperationLease, domain.RuntimeIntent, domain.RuntimeObservation, *RuntimeIdentity) (domain.LifecycleRecord, error)
+	MarkRecoveryRequired(context.Context, string, OperationLease, string) error
 	FailOperation(context.Context, string, OperationLease, string) error
 	GetOperation(context.Context, string) (domain.LifecycleOperation, error)
 	ReleaseLease(context.Context, string, OperationLease) error

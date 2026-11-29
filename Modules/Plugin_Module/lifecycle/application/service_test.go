@@ -48,6 +48,11 @@ type repositoryStub struct {
 	desiredState      domain.LifecycleDesiredState
 	events            []string
 	record            domain.LifecycleRecord
+	runtimeIdentity   *lifecycle.RuntimeIdentity
+	priorRuntimeStart bool
+	runtimeCommitErr  error
+	bindRuntimeErr    error
+	recoveryErr       error
 }
 
 func (s *repositoryStub) ReserveOperation(_ context.Context, operation domain.LifecycleOperation, fingerprint string) (lifecycle.OperationReservation, error) {
@@ -84,6 +89,59 @@ func (s *repositoryStub) CommitDesiredState(_ context.Context, _ string, _ lifec
 	s.events = append(s.events, "commit")
 	s.desiredState = state
 	return s.record, s.commitErr
+}
+
+func (s *repositoryStub) GetLifecycleRecord(context.Context, domain.PluginID) (domain.LifecycleRecord, error) {
+	s.events = append(s.events, "get-record")
+	return s.record, nil
+}
+
+func (s *repositoryStub) GetRuntimeIdentity(context.Context, domain.PluginID) (lifecycle.RuntimeIdentity, error) {
+	s.events = append(s.events, "get-runtime-identity")
+	if s.runtimeIdentity == nil {
+		return lifecycle.RuntimeIdentity{}, lifecycle.ErrRuntimeInstanceNotFound
+	}
+	return *s.runtimeIdentity, nil
+}
+
+func (s *repositoryStub) HasPriorRuntimeStart(context.Context, domain.PluginID, string) (bool, error) {
+	s.events = append(s.events, "has-runtime-start")
+	return s.priorRuntimeStart || s.runtimeIdentity != nil || s.record.RuntimeIntent == domain.RuntimeIntentStarted, nil
+}
+
+func (s *repositoryStub) BindRuntimeIdentity(_ context.Context, _ string, _ lifecycle.OperationLease, identity lifecycle.RuntimeIdentity) error {
+	s.events = append(s.events, "bind-runtime")
+	if s.bindRuntimeErr != nil {
+		return s.bindRuntimeErr
+	}
+	copy := identity
+	s.runtimeIdentity = &copy
+	return nil
+}
+
+func (s *repositoryStub) CommitRuntimeState(_ context.Context, _ string, _ lifecycle.OperationLease, intent domain.RuntimeIntent, observation domain.RuntimeObservation, identity *lifecycle.RuntimeIdentity) (domain.LifecycleRecord, error) {
+	s.events = append(s.events, "runtime-commit")
+	if s.runtimeCommitErr != nil {
+		return domain.LifecycleRecord{}, s.runtimeCommitErr
+	}
+	s.record.RuntimeIntent = intent
+	s.record.RuntimeObservation = observation
+	if intent == domain.RuntimeIntentStopped && observation == domain.RuntimeObservationStopped {
+		s.runtimeIdentity = nil
+	} else if identity != nil {
+		copy := *identity
+		s.runtimeIdentity = &copy
+	}
+	return s.record, nil
+}
+
+func (s *repositoryStub) MarkRecoveryRequired(_ context.Context, _ string, _ lifecycle.OperationLease, code string) error {
+	s.events = append(s.events, "recovery")
+	s.failureCode = code
+	if s.recoveryErr != nil {
+		return s.recoveryErr
+	}
+	return nil
 }
 
 func (s *repositoryStub) FailOperation(_ context.Context, _ string, _ lifecycle.OperationLease, code string) error {

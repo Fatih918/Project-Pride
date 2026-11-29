@@ -10,7 +10,7 @@
 
 This document defines the domain contract required before lifecycle application services or persistence are implemented.
 
-The Plugin Module owns lifecycle invariants and durable lifecycle state. Core remains the authorization authority. Runtime execution is behind a narrow Module-owned port and is not implemented by this contract.
+The Plugin Module owns lifecycle invariants and durable lifecycle state. Core remains the authorization authority. Runtime execution is behind the narrow Module-owned RuntimePort; the application orchestration contract is implemented independently of any concrete worker technology.
 
 The lifecycle model is independent of installation operations. Installation continues to establish verified immutable installed versions and an explicit selected version. Lifecycle acts on that selected version; it does not acquire, inspect, verify, promote, or mutate artifacts.
 
@@ -22,7 +22,7 @@ Every lifecycle operation targets:
 - PluginID;
 - an explicit selected installed version;
 - a caller-supplied operation/request ID;
-- a command (`Enable`, `Disable`, and, in a later increment, `Start` or `Stop`).
+- a command (`Enable`, `Disable`, `Start`, or `Stop`).
 
 The selected version must resolve to an existing verified `InstalledVersion` belonging to the same Plugin. Version identity is immutable for the lifetime of that installed record.
 
@@ -88,26 +88,29 @@ The existing `domain.PluginState` enum (`Installed`, `Enabled`, `Disabled`, `Run
 
 ### 4.1 Initial command scope
 
-The first implementation increment supports durable `Enable` and `Disable` only.
+Administrative and runtime commands are separate operations under the same per-Plugin operation journal and fencing lease.
 
-- `Enable` changes desired state to `ENABLED`, preserves the current runtime intent, and does not start a runtime or imply `RUNNING`.
-- `Disable` changes desired state to `DISABLED` and runtime intent to `STOPPED` atomically. It blocks new activation. If a runtime is still active, observation remains truthful until the host confirms termination; the host must reconcile/terminate the exact instance.
-- `Start` and `Stop` are reserved future commands. They must not be exposed before runtime protocol, health, timeout, cancellation, and supervision semantics are accepted.
+- `Enable` changes desired state to `ENABLED`, preserves runtime intent, and never starts a runtime or implies `RUNNING`.
+- `Disable` changes desired state to `DISABLED` and runtime intent to `STOPPED` atomically. It blocks new activation. If a runtime is still active, observation and its persisted immutable identity remain available until the host confirms termination; the host must reconcile/terminate that exact instance.
+- `Start` is an explicit, separately authorized command. It requires desired state `ENABLED`, the exact selected verified immutable version, and no unresolved prior runtime outcome. The host generates and journals the runtime instance ID and artifact digest before calling RuntimePort. `STARTED` intent and `RUNNING` observation are committed only after RuntimePort returns the exact identity with authenticated readiness.
+- `Stop` targets the exact persisted runtime identity, not a mutable current selection. It attempts graceful shutdown and uses bounded forced termination only after a stop timeout. `STOPPED` intent and observation are committed only after the host confirms termination.
+- A Start/Stop operation with an ambiguous external outcome, invalid identity result, or failed post-side-effect commit becomes `RECOVERY_REQUIRED`; it is never silently marked Failed or replayed as a fresh side effect.
 
 ### 4.2 Preconditions
 
-Before changing desired state, the application service must establish:
+Before a lifecycle operation, the application service must establish:
 1. the Plugin exists in the authoritative registry;
 2. the target version is installed, verified, and belongs to that Plugin;
-3. the target version is the selected version, or the request is an explicitly approved operation that changes selection under a separate contract;
-4. the Plugin is not in an unreconciled installation/recovery condition;
-5. Core has authorized this specific caller, Plugin/version, and operation.
+3. Start targets the selected immutable version; Stop targets the exact persisted runtime identity/version, even if selection metadata has subsequently changed;
+4. Start requires desired state `ENABLED` and a safely startable observation; a prior Start with an unresolved/unknown outcome blocks another Start;
+5. the Plugin is not in an unreconciled installation/recovery condition;
+6. Core has authorized this specific caller, Plugin/version, and operation.
 
 A missing Plugin/version, mismatched Plugin/version, unselected version, or unresolved installation operation is a typed rejection. The Module must not fall back to a different version silently.
 
 ### 4.3 Idempotency
 
-Repeated `Enable` while desired state is already `ENABLED`, and repeated `Disable` while already `DISABLED`, are idempotent with respect to desired state.
+Repeated Enable/Disable commands are idempotent with respect to desired state. Runtime operations use the caller operation ID and exact immutable runtime identity; retries replay the journaled outcome and never create a second instance for the same operation.
 
 The same operation/request ID with the same normalized command and target must return the original durable outcome. Reuse of an operation ID with different command or target is a conflict. A new operation ID for an already-satisfied desired state may complete as a recorded no-op.
 
@@ -122,7 +125,7 @@ The table describes desired-state transitions for the initial Enable/Disable sli
 | `ENABLED` | `Disable` | `DISABLED` | Apply after preconditions and Core authorization |
 | `DISABLED` | `Disable` | `DISABLED` | Idempotent no-op |
 
-No other desired-state transitions are valid in this increment.
+`Start` and `Stop` do not change administrative desired state. Their runtime-intent and observation transitions are defined separately below.
 
 ### 5.1 Runtime observation constraints
 
@@ -136,7 +139,18 @@ No other desired-state transitions are valid in this increment.
 | Either | `UNKNOWN` | Runtime health is not established; do not claim running or quiescent |
 | Either | `FAILED` | Runtime failure is recorded; desired state remains independent |
 
-The Enable/Disable application service has no runtime adapter side effects. A `RUNNING` observation during Disable is preserved and is a host reconciliation/termination obligation, not a state to overwrite.
+The Enable/Disable application service has no runtime adapter side effects. A `RUNNING` observation during Disable is preserved with its runtime identity and is a host reconciliation/termination obligation, not a state to overwrite.
+
+### 5.2 Runtime command transitions
+
+| Command | Preconditions | Runtime intent after confirmed success | Runtime observation after confirmed success |
+|---|---|---|---|
+| `Start` | Enabled; selected verified version; no unresolved prior runtime | `STARTED` | `RUNNING` only after authenticated readiness |
+| `Stop` | Exact persisted runtime identity, or a provably never-started/stopped state | `STOPPED` | `STOPPED` only after graceful or forced termination confirmation |
+
+Start/Stop operations share the lifecycle operation journal, authorization boundary, per-Plugin lease, and fencing token with Enable/Disable. The Start operation stores the generated instance ID and verified SHA-256 digest before the external call. Stop binds the active persisted identity to its operation before authorization/application. Runtime instance records are created/deleted in the same SQLite transaction as lifecycle state and operation success.
+
+A Stop request without a runtime identity is a safe no-op only when the record proves `STOPPED`, or no prior Start operation exists. If prior Start history exists and observation is `UNKNOWN`, or the record claims an active/started runtime without an identity, the operation becomes `RECOVERY_REQUIRED`.
 
 ## 6. Core authorization contract
 
@@ -177,7 +191,7 @@ Only the following forward transitions are valid:
 
 Terminal outcomes are immutable. Repeating the same request ID returns the stored outcome; it must not execute the side effect again.
 
-The journal must record enough immutable request identity to detect operation-ID reuse with a different Plugin, version, command, or caller scope. Raw credentials, bearer tokens, secrets, and unbounded caller/Plugin error strings must never be persisted.
+The journal must record enough immutable request identity to detect operation-ID reuse with a different Plugin, version, command, or caller scope. Raw credentials, bearer tokens, secrets, and unbounded caller/Plugin error strings must never be persisted. Start operations persist a bounded host-generated runtime instance ID and lowercase SHA-256 artifact digest; Stop operations bind the exact identity they intend to terminate.
 
 ## 8. Concurrency and atomicity
 
@@ -193,8 +207,8 @@ Lifecycle recovery is distinct from installation recovery.
 
 - Installation recovery continues to run first under the existing Plugin startup recovery gate.
 - Lifecycle recovery must run before lifecycle commands or runtime readiness are exposed.
-- Persisted `RUNNING`, `STARTING`, or `STOPPING` observations from a previous host process are stale until reconciled with the runtime adapter.
-- If no runtime adapter is configured, the system must not claim runtime availability. It may expose discovery independently, consistent with the existing readiness contract.
+- Persisted `RUNNING`, `STARTING`, or `STOPPING` observations from a previous host process are stale until reconciled with the runtime adapter. Persisted runtime instance IDs are journal evidence, not proof that a worker survived or is reachable.
+- If no runtime adapter is configured, the system must not claim runtime availability. Automatic restart remains disabled by default; a persisted `STARTED` intent requires host reconciliation and fresh Core authorization before any new worker is launched. It may expose discovery independently, consistent with the existing readiness contract.
 - An ambiguous in-flight lifecycle operation becomes `RECOVERY_REQUIRED`; the system must not guess whether an external side effect occurred.
 - Recovery must be idempotent and bounded. It must not automatically restart a Plugin unless an explicit bounded host policy authorizes that behavior.
 
