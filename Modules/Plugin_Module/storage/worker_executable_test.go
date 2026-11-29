@@ -44,7 +44,18 @@ func writeWorkerFixture(t *testing.T, packageRoot, relative string, mode os.File
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(fullPath, []byte("PRIDE-WORKER-TEST-BINARY"), mode); err != nil {
+	data := []byte("PRIDE-WORKER-TEST-BINARY")
+	if runtime.GOOS == "windows" || mode.Perm()&0o111 != 0 {
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err = os.ReadFile(executable)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(fullPath, data, mode); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS != "windows" {
