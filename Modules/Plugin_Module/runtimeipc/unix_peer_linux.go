@@ -1,0 +1,177 @@
+//go:build linux
+
+package runtimeipc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+var (
+	ErrPeerAuthentication = errors.New("runtime IPC peer authentication failed")
+	ErrUnsupportedTransport = errors.New("runtime IPC transport is unsupported on this platform")
+)
+
+type PeerCredentials struct {
+	PID int
+	UID uint32
+	GID uint32
+}
+
+type UnixPeerConn struct {
+	Conn *net.UnixConn
+	Peer PeerCredentials
+}
+
+type UnixPeerListener struct {
+	listener *net.UnixListener
+	path string
+	socketInfo os.FileInfo
+}
+
+func ListenUnixPeer(path string) (*UnixPeerListener, error) {
+	if !filepath.IsAbs(path) || len(path) > 100 {
+		return nil, fmt.Errorf("%w: socket path must be absolute and bounded", ErrInvalidMessage)
+	}
+	parent := filepath.Dir(path)
+	info, err := os.Lstat(parent)
+	if err != nil {
+		return nil, fmt.Errorf("inspect IPC directory: %w", err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+		return nil, fmt.Errorf("%w: IPC directory must be a private non-symlink directory", ErrPeerAuthentication)
+	}
+	if stat, ok := info.Sys().(*unix.Stat_t); !ok || stat.Uid != uint32(os.Getuid()) {
+		return nil, fmt.Errorf("%w: IPC directory owner mismatch", ErrPeerAuthentication)
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return nil, fmt.Errorf("%w: IPC socket path already exists", ErrPeerAuthentication)
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("inspect IPC socket path: %w", err)
+	}
+
+	address := &net.UnixAddr{Name: path, Net: "unix"}
+	listener, err := net.ListenUnix("unix", address)
+	if err != nil {
+		return nil, fmt.Errorf("create runtime IPC socket: %w", err)
+	}
+	cleanup := func(cause error) (*UnixPeerListener, error) {
+		_ = listener.Close()
+		_ = os.Remove(path)
+		return nil, cause
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		return cleanup(fmt.Errorf("secure runtime IPC socket: %w", err))
+	}
+	socketInfo, err := os.Lstat(path)
+	if err != nil {
+		return cleanup(fmt.Errorf("inspect created runtime IPC socket: %w", err))
+	}
+	if socketInfo.Mode()&os.ModeSocket == 0 || socketInfo.Mode()&os.ModeSymlink != 0 {
+		return cleanup(fmt.Errorf("%w: created path is not a socket", ErrPeerAuthentication))
+	}
+	return &UnixPeerListener{listener: listener, path: path, socketInfo: socketInfo}, nil
+}
+
+func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPeerConn, error) {
+	if l == nil || l.listener == nil || expectedPID <= 0 {
+		return nil, ErrInvalidMessage
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		deadline := time.Now().Add(100 * time.Millisecond)
+		if contextDeadline, ok := ctx.Deadline(); ok && contextDeadline.Before(deadline) {
+			deadline = contextDeadline
+		}
+		if err := l.listener.SetDeadline(deadline); err != nil {
+			return nil, fmt.Errorf("set IPC accept deadline: %w", err)
+		}
+		conn, err := l.listener.AcceptUnix()
+		if err != nil {
+			if networkErr, ok := err.(net.Error); ok && networkErr.Timeout() {
+				continue
+			}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("accept runtime IPC peer: %w", err)
+		}
+		credentials, err := unixPeerCredentials(conn)
+		if err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		if credentials.PID != expectedPID || credentials.UID != uint32(os.Getuid()) {
+			_ = conn.Close()
+			return nil, ErrPeerAuthentication
+		}
+		return &UnixPeerConn{Conn: conn, Peer: credentials}, nil
+	}
+}
+
+func (l *UnixPeerListener) Close() error {
+	if l == nil || l.listener == nil {
+		return nil
+	}
+	err := l.listener.Close()
+	current, statErr := os.Lstat(l.path)
+	if statErr == nil && os.SameFile(current, l.socketInfo) {
+		if removeErr := os.Remove(l.path); err == nil {
+			err = removeErr
+		}
+	}
+	return err
+}
+
+func DialUnixPeer(ctx context.Context, path string, expectedPID int) (*UnixPeerConn, error) {
+	if !filepath.IsAbs(path) || expectedPID <= 0 {
+		return nil, ErrInvalidMessage
+	}
+	dialer := net.Dialer{}
+	connection, err := dialer.DialContext(ctx, "unix", path)
+	if err != nil {
+		return nil, fmt.Errorf("connect runtime IPC socket: %w", err)
+	}
+	conn, ok := connection.(*net.UnixConn)
+	if !ok {
+		_ = connection.Close()
+		return nil, ErrUnsupportedTransport
+	}
+	credentials, err := unixPeerCredentials(conn)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if credentials.PID != expectedPID || credentials.UID != uint32(os.Getuid()) {
+		_ = conn.Close()
+		return nil, ErrPeerAuthentication
+	}
+	return &UnixPeerConn{Conn: conn, Peer: credentials}, nil
+}
+
+func unixPeerCredentials(conn *net.UnixConn) (PeerCredentials, error) {
+	raw, err := conn.SyscallConn()
+	if err != nil {
+		return PeerCredentials{}, fmt.Errorf("get IPC socket handle: %w", err)
+	}
+	var credentials *unix.Ucred
+	var controlErr error
+	if err := raw.Control(func(fd uintptr) {
+		credentials, controlErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+	}); err != nil {
+		return PeerCredentials{}, fmt.Errorf("inspect IPC peer credentials: %w", err)
+	}
+	if controlErr != nil || credentials == nil || credentials.Pid <= 0 {
+		return PeerCredentials{}, ErrPeerAuthentication
+	}
+	return PeerCredentials{PID: int(credentials.Pid), UID: credentials.Uid, GID: credentials.Gid}, nil
+}
