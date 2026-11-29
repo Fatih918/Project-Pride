@@ -68,6 +68,15 @@ func (s *Supervisor) Authenticate(ctx context.Context, operationID string, ident
 	}
 	handshakeCtx, cancel := context.WithTimeout(ctx, DefaultHandshakeTimeout)
 	defer cancel()
+	watchStopped := make(chan struct{})
+	defer close(watchStopped)
+	go func() {
+		select {
+		case <-process.Done():
+			cancel()
+		case <-watchStopped:
+		}
+	}()
 
 	connection, err := listener.Accept(handshakeCtx, process.PID())
 	if err != nil {
