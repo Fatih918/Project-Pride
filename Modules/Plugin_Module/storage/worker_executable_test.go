@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"pride-plugin-module/domain"
 )
 
 func setupWorkerExecutableStorage(t *testing.T) (*Adapter, string, string) {
@@ -67,7 +69,7 @@ func writeWorkerFixture(t *testing.T, packageRoot, relative string, mode os.File
 }
 
 func TestPrepareWorkerExecutableCopiesVerifiedPackageEntryPoint(t *testing.T) {
-	adapter, artifactDirectory, packageRoot := setupWorkerExecutableStorage(t)
+	adapter, _, packageRoot := setupWorkerExecutableStorage(t)
 	mode := os.FileMode(0o600)
 	entryPoint := "bin/" + workerExecutableName()
 	if runtime.GOOS != "windows" {
@@ -79,7 +81,7 @@ func TestPrepareWorkerExecutableCopiesVerifiedPackageEntryPoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prepared, err := adapter.PrepareWorkerExecutable(context.Background(), artifactDirectory, entryPoint, runtimeDirectory)
+	prepared, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory)
 	if err != nil {
 		t.Fatal(err)
 	}
