@@ -66,6 +66,7 @@ func TestLifecycleSchemaV4UpgradePreservesData(t *testing.T) {
 		"plugin_lifecycle_fencing_tokens",
 		"plugin_lifecycle_operations",
 		"plugin_lifecycle_records",
+		"plugin_runtime_instances",
 	} {
 		if _, err := repository.db.ExecContext(context.Background(), "DROP TABLE "+table); err != nil {
 			t.Fatal(err)
@@ -163,6 +164,9 @@ func TestLifecycleSchemaV5MigrationDefaultsExistingRecordsToStopped(t *testing.T
 	) VALUES (?, ?, 'ENABLED', 'UNKNOWN', 1, '2026-11-26T00:00:00Z', '2026-11-26T00:00:00Z')`,
 		plugin.ID, plugin.Manifest.Version); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := repository.db.ExecContext(context.Background(), "DROP TABLE plugin_runtime_instances"); err != nil {
+		t.Fatalf("model v5 schema: %v", err)
 	}
 	if _, err := repository.db.ExecContext(context.Background(), "ALTER TABLE plugin_lifecycle_records DROP COLUMN runtime_intent"); err != nil {
 		t.Fatalf("model v5 schema: %v", err)
