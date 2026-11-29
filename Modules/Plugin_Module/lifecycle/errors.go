@@ -16,4 +16,7 @@ var (
 	ErrFencingTokenExhausted    = errors.New("lifecycle fencing token exhausted")
 	ErrInvalidTransition        = errors.New("invalid lifecycle transition")
 	ErrPersistence              = errors.New("lifecycle persistence failure")
+	ErrLifecycleRecordNotFound  = errors.New("lifecycle record not found")
+	ErrRuntimeInstanceNotFound  = errors.New("runtime instance not found")
+	ErrRecoveryRequired         = errors.New("lifecycle recovery required")
 )
