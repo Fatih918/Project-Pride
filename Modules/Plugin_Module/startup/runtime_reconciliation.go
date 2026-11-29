@@ -31,8 +31,8 @@ func NewRuntimeStateReconciler(
 	}
 	return &RuntimeStateReconciler{
 		repository: repository,
-		runtime: runtime,
-		timeout: defaultRuntimeObserveTimeout,
+		runtime:    runtime,
+		timeout:    defaultRuntimeObserveTimeout,
 	}, nil
 }
 
