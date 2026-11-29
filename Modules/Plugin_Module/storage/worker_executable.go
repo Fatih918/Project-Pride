@@ -305,7 +305,7 @@ func readNativeMachine(source *os.File) (uint16, error) {
 	case "linux":
 		var header [20]byte
 		if _, err := source.ReadAt(header[:], 0); err != nil ||
-			string(header[:4]) != "\\x7fELF" {
+			string(header[:4]) != "\x7fELF" {
 			return 0, ErrInvalidWorkerExecutable
 		}
 		var order binary.ByteOrder
@@ -348,7 +348,7 @@ func readNativeMachine(source *os.File) (uint16, error) {
 		}
 		var peHeader [6]byte
 		if _, err := source.ReadAt(peHeader[:], offset); err != nil ||
-			string(peHeader[:4]) != "PE\\x00\\x00" {
+			string(peHeader[:4]) != "PE\x00\x00" {
 			return 0, ErrInvalidWorkerExecutable
 		}
 		return binary.LittleEndian.Uint16(peHeader[4:6]), nil
