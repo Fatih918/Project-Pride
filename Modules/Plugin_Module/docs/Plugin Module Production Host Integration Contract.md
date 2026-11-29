@@ -20,11 +20,13 @@ The host must execute these steps in order:
 6. Construct the recovery coordinator with the real operation repository, Plugin registry repository, confined quarantine storage, package inspector, and artifact verifier. The verifier must extract platform metadata from the exact descriptor bytes and return it only after successful Ed25519 and SHA-256 verification.
 7. Ensure the canonical Plugin_Storage directory exists and acquire `startup.AcquireRecoveryLock(ctx, layout.StartupRecoveryLockPath())`.
 8. Retain the returned lock handle for the entire lifetime of the Plugin subsystem, not merely until recovery completes. This prevents a second process from recovering an operation while the first process is actively installing or updating a Plugin.
-9. Call `startup.Initialize(ctx, recoverer, pluginRepository)`.
-10. Publish the discovery service and mark Plugin discovery ready only after initialization succeeds. Keep discovery and Plugin execution unavailable on any error.
-11. During shutdown, stop accepting new Plugin operations, wait for in-flight operations to finish, close Module dependencies, and then release the recovery lock. On initialization failure, close constructed dependencies and release the lock.
+9. Construct the lifecycle recovery coordinator and `startup.RuntimeStateReconciler` using the durable lifecycle repository and the host RuntimePort implementation. RuntimePort must observe exact persisted opaque identities after host restart; it must not infer process state from the database.
+10. Call `startup.InitializeWithRuntime(ctx, installationRecoverer, lifecycleRecoverer, runtimeReconciler, pluginRepository)`. This runs installation recovery, lifecycle journal recovery, and runtime observation before returning discovery.
+11. Publish discovery and mark it ready only after initialization succeeds. Keep Plugin execution unavailable until the concrete worker, authenticated IPC, isolation, resource enforcement, and supervision gates are met.
+12. Keep discovery and Plugin execution unavailable on any error.
+13. During shutdown, stop accepting new Plugin operations, wait for in-flight operations to finish, close Module dependencies, and then release the recovery lock. On initialization failure, close constructed dependencies and release the lock.
 
-`startup.Initialize` implements the fail-closed discovery ordering. `startup.AcquireRecoveryLock` provides the process-shared advisory lock; the host remains responsible for acquiring it before initialization and retaining it until Plugin subsystem shutdown.
+`startup.InitializeWithRuntime` implements the fail-closed discovery ordering including persisted runtime observation. `startup.Initialize` and `startup.InitializeWithLifecycle` remain lower-level compatibility entry points and are insufficient for hosts that enable runtime lifecycle commands. `startup.AcquireRecoveryLock` provides the process-shared advisory lock; the host remains responsible for acquiring it before initialization and retaining it until Plugin subsystem shutdown.
 
 ## 3. Required production dependencies
 
@@ -43,7 +45,10 @@ No production URL, credential, bootstrap key, Marketplace signer, or authenticat
 ## 4. Readiness and failure behavior
 
 - The host must expose no Plugin discovery service before recovery succeeds.
-- The host must not enable Plugin loading, lifecycle transitions, or execution merely because discovery initialization succeeded; those capabilities require their own implemented and authorized runtime boundaries.
+- The host must not enable Plugin loading or execution merely because discovery initialization succeeded; those capabilities require their own implemented and authorized runtime boundaries.
+- Runtime reconciliation must inspect every persisted identity against the exact Plugin ID, immutable version, instance ID, and verified artifact digest. Only confirmed RUNNING or STOPPED observations permit startup to continue.
+- Confirmed STOPPED invalidates the persisted identity and resets runtime intent to STOPPED. Confirmed RUNNING retains the exact identity and records RUNNING without changing administrative desired state.
+- UNKNOWN, STARTING, STOPPING, FAILED, timeout, or identity mismatch is ambiguous and must fail startup closed. The host must not auto-start, auto-stop, or silently discard an ambiguous identity.
 - A recovery error means startup is not ready. The host must retain the error for diagnostics and must not silently continue with an empty or partially recovered registry.
 - If initialization fails after resources are opened, the host must close them in reverse construction order and leave durable operation records/artifacts for a later recovery attempt.
 - A transient trust or database error during PROMOTED recovery must remain retryable. The host must not convert it into an artifact-invalid result.
@@ -57,7 +62,7 @@ An in-process mutex is insufficient. A process-local flag, PID file without robu
 
 The Module exposes `startup.AcquireRecoveryLock` and `Layout.StartupRecoveryLockPath`. The lock is an OS advisory lock on a persistent file scoped to the canonical Plugin_Storage root. It is released on explicit close or automatically by the operating system when the process exits abnormally. The lock file itself must never be deleted while processes may use the storage root.
 
-The lock is supported on Linux, macOS, and Windows. Other operating systems fail closed. It requires a local filesystem with reliable advisory file-lock semantics; network filesystems and shared folders are unsupported unless their locking behavior is independently validated. The host must acquire the lock before `startup.Initialize` and retain it until Plugin subsystem shutdown. An in-process mutex or a PID file is not a substitute.
+The lock is supported on Linux, macOS, and Windows. Other operating systems fail closed. It requires a local filesystem with reliable advisory file-lock semantics; network filesystems and shared folders are unsupported unless their locking behavior is independently validated. The host must acquire the lock before `startup.InitializeWithRuntime` and retain it until Plugin subsystem shutdown. An in-process mutex or a PID file is not a substitute.
 
 ## 6. Shutdown and resource ownership
 
