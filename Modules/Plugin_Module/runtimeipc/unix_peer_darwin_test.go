@@ -117,7 +117,6 @@ func TestListenUnixPeerRejectsExistingPath(t *testing.T) {
 	}
 }
 
-
 func shortUnixPeerTempDir(t *testing.T) string {
 	t.Helper()
 	directory, err := os.MkdirTemp("/private/tmp", "pride-")
