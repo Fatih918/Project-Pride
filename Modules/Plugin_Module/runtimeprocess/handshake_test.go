@@ -66,7 +66,6 @@ func testSupervisorWithProcess(identity lifecycle.RuntimeIdentity, operationID s
 		identity: identity,
 		command:  &exec.Cmd{Process: &os.Process{Pid: 4321}},
 		boundary: boundary,
-		boundary: boundary,
 		stdout:   newRingBuffer(MaxCapturedOutputBytes),
 		stderr:   newRingBuffer(MaxCapturedOutputBytes),
 		done:     done,
