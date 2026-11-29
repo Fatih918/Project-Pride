@@ -9,11 +9,11 @@ import (
 )
 
 var (
-	ErrInvalidRecord       = errors.New("invalid runtime attachment record")
-	ErrNotFound            = errors.New("runtime attachment not found")
-	ErrConflict            = errors.New("runtime attachment generation conflict")
-	ErrInvalidTransition   = errors.New("invalid runtime attachment state transition")
-	ErrSchemaVersion       = errors.New("unsupported runtime attachment schema version")
+	ErrInvalidRecord     = errors.New("invalid runtime attachment record")
+	ErrNotFound          = errors.New("runtime attachment not found")
+	ErrConflict          = errors.New("runtime attachment generation conflict")
+	ErrInvalidTransition = errors.New("invalid runtime attachment state transition")
+	ErrSchemaVersion     = errors.New("unsupported runtime attachment schema version")
 )
 
 const (
@@ -27,9 +27,9 @@ const (
 )
 
 type RuntimeIdentity struct {
-	InstanceID    string
-	PluginID      string
-	PluginVersion string
+	InstanceID     string
+	PluginID       string
+	PluginVersion  string
 	ArtifactSHA256 string
 }
 
