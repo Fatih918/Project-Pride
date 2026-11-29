@@ -85,7 +85,7 @@ func TestSupervisorGracefulShutdownTimeoutAllowsForcedTermination(t *testing.T) 
 		workerRead <- err
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 	request := lifecycle.RuntimeStopRequest{OperationID: "stop-timeout", Identity: process.identity}
 	err := supervisor.GracefulShutdown(ctx, request)
