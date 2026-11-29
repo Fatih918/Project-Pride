@@ -1,12 +1,22 @@
 # PRIDE Plugin Module
 
-**Status:** Increment 27 — authenticated Linux/macOS/Windows worker IPC transports and confined native executable preparation are implemented. Concrete OS process creation/supervision, sandbox/resource enforcement, and production host composition remain pending.
+**Status:** Increment 28 — authenticated Linux/macOS/Windows worker IPC transports, confined executable preparation, and an initial Linux/macOS process supervisor are implemented. Windows process-tree ownership, IPC handshake orchestration, sandbox/resource enforcement, and production host composition remain pending.
 
 The Plugin Module owns SDK-neutral installed Plugin records, local persistence, storage layout, and read-only discovery. The SDK integration adapter is isolated in the nested `sdkadapter` Go module.
 
 The production host boundary and required startup ordering are specified in [Plugin Module Production Host Integration Contract](docs/Plugin%20Module%20Production%20Host%20Integration%20Contract.md). The contract is not evidence that production composition is implemented.
 
 The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). Lifecycle Enable/Disable and explicit Start/Stop application orchestration, persistence, operation idempotency, per-Plugin fencing, and the SDK-neutral RuntimePort contract are implemented. Runtime intent and runtime-instance identity persistence use SQLite schema v7. Start commits STARTED/RUNNING only after authenticated RuntimePort readiness; Stop commits STOPPED only after graceful shutdown or bounded forced termination confirms it. Ambiguous external outcomes become RECOVERY_REQUIRED. Tests use a fake RuntimePort. Startup runtime reconciliation is implemented. The bounded transport-neutral IPC message/framing/handshake contract is implemented. Linux now has a private Unix-domain socket transport that authenticates both endpoints using kernel peer credentials and exact process IDs. Windows now has a local named-pipe transport with a current-user-only DACL, remote-client rejection, and exact kernel-reported server/client PID checks. macOS now uses kernel-reported LOCAL_PEERPID and LOCAL_PEERCRED credentials for exact process and user checks; production worker execution, sandbox/resource enforcement, and host composition remain pending.
+
+## Increment 28 — Initial OS worker process supervisor
+
+- Added a host-owned process supervisor for Linux and macOS. Workers launch directly as native executables without a shell, caller-controlled arguments, inherited stdin, or inherited parent environment.
+- The only bootstrap environment values are the host-supplied IPC endpoint locator and protocol version.
+- Launch requests bind the operation ID and complete immutable RuntimeIdentity, require an absolute executable and private working directory, and re-hash the prepared executable against its separate executable digest before launch. The executable digest is distinct from the verified package artifact digest.
+- Linux/macOS workers start in a dedicated process group. Forced termination targets the owned process group and waits for the direct worker process to be reaped.
+- stdout and stderr are continuously drained into separate 64 KiB ring buffers with truncation counts. The supervisor caps tracked processes at 256 and supports idempotent launch replay and operation-ID conflict detection.
+- Platforms without a reviewed process-tree ownership implementation fail closed. In particular, Windows Job Object ownership is not implemented yet.
+- This increment does not perform the authenticated IPC handshake, does not claim Running/Ready, and does not implement graceful IPC shutdown. Those remain separate integration work. OS sandbox/resource enforcement and production RuntimePort composition are also pending.
 
 ## Increment 27 — Confined worker executable preparation
 
