@@ -204,11 +204,11 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 			record.RuntimeObservation == domain.RuntimeObservationRunning ||
 			record.RuntimeObservation == domain.RuntimeObservationStarting ||
 			record.RuntimeObservation == domain.RuntimeObservationStopping ||
-			(record.RuntimeObservation == domain.RuntimeObservationUnknown && hasPriorStart)) {
+			(hasPriorStart && record.RuntimeObservation != domain.RuntimeObservationStopped)) {
 			return Result{}, recover(failureRuntimeOutcomeUnknown, lifecycle.ErrRuntimeOutcomeUnknown)
 		}
 		observationEligible := record.RuntimeObservation == domain.RuntimeObservationStopped ||
-			record.RuntimeObservation == domain.RuntimeObservationFailed ||
+			(record.RuntimeObservation == domain.RuntimeObservationFailed && !hasPriorStart) ||
 			(record.RuntimeObservation == domain.RuntimeObservationUnknown && !hasPriorStart)
 		if recordErr != nil || record.DesiredState != domain.LifecycleDesiredStateEnabled ||
 			record.SelectedVersion != operation.PluginVersion || !observationEligible {
