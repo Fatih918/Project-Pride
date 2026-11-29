@@ -23,7 +23,7 @@ func setupLifecycleRepository(t *testing.T) (*Repository, *LifecycleRepository, 
 	if _, err := repository.db.ExecContext(context.Background(), `INSERT INTO installed_plugin_versions (
 		plugin_id, version, artifact_path, source_reference, digest_algorithm, digest_value,
 		verification_policy, verification_evidence_ref, manifest_json, installed_at, selected
-	) VALUES (?, ?, 'installed/plugin.lifecycle.persistence/1.2.3', 'test:source', 'SHA-256', 'digest', 'test-policy', NULL, '{}', ?, 1)`,
+	) VALUES (?, ?, 'installed/plugin.lifecycle.persistence/1.2.3', 'test:source', 'SHA-256', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'test-policy', NULL, '{}', ?, 1)`,
 		string(plugin.ID), plugin.Manifest.Version, formatLifeTime(now)); err != nil {
 		t.Fatal(err)
 	}
