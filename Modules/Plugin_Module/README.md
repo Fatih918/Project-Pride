@@ -213,6 +213,13 @@ The accepted lifecycle architecture and domain transition model are specified in
 - SQLite stores structured metadata; Plugin package files belong in local `Plugin_Storage`.
 - The application service keeps Registry parsing and HTTP transport behind the acquisition adapter; it does not own endpoint configuration, credentials, or trust policy.
 
+## RuntimePort supervisor adapter
+
+- `runtimeprocess.RuntimePortAdapter` implements the lifecycle package's SDK-neutral `RuntimePort` by composing worker launch, authenticated startup handshake, graceful shutdown, forced termination, and process observation.
+- Host-specific verified executable preparation and IPC listener creation are injected through `WorkerPreparationPort`; configuration and isolation references remain opaque at the Module boundary.
+- `Observe` reports `UNKNOWN` when the process is absent from the in-memory supervisor. It never infers `STOPPED` from a missing process record, because that does not prove the operating-system process exited after a host restart.
+- The adapter is an integration primitive, not a production host composition or a complete sandbox. Hosts must provide OS-enforced resource/isolation controls and startup reattachment before enabling untrusted Plugin execution.
+
 ## Not implemented yet
 
 - Production Marketplace signing and remote trust-configuration service.
@@ -220,7 +227,7 @@ The accepted lifecycle architecture and domain transition model are specified in
 - Production composition-root wiring for the Registry resolver, trust source, bootstrap keys, artifact verifier, and final-path adapter.
 - Production Core/application composition and invocation of `startup.Initialize` before plugin discovery/execution; the Module-level gate exists but no production executable or composition root currently wires it.
 - Uninstall and destructive cleanup.
-- Production host composition and RuntimePort wiring for the process supervisor; OS sandbox/resource enforcement and capability invocation remain separate gates.
+- Production host composition remains incomplete. The new `runtimeprocess.RuntimePortAdapter` composes the supervisor with the SDK-neutral lifecycle port through an injected `WorkerPreparationPort`; a production host must still implement verified executable preparation, private IPC endpoint creation, configuration/isolation resolution, OS sandbox/resource enforcement, and startup reattachment. Capability invocation remains a separate gate.
 - Permission authorization.
 
 PTS-0001 defines the accepted local storage and persistence contract. PTS-0004 and DCR-0001 finalize the path, artifact descriptor, ZIP, signature/trust, and Manifest JSON contracts. The application service coordinates injected ports only. Authenticated Registry descriptor resolution, bounded artifact acquisition, signed artifact verification, bounded trust transport, filesystem promotion, and startup recovery components are implemented. Production installation remains disabled until the host supplies the real Registry origin mapping and token provider, the Marketplace operates the signed trust-configuration service, release-controlled bootstrap public keys are provisioned, the Marketplace signer emits descriptor schema 1.1.0 with the accepted signed platform-metadata object, and the production composition root wires these dependencies behind the fail-closed startup gate.
