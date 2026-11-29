@@ -165,7 +165,7 @@ func (r *SQLiteRepository) CompareAndSwap(ctx context.Context, next Record, expe
 	if current.Generation != expectedGeneration {
 		return ErrConflict
 	}
-	if current.Identity != next.Identity || current.CreatedAt != next.CreatedAt ||
+	if current.Identity != next.Identity || !current.CreatedAt.Equal(next.CreatedAt) ||
 		current.Platform != next.Platform || current.HostSessionID != next.HostSessionID ||
 		current.WorkspaceLocator != next.WorkspaceLocator || current.EndpointLocator != next.EndpointLocator ||
 		current.LaunchOperationID != next.LaunchOperationID || !validTransition(current.State, next.State) ||
