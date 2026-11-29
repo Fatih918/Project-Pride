@@ -30,7 +30,7 @@ func setupWorkerExecutableStorage(t *testing.T) (*Adapter, string, string) {
 	if err := os.MkdirAll(packageRoot, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return adapter, artifactDirectory, packageRoot
+	return adapter, domain.PluginID("example.plugin"), "1.2.3", packageRoot
 }
 
 func workerExecutableName() string {
@@ -135,7 +135,7 @@ func TestPrepareWorkerExecutableRejectsUnsafeEntryPoints(t *testing.T) {
 }
 
 func TestPrepareWorkerExecutableRejectsSymlink(t *testing.T) {
-	adapter, artifactDirectory, packageRoot := setupWorkerExecutableStorage(t)
+	adapter, _, packageRoot := setupWorkerExecutableStorage(t)
 	target := writeWorkerFixture(t, packageRoot, "bin/target"+filepath.Ext(workerExecutableName()), 0o700)
 	link := filepath.Join(packageRoot, "bin", workerExecutableName())
 	if err := os.Symlink(target, link); err != nil {
