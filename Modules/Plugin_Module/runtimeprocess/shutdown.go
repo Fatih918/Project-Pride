@@ -95,7 +95,7 @@ func (s *Supervisor) GracefulShutdown(ctx context.Context, request lifecycle.Run
 			process.closeIPCConnection()
 			return nil
 		default:
-			if shutdownCtx.Err() != nil {
+			if shutdownCtx.Err() != nil || isTimeoutError(err) {
 				return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStopTimedOut, Retryable: true}
 			}
 			return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
@@ -109,7 +109,7 @@ func (s *Supervisor) GracefulShutdown(ctx context.Context, request lifecycle.Run
 			process.closeIPCConnection()
 			return nil
 		default:
-			if shutdownCtx.Err() != nil {
+			if shutdownCtx.Err() != nil || isTimeoutError(err) {
 				return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStopTimedOut, Retryable: true}
 			}
 			return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
@@ -183,4 +183,9 @@ func (p *Process) closeIPCConnection() {
 	if connection != nil {
 		_ = connection.Close()
 	}
+}
+
+func isTimeoutError(err error) bool {
+	var timeout interface{ Timeout() bool }
+	return errors.As(err, &timeout) && timeout.Timeout()
 }
