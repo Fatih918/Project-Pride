@@ -131,6 +131,28 @@ func validTransition(from, to string) bool {
 	}
 }
 
+type ProcessHandle interface {
+	PID() int64
+}
+
+type ProcessPresence string
+
+const (
+	ProcessPresent ProcessPresence = "PRESENT"
+	ProcessAbsent  ProcessPresence = "ABSENT"
+	ProcessUnknown ProcessPresence = "UNKNOWN"
+)
+
+// ProcessIdentityPort is implemented by the trusted host for each supported
+// operating system. Capture must bind the live process handle to a kernel-
+// derived process generation, effective OS identity, and executable identity.
+// Verify must treat PID only as a lookup hint and return UNKNOWN whenever exact
+// process-generation verification is unavailable or ambiguous.
+type ProcessIdentityPort interface {
+	Capture(context.Context, ProcessHandle, string) (ProcessLocator, error)
+	Verify(context.Context, ProcessLocator) (ProcessPresence, error)
+}
+
 type Repository interface {
 	Create(context.Context, Record) error
 	Get(context.Context, string) (Record, error)
