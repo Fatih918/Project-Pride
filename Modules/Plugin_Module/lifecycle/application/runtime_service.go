@@ -133,6 +133,9 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 		}
 		operation.RuntimeInstanceID = identity.InstanceID
 		operation.RuntimeArtifactSHA256 = identity.Artifact.SHA256
+	} else if request.Action == domain.LifecycleActionStop && hasPreviousIdentity {
+		operation.RuntimeInstanceID = previousIdentity.InstanceID
+		operation.RuntimeArtifactSHA256 = previousIdentity.Artifact.SHA256
 	}
 
 	reservation, err := s.repository.ReserveOperation(ctx, operation, requestFingerprint(request))
@@ -181,6 +184,9 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 				return Result{}, recover(failureRuntimeOutcomeUnknown, lifecycle.ErrRuntimeIdentityMismatch)
 			}
 			if err := s.repository.BindRuntimeIdentity(ctx, request.OperationID, lease, identity); err != nil {
+				if errors.Is(err, lifecycle.ErrOperationIDConflict) || errors.Is(err, lifecycle.ErrInvalidTransition) {
+					return Result{}, recover(failureRuntimeOutcomeUnknown, err)
+				}
 				return Result{}, fail(failureRuntimeStop, err)
 			}
 			operation.RuntimeInstanceID = identity.InstanceID
@@ -200,8 +206,15 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 		return Result{}, fail(failureRuntimeStart, historyErr)
 	}
 	if request.Action == domain.LifecycleActionStart {
+		if recordErr == nil && record.RuntimeObservation == domain.RuntimeObservationRunning {
+			if _, err := s.repository.GetRuntimeIdentity(ctx, request.PluginID); err == nil {
+				return Result{}, fail(failureRuntimeStart, lifecycle.ErrPluginOperationConflict)
+			} else if !errors.Is(err, lifecycle.ErrRuntimeInstanceNotFound) {
+				return Result{}, fail(failureRuntimeStart, err)
+			}
+			return Result{}, recover(failureRuntimeOutcomeUnknown, lifecycle.ErrRuntimeOutcomeUnknown)
+		}
 		if recordErr == nil && (record.RuntimeIntent == domain.RuntimeIntentStarted ||
-			record.RuntimeObservation == domain.RuntimeObservationRunning ||
 			record.RuntimeObservation == domain.RuntimeObservationStarting ||
 			record.RuntimeObservation == domain.RuntimeObservationStopping ||
 			(hasPriorStart && record.RuntimeObservation != domain.RuntimeObservationStopped)) {
@@ -215,7 +228,7 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 			return Result{}, fail(failureRuntimeStart, lifecycle.ErrInvalidTransition)
 		}
 		if _, err := s.repository.GetRuntimeIdentity(ctx, request.PluginID); err == nil {
-			return Result{}, fail(failureRuntimeStart, lifecycle.ErrPluginOperationConflict)
+			return Result{}, recover(failureRuntimeOutcomeUnknown, lifecycle.ErrRuntimeIdentityMismatch)
 		} else if !errors.Is(err, lifecycle.ErrRuntimeInstanceNotFound) {
 			return Result{}, fail(failureRuntimeStart, err)
 		}
