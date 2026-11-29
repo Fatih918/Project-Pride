@@ -188,11 +188,17 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 	if recordErr != nil && !errors.Is(recordErr, lifecycle.ErrLifecycleRecordNotFound) {
 		return Result{}, fail(failureRuntimeStart, fmt.Errorf("read lifecycle state: %w", recordErr))
 	}
+	hasPriorStart, historyErr := s.repository.HasPriorRuntimeStart(ctx, request.PluginID, request.OperationID)
+	if historyErr != nil {
+		return Result{}, fail(failureRuntimeStart, historyErr)
+	}
 	if request.Action == domain.LifecycleActionStart {
+		observationEligible := record.RuntimeObservation == domain.RuntimeObservationStopped ||
+			record.RuntimeObservation == domain.RuntimeObservationFailed ||
+			(record.RuntimeObservation == domain.RuntimeObservationUnknown && !hasPriorStart)
 		if recordErr != nil || record.DesiredState != domain.LifecycleDesiredStateEnabled ||
 			record.SelectedVersion != operation.PluginVersion ||
-			record.RuntimeIntent != domain.RuntimeIntentStopped ||
-			(record.RuntimeObservation != domain.RuntimeObservationStopped && record.RuntimeObservation != domain.RuntimeObservationFailed) {
+			record.RuntimeIntent != domain.RuntimeIntentStopped || !observationEligible {
 			return Result{}, fail(failureRuntimeStart, lifecycle.ErrInvalidTransition)
 		}
 		if _, err := s.repository.GetRuntimeIdentity(ctx, request.PluginID); err == nil {
@@ -204,7 +210,8 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 		(record.RuntimeObservation == domain.RuntimeObservationRunning ||
 			record.RuntimeObservation == domain.RuntimeObservationStarting ||
 			record.RuntimeObservation == domain.RuntimeObservationStopping ||
-			record.RuntimeIntent == domain.RuntimeIntentStarted) {
+			record.RuntimeIntent == domain.RuntimeIntentStarted ||
+			(record.RuntimeObservation == domain.RuntimeObservationUnknown && hasPriorStart)) {
 		return Result{}, recover(failureRuntimeOutcomeUnknown, lifecycle.ErrRuntimeOutcomeUnknown)
 	}
 
