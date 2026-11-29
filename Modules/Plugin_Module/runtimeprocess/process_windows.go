@@ -53,10 +53,20 @@ func attachProcessBoundary(command *exec.Cmd) (processBoundary, error) {
 		return nil, err
 	}
 
-	processHandle := windows.Handle(command.Process.Handle())
-	if err := windows.AssignProcessToJobObject(job, processHandle); err != nil {
+	processHandle, err := windows.OpenProcess(
+		windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE,
+		false,
+		uint32(command.Process.Pid),
+	)
+	if err != nil {
 		_ = boundary.Close()
 		return nil, err
+	}
+	assignErr := windows.AssignProcessToJobObject(job, processHandle)
+	_ = windows.CloseHandle(processHandle)
+	if assignErr != nil {
+		_ = boundary.Close()
+		return nil, assignErr
 	}
 
 	thread, err := openPrimaryThread(uint32(command.Process.Pid))
