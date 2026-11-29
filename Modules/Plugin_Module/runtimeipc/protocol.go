@@ -21,11 +21,11 @@ const (
 )
 
 var (
-	ErrInvalidFrame       = errors.New("invalid runtime IPC frame")
-	ErrFrameTooLarge      = errors.New("runtime IPC frame exceeds limit")
-	ErrInvalidMessage     = errors.New("invalid runtime IPC message")
-	ErrProtocolMismatch   = errors.New("runtime IPC protocol version mismatch")
-	ErrHandshakeMismatch  = errors.New("runtime IPC handshake identity mismatch")
+	ErrInvalidFrame      = errors.New("invalid runtime IPC frame")
+	ErrFrameTooLarge     = errors.New("runtime IPC frame exceeds limit")
+	ErrInvalidMessage    = errors.New("invalid runtime IPC message")
+	ErrProtocolMismatch  = errors.New("runtime IPC protocol version mismatch")
+	ErrHandshakeMismatch = errors.New("runtime IPC handshake identity mismatch")
 	requestIDPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 	errorCodePattern     = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 	sha256Pattern        = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -45,9 +45,9 @@ const (
 )
 
 type RuntimeIdentity struct {
-	PluginID      string `json:"plugin_id"`
-	PluginVersion string `json:"plugin_version"`
-	InstanceID    string `json:"instance_id"`
+	PluginID       string `json:"plugin_id"`
+	PluginVersion  string `json:"plugin_version"`
+	InstanceID     string `json:"instance_id"`
 	ArtifactSHA256 string `json:"artifact_sha256"`
 }
 
@@ -62,13 +62,13 @@ func (i RuntimeIdentity) Validate() error {
 }
 
 type Message struct {
-	ProtocolVersion string         `json:"protocol_version"`
-	Type            MessageType    `json:"type"`
-	RequestID       string         `json:"request_id"`
+	ProtocolVersion string           `json:"protocol_version"`
+	Type            MessageType      `json:"type"`
+	RequestID       string           `json:"request_id"`
 	Identity        *RuntimeIdentity `json:"identity,omitempty"`
-	Challenge       string         `json:"challenge,omitempty"`
-	Health          string         `json:"health,omitempty"`
-	ErrorCode       string         `json:"error_code,omitempty"`
+	Challenge       string           `json:"challenge,omitempty"`
+	Health          string           `json:"health,omitempty"`
+	ErrorCode       string           `json:"error_code,omitempty"`
 }
 
 func (m Message) Validate() error {
