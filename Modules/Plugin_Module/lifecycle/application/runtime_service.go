@@ -100,6 +100,11 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 	if err := target.Validate(); err != nil || target.Target.PluginID != request.PluginID {
 		return Result{}, fmt.Errorf("%w: invalid runtime target", ErrInvalidRequest)
 	}
+	if request.Action == domain.LifecycleActionStart {
+		if err := target.ValidateForStart(); err != nil {
+			return Result{}, fmt.Errorf("%w: invalid runtime launch configuration", ErrInvalidRequest)
+		}
+	}
 	if hasPreviousIdentity && (target.Target.PluginVersion != previousIdentity.Artifact.PluginVersion ||
 		target.ArtifactSHA256 != previousIdentity.Artifact.SHA256) {
 		return Result{}, lifecycle.ErrRuntimeIdentityMismatch
