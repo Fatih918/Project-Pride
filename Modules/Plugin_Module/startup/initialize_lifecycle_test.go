@@ -62,7 +62,6 @@ func TestInitializeWithLifecycleRejectsMissingLifecycleRecoverer(t *testing.T) {
 	}
 }
 
-
 type runtimeReconcilerFunc func(context.Context) error
 
 func (f runtimeReconcilerFunc) Reconcile(ctx context.Context) error { return f(ctx) }
