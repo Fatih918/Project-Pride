@@ -54,16 +54,16 @@ func (s *Supervisor) GracefulShutdown(ctx context.Context, request lifecycle.Run
 	if !ready || connection == nil {
 		return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 	}
+
+	shutdownCtx, cancel := context.WithTimeout(ctx, DefaultShutdownTimeout)
+	defer cancel()
 	if acknowledged {
 		if previousRequestID != request.OperationID {
 			return errors.Join(ErrShutdownOperationConflict,
 				lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown})
 		}
-		return waitForWorkerExit(ctx, process)
+		return waitForWorkerExit(shutdownCtx, process)
 	}
-
-	shutdownCtx, cancel := context.WithTimeout(ctx, DefaultShutdownTimeout)
-	defer cancel()
 
 	deadline, ok := shutdownCtx.Deadline()
 	if !ok {
