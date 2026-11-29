@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -104,6 +105,30 @@ func TestDecodeMessageRejectsInvalidAndOversizedPayload(t *testing.T) {
 	}
 	if _, err := DecodeMessage(make([]byte, MaxFrameBytes+1)); !errors.Is(err, ErrFrameTooLarge) {
 		t.Fatalf("oversized JSON error = %v", err)
+	}
+}
+
+func TestDecodeMessageRejectsDuplicateKeysAndExcessiveDepth(t *testing.T) {
+	duplicate := `{"protocol_version":"1","type":"error","request_id":"r1","error_code":"FAILED","error_code":"OTHER"}`
+	if _, err := DecodeMessage([]byte(duplicate)); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("duplicate key error = %v", err)
+	}
+	nestedDuplicate := `{"protocol_version":"1","type":"hello","request_id":"r1","identity":{"plugin_id":"a","plugin_id":"b","plugin_version":"1.0.0","instance_id":"i","artifact_sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},"challenge":"abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"}`
+	if _, err := DecodeMessage([]byte(nestedDuplicate)); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("nested duplicate key error = %v", err)
+	}
+	deep := `{"protocol_version":"1","type":"error","request_id":"r1","error_code":"FAILED","extra":` + strings.Repeat("[", maxJSONDepth+1) + "0" + strings.Repeat("]", maxJSONDepth+1) + "}"
+	if _, err := DecodeMessage([]byte(deep)); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("excessive depth error = %v", err)
+	}
+}
+
+func TestDecodeMessageRejectsInvalidUTF8(t *testing.T) {
+	payload := []byte(`{"protocol_version":"1","type":"error","request_id":"r1","error_code":"FAILED","x":"`)
+	payload = append(payload, 0xff)
+	payload = append(payload, []byte(`"}`)...)
+	if _, err := DecodeMessage(payload); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("invalid UTF-8 error = %v", err)
 	}
 }
 
