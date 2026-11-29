@@ -49,7 +49,7 @@ type repositoryStub struct {
 	events            []string
 	record            domain.LifecycleRecord
 	runtimeIdentity   *lifecycle.RuntimeIdentity
-	priorRuntimeStart  bool
+	priorRuntimeStart bool
 	runtimeCommitErr  error
 	bindRuntimeErr    error
 	recoveryErr       error
