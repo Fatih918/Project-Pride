@@ -178,7 +178,7 @@ If the chosen persistence engine cannot guarantee this transaction, implementati
 
 The accepted architecture requires a narrow runtime boundary and targets out-of-process isolation. It does not select process, container, WASM, or another concrete runtime.
 
-The SDK-neutral RuntimePort interface and application orchestration are implemented. No concrete worker/process adapter is included, and production execution remains disabled until the host isolation, IPC, resource enforcement, and startup reconciliation gates are met.
+The SDK-neutral RuntimePort interface and Start/Stop application orchestration are implemented. The startup reconciliation coordinator re-observes persisted runtime identities before discovery is exposed. No concrete worker/process adapter is included, and production execution remains disabled until host isolation, authenticated IPC, resource enforcement, and process supervision are implemented.
 
 ### 5.2 Responsibility
 
@@ -241,7 +241,21 @@ type RuntimePort interface {
 
 These names and DTOs are illustrative until a concrete runtime protocol and its failure semantics are separately accepted.
 
-## 6. Error taxonomy
+## 6. Startup runtime reconciliation
+
+The host must run runtime reconciliation after installation and lifecycle-journal recovery, and before publishing discovery or exposing lifecycle mutation services. `startup.InitializeWithRuntime` is the fail-closed composition entry point.
+
+The reconciler:
+- lists persisted runtime identities in deterministic Plugin-ID order, with a bounded maximum of 1,000 instances per startup;
+- verifies each persisted SHA-256 identity still matches the immutable installed-version record;
+- asks RuntimePort to observe the exact identity under a bounded timeout; it never starts, stops, or terminates a worker;
+- persists `RUNNING` only after the host adapter confirms that exact instance;
+- on confirmed `STOPPED`, atomically records `STOPPED`, resets runtime intent to `STOPPED`, and deletes the stale runtime identity;
+- persists ambiguous observations (`UNKNOWN`, `STARTING`, `STOPPING`, `FAILED`) but fails startup closed, retaining the identity for explicit recovery;
+- persists `UNKNOWN` on observation errors/timeouts and fails startup closed.
+
+A persisted instance ID is not proof that a process survived restart. The RuntimePort adapter must re-establish trust in the exact identity; it must not rely on a stale in-memory process handle or PID alone. The reconciler must never infer a successful stop from a missing process handle, and must never auto-restart a worker. `RUNNING` observation does not override administrative desired state or grant authorization.
+## 7. Error taxonomy
 
 Adapters and application services expose typed, bounded categories. The following names are conceptual and may be mapped to the Module's established error conventions:
 
@@ -264,7 +278,7 @@ Adapters and application services expose typed, bounded categories. The followin
 
 Underlying errors may be retained in restricted diagnostics only if redacted and bounded. Public SDK/API responses must not expose raw errors, credentials, filesystem paths, stack traces, or Plugin-controlled messages.
 
-## 7. Lifecycle operation protocol
+## 8. Lifecycle operation protocol
 
 The administrative Enable/Disable application flow is:
 
@@ -291,7 +305,7 @@ The explicit Start/Stop flow is:
 7. Repository atomically commits runtime intent/observation, runtime-instance identity creation/deletion, and operation `SUCCEEDED`.
 8. Ambiguous external outcomes or failed post-side-effect commits become `RECOVERY_REQUIRED`; the same operation ID is never used to blindly repeat the side effect.
 
-## 8. Crash and retry rules
+## 9. Crash and retry rules
 
 | Crash point | Durable evidence | Required behavior |
 |---|---|---|
@@ -305,7 +319,7 @@ The explicit Start/Stop flow is:
 
 A host restart invalidates process-local ownership. Any lease held by the previous process is reclaimed only after expiry or safe lease fencing. Recovery must never use a stale fencing token.
 
-## 9. Startup and readiness
+## 10. Startup and readiness
 
 - Installation recovery and its cross-process lock remain the first existing startup gate.
 - Lifecycle journal recovery must complete before lifecycle commands are accepted.
@@ -316,7 +330,7 @@ A host restart invalidates process-local ownership. Any lease held by the previo
 - A stale runtime observation is reconciled to `UNKNOWN` until a future adapter confirms its state.
 - A failure to reconcile a non-terminal lifecycle operation blocks lifecycle mutations for the affected Plugin; host readiness policy may choose to block the lifecycle subsystem entirely.
 
-## 10. Implementation gates
+## 11. Implementation gates
 
 Before production runtime enablement, complete:
 1. Production Core AuthorizationPort adapter and trusted caller/principal context.

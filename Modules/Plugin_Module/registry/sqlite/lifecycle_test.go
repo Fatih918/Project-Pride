@@ -326,3 +326,104 @@ func TestLifecycleRepositoryRecoveryQueryAndClassification(t *testing.T) {
 		t.Fatalf("phase = %v, want RecoveryRequired", op.Phase)
 	}
 }
+
+func TestLifecycleRepositoryReconcilesPersistedRuntimeIdentityAfterRestart(t *testing.T) {
+	_, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
+	ctx := context.Background()
+	now := clock()
+
+	enable := lifecycleTestOperation(pluginID, "reconcile-enable", now)
+	enable.Action = domain.LifecycleActionEnable
+	enableReservation, err := adapter.ReserveOperation(ctx, enable, lifecycleFingerprint("reconcile-enable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorizeAndApply(t, adapter, enable.OperationID, enableReservation.Lease, now)
+	if _, err := adapter.CommitDesiredState(ctx, enable.OperationID, enableReservation.Lease, domain.LifecycleDesiredStateEnabled); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.ReleaseLease(ctx, enable.OperationID, enableReservation.Lease); err != nil {
+		t.Fatal(err)
+	}
+
+	identity := lifecycle.RuntimeIdentity{
+		InstanceID: "restart-instance-1",
+		Artifact: lifecycle.RuntimeArtifact{
+			PluginID: pluginID, PluginVersion: "1.2.3",
+			SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		},
+	}
+	now = clock()
+	start := lifecycleTestOperation(pluginID, "reconcile-start", now)
+	start.Action = domain.LifecycleActionStart
+	start.RuntimeInstanceID = identity.InstanceID
+	start.RuntimeArtifactSHA256 = identity.Artifact.SHA256
+	startReservation, err := adapter.ReserveOperation(ctx, start, lifecycleFingerprint("reconcile-start"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorizeAndApply(t, adapter, start.OperationID, startReservation.Lease, now)
+	if _, err := adapter.CommitRuntimeState(ctx, start.OperationID, startReservation.Lease,
+		domain.RuntimeIntentStarted, domain.RuntimeObservationRunning, &identity); err != nil {
+		t.Fatal(err)
+	}
+
+	identities, err := adapter.ListRuntimeIdentities(ctx)
+	if err != nil || len(identities) != 1 || identities[0] != identity {
+		t.Fatalf("ListRuntimeIdentities = %#v, err=%v", identities, err)
+	}
+	if err := adapter.ReconcileRuntimeObservation(ctx, identity, domain.RuntimeObservationRunning); err != nil {
+		t.Fatalf("reconcile confirmed Running: %v", err)
+	}
+	persisted, err := adapter.GetRuntimeIdentity(ctx, pluginID)
+	if err != nil || persisted != identity {
+		t.Fatalf("confirmed Running must retain exact identity: %#v, err=%v", persisted, err)
+	}
+
+	if err := adapter.ReconcileRuntimeObservation(ctx, identity, domain.RuntimeObservationStopped); err != nil {
+		t.Fatalf("reconcile confirmed Stopped: %v", err)
+	}
+	record, err := adapter.GetLifecycleRecord(ctx, pluginID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.RuntimeIntent != domain.RuntimeIntentStopped || record.RuntimeObservation != domain.RuntimeObservationStopped {
+		t.Fatalf("Stopped reconciliation did not clear runtime intent and observation: %#v", record)
+	}
+	if _, err := adapter.GetRuntimeIdentity(ctx, pluginID); !errors.Is(err, lifecycle.ErrRuntimeInstanceNotFound) {
+		t.Fatalf("stale runtime identity was not invalidated: %v", err)
+	}
+}
+
+func TestLifecycleRepositoryRejectsStaleRuntimeIdentityDuringReconciliation(t *testing.T) {
+	_, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
+	ctx := context.Background()
+	identity := lifecycle.RuntimeIdentity{
+		InstanceID: "current-instance",
+		Artifact: lifecycle.RuntimeArtifact{
+			PluginID: pluginID, PluginVersion: "1.2.3",
+			SHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		},
+	}
+	if _, err := adapter.db.ExecContext(ctx, `INSERT INTO plugin_lifecycle_records (
+		plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at
+	) VALUES (?, '1.2.3', 'ENABLED', 'RUNNING', 'STARTED', 1, ?, ?)`,
+		string(pluginID), formatLifeTime(clock()), formatLifeTime(clock())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.db.ExecContext(ctx, `INSERT INTO plugin_runtime_instances (
+		plugin_id, plugin_version, instance_id, artifact_sha256, created_at, updated_at
+	) VALUES (?, '1.2.3', 'current-instance', ?, ?, ?)`,
+		string(pluginID), identity.Artifact.SHA256, formatLifeTime(clock()), formatLifeTime(clock())); err != nil {
+		t.Fatal(err)
+	}
+	stale := identity
+	stale.InstanceID = "stale-instance"
+	if err := adapter.ReconcileRuntimeObservation(ctx, stale, domain.RuntimeObservationStopped); !errors.Is(err, lifecycle.ErrRuntimeIdentityMismatch) {
+		t.Fatalf("stale identity reconciliation error = %v", err)
+	}
+	persisted, err := adapter.GetRuntimeIdentity(ctx, pluginID)
+	if err != nil || persisted != identity {
+		t.Fatalf("stale reconciliation changed current identity: %#v, err=%v", persisted, err)
+	}
+}

@@ -61,3 +61,50 @@ func TestInitializeWithLifecycleRejectsMissingLifecycleRecoverer(t *testing.T) {
 		t.Fatal("expected nil service")
 	}
 }
+
+type runtimeReconcilerFunc func(context.Context) error
+
+func (f runtimeReconcilerFunc) Reconcile(ctx context.Context) error { return f(ctx) }
+
+func TestInitializeWithRuntimeReconcilesBeforeExposingDiscovery(t *testing.T) {
+	var order []string
+	installation := recoveryFunc(func(context.Context) error {
+		order = append(order, "installation")
+		return nil
+	})
+	lifecycle := lifecycleRecoveryFunc(func(context.Context) error {
+		order = append(order, "lifecycle")
+		return nil
+	})
+	runtime := runtimeReconcilerFunc(func(context.Context) error {
+		order = append(order, "runtime")
+		return nil
+	})
+	service, err := InitializeWithRuntime(context.Background(), installation, lifecycle, runtime, registry.NewMemoryRepository())
+	if err != nil {
+		t.Fatalf("initialize with runtime: %v", err)
+	}
+	if service == nil {
+		t.Fatal("expected discovery service")
+	}
+	if len(order) != 3 || order[0] != "installation" || order[1] != "lifecycle" || order[2] != "runtime" {
+		t.Fatalf("unexpected startup order: %#v", order)
+	}
+}
+
+func TestInitializeWithRuntimeFailsClosedWhenRuntimeIsAmbiguous(t *testing.T) {
+	reconciliationErr := ErrRuntimeReconciliationRequired
+	service, err := InitializeWithRuntime(
+		context.Background(),
+		recoveryFunc(func(context.Context) error { return nil }),
+		lifecycleRecoveryFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return reconciliationErr }),
+		registry.NewMemoryRepository(),
+	)
+	if !errors.Is(err, reconciliationErr) {
+		t.Fatalf("expected runtime reconciliation error, got %v", err)
+	}
+	if service != nil {
+		t.Fatal("discovery must not be exposed while runtime state is ambiguous")
+	}
+}
