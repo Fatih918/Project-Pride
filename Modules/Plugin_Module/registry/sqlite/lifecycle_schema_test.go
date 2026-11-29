@@ -150,18 +150,34 @@ func TestLifecycleSchemaRejectsStartedIntentWhenDisabled(t *testing.T) {
 }
 
 func TestLifecycleSchemaV5MigrationDefaultsRuntimeIntentAndPreservesJournal(t *testing.T) {
-	repository, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
 	ctx := context.Background()
-	now := clock()
-	if _, err := repository.db.ExecContext(ctx, `INSERT INTO plugin_lifecycle_records (
-		plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at
-	) VALUES (?, '1.2.3', 'ENABLED', 'UNKNOWN', 'STOPPED', 1, ?, ?)`,
-		string(pluginID), formatLifeTime(now), formatLifeTime(now)); err != nil {
+	databasePath := filepath.Join(t.TempDir(), "plugin-registry.sqlite")
+	repository, err := New(ctx, databasePath)
+	if err != nil {
 		t.Fatal(err)
 	}
-	operation := lifecycleTestOperation(pluginID, "migration-operation", now)
-	reservation, err := adapter.ReserveOperation(ctx, operation, lifecycleFingerprint("migration-operation"))
-	if err != nil {
+	plugin := testPlugin("plugin.lifecycle.intent.migration")
+	if err := repository.Create(ctx, plugin); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	if _, err := repository.db.ExecContext(ctx, `INSERT INTO installed_plugin_versions (
+		plugin_id, version, artifact_path, source_reference, digest_algorithm, digest_value,
+		verification_policy, verification_evidence_ref, manifest_json, installed_at, selected
+	) VALUES (?, ?, 'installed/plugin.lifecycle.intent.migration/1.2.3', 'test:source', 'SHA-256',
+		'0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'test-policy', NULL, '{}', ?, 1)`,
+		string(plugin.ID), plugin.Manifest.Version, formatLifeTime(now)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.db.ExecContext(ctx, `INSERT INTO plugin_lifecycle_records (
+		plugin_id, selected_version, desired_state, runtime_observation, runtime_intent, revision, created_at, updated_at
+	) VALUES (?, ?, 'ENABLED', 'UNKNOWN', 'STOPPED', 1, ?, ?)`,
+		string(plugin.ID), plugin.Manifest.Version, formatLifeTime(now), formatLifeTime(now)); err != nil {
+		t.Fatal(err)
+	}
+	adapter := newLifecycleRepository(repository.db, func() time.Time { return now })
+	operation := lifecycleTestOperation(plugin.ID, "migration-operation", now)
+	if _, err := adapter.ReserveOperation(ctx, operation, lifecycleFingerprint("migration-operation")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := repository.db.ExecContext(ctx, "DROP TABLE plugin_runtime_instances"); err != nil {
@@ -177,12 +193,39 @@ func TestLifecycleSchemaV5MigrationDefaultsRuntimeIntentAndPreservesJournal(t *t
 		t.Fatal(err)
 	}
 
-	upgraded, err := New(context.Background(), filepath.Join(filepath.Dir(repository.db.Stats().WaitCount.String()), "unused"))
-	_ = upgraded
-	_ = err
-	// Reopen the same database path after the simulated v5 schema downgrade.
-	// The path is captured from the test repository's backing database below.
-	_ = reservation
+	upgraded, err := New(ctx, databasePath)
+	if err != nil {
+		t.Fatalf("upgrade v5 database: %v", err)
+	}
+	defer upgraded.Close()
+
+	var intent string
+	if err := upgraded.db.QueryRowContext(ctx,
+		"SELECT runtime_intent FROM plugin_lifecycle_records WHERE plugin_id=?", string(plugin.ID)).Scan(&intent); err != nil {
+		t.Fatal(err)
+	}
+	if intent != "STOPPED" {
+		t.Fatalf("migrated runtime intent = %q, want STOPPED", intent)
+	}
+	upgradedLifecycle := upgraded.Lifecycle()
+	operationAfterMigration, err := upgradedLifecycle.GetOperation(ctx, "migration-operation")
+	if err != nil || operationAfterMigration.Phase != domain.LifecycleOperationPhaseRequested {
+		t.Fatalf("lifecycle operation was not preserved: %#v err=%v", operationAfterMigration, err)
+	}
+	var leaseCount int
+	if err := upgraded.db.QueryRowContext(ctx, "SELECT count(*) FROM plugin_lifecycle_leases WHERE operation_id='migration-operation'").Scan(&leaseCount); err != nil {
+		t.Fatal(err)
+	}
+	if leaseCount != 1 {
+		t.Fatalf("preserved lease count = %d, want 1", leaseCount)
+	}
+	var version int
+	if err := upgraded.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 7 {
+		t.Fatalf("schema version after v5 migration = %d, want 7", version)
+	}
 }
 
 func TestRepositoryEnablesForeignKeyEnforcement(t *testing.T) {
