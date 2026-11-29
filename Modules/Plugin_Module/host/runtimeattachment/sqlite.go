@@ -118,7 +118,7 @@ func (r *SQLiteRepository) Get(ctx context.Context, instanceID string) (Record, 
 	if instanceID == "" || len(instanceID) > 128 {
 		return Record{}, ErrInvalidRecord
 	}
-	record, err := scanRecord(r.db.QueryRowContext(ctx, selectRecord+ " WHERE instance_id=?", instanceID))
+	record, err := scanRecord(r.db.QueryRowContext(ctx, selectRecord+" WHERE instance_id=?", instanceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
@@ -216,24 +216,24 @@ func scanRecord(row rowScanner) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if pid.Valid { record.Process.PID = pid.Int64 }
-	if processGeneration.Valid { record.Process.ProcessGeneration = processGeneration.String }
-	if osIdentity.Valid { record.Process.OSIdentity = osIdentity.String }
-	if executableIdentity.Valid { record.Process.ExecutableIdentity = executableIdentity.String }
+	if pid.Valid {\n\t\trecord.Process.PID = pid.Int64\n\t}
+	if processGeneration.Valid {\n\t\trecord.Process.ProcessGeneration = processGeneration.String\n\t}
+	if osIdentity.Valid {\n\t\trecord.Process.OSIdentity = osIdentity.String\n\t}
+	if executableIdentity.Valid {\n\t\trecord.Process.ExecutableIdentity = executableIdentity.String\n\t}
 	record.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
-	if err != nil { return Record{}, ErrInvalidRecord }
+	if err != nil {\n\t\treturn Record{}, ErrInvalidRecord\n\t}
 	record.UpdatedAt, err = time.Parse(time.RFC3339Nano, updatedAt)
-	if err != nil || record.Validate() != nil { return Record{}, ErrInvalidRecord }
+	if err != nil || record.Validate() != nil {\n\t\treturn Record{}, ErrInvalidRecord\n\t}
 	return record, nil
 }
 
 func nullablePID(v int64) any {
-	if v == 0 { return nil }
+	if v == 0 {\n\t\treturn nil\n\t}
 	return v
 }
 
 func nullableString(v string) any {
-	if v == "" { return nil }
+	if v == "" {\n\t\treturn nil\n\t}
 	return v
 }
 
