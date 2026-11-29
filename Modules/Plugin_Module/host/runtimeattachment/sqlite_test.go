@@ -99,7 +99,9 @@ func TestSQLiteRepositoryListsBoundedActiveRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	records, err := repo.ListActive(ctx, 10)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(records) != 1 || records[0].Identity != record.Identity {
 		t.Fatalf("unexpected active records: %#v", records)
 	}
@@ -113,7 +115,9 @@ func TestSQLiteRepositoryUnknownStateMayHaveNoProcessLocator(t *testing.T) {
 	defer db.Close()
 	ctx := context.Background()
 	preparing := testRecord(StatePreparing, 1)
-	if err := repo.Create(ctx, preparing); err != nil { t.Fatal(err) }
+	if err := repo.Create(ctx, preparing); err != nil {
+		t.Fatal(err)
+	}
 	unknown := testRecord(StateUnknown, 2)
 	unknown.UpdatedAt = preparing.UpdatedAt.Add(time.Second)
 	if err := repo.CompareAndSwap(ctx, unknown, 1); err != nil {
@@ -123,11 +127,15 @@ func TestSQLiteRepositoryUnknownStateMayHaveNoProcessLocator(t *testing.T) {
 
 func TestSQLiteRepositoryRejectsNewerSchema(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer db.Close()
 	if _, err := db.Exec(`CREATE TABLE host_runtime_attachment_schema (
 		singleton INTEGER PRIMARY KEY CHECK(singleton = 1), version INTEGER NOT NULL
-	)`); err != nil { t.Fatal(err) }
+	)`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec("INSERT INTO host_runtime_attachment_schema(singleton, version) VALUES(1, 99)"); err != nil {
 		t.Fatal(err)
 	}
