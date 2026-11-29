@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 type Repository struct {
 	db *sql.DB
@@ -249,10 +249,106 @@ func (r *Repository) migrate(ctx context.Context) error {
 		}
 		version = 6
 	}
+	if version < 7 {
+		if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys = ON"); err != nil {
+			return fmt.Errorf("defer lifecycle migration foreign keys: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE plugin_lifecycle_leases RENAME TO plugin_lifecycle_leases_v6"); err != nil {
+			return fmt.Errorf("preserve lifecycle leases for v7 migration: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE plugin_lifecycle_operations RENAME TO plugin_lifecycle_operations_v6"); err != nil {
+			return fmt.Errorf("preserve lifecycle operations for v7 migration: %w", err)
+		}
+		for _, index := range []string{"plugin_lifecycle_operations_plugin_created", "plugin_lifecycle_operations_phase_updated"} {
+			if _, err := tx.ExecContext(ctx, "DROP INDEX "+index); err != nil {
+				return fmt.Errorf("drop legacy lifecycle index %s: %w", index, err)
+			}
+		}
+		const createOperations = `CREATE TABLE plugin_lifecycle_operations (
+			operation_id TEXT PRIMARY KEY NOT NULL CHECK (length(operation_id) BETWEEN 1 AND 128),
+			request_fingerprint TEXT NOT NULL CHECK (length(request_fingerprint) = 64),
+			principal_id TEXT NOT NULL CHECK (length(principal_id) BETWEEN 1 AND 128),
+			plugin_id TEXT NOT NULL REFERENCES plugins(plugin_id) ON DELETE RESTRICT,
+			plugin_version TEXT NOT NULL CHECK (length(plugin_version) BETWEEN 1 AND 128),
+			action TEXT NOT NULL CHECK (action IN ('ENABLE', 'DISABLE', 'START', 'STOP')),
+			phase TEXT NOT NULL CHECK (phase IN ('REQUESTED', 'AUTHORIZED', 'APPLYING', 'SUCCEEDED', 'FAILED', 'RECOVERY_REQUIRED')),
+			failure_code TEXT CHECK (failure_code IS NULL OR length(failure_code) <= 64),
+			decision_id TEXT CHECK (decision_id IS NULL OR length(decision_id) BETWEEN 1 AND 128),
+			policy_revision TEXT CHECK (policy_revision IS NULL OR length(policy_revision) BETWEEN 1 AND 128),
+			evaluated_at TEXT,
+			reason_code TEXT CHECK (reason_code IS NULL OR length(reason_code) <= 64),
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			runtime_instance_id TEXT CHECK (runtime_instance_id IS NULL OR length(runtime_instance_id) BETWEEN 1 AND 128),
+			runtime_artifact_sha256 TEXT CHECK (runtime_artifact_sha256 IS NULL OR (length(runtime_artifact_sha256) = 64 AND runtime_artifact_sha256 NOT GLOB '*[^0-9a-f]*')),
+			UNIQUE (operation_id, plugin_id),
+			CHECK ((runtime_instance_id IS NULL AND runtime_artifact_sha256 IS NULL) OR (runtime_instance_id IS NOT NULL AND runtime_artifact_sha256 IS NOT NULL)),
+			CHECK (action != 'START' OR (runtime_instance_id IS NOT NULL AND runtime_artifact_sha256 IS NOT NULL)),
+			CHECK (
+				(decision_id IS NULL AND policy_revision IS NULL AND evaluated_at IS NULL AND reason_code IS NULL)
+				OR
+				(decision_id IS NOT NULL AND policy_revision IS NOT NULL AND evaluated_at IS NOT NULL AND reason_code IS NOT NULL)
+			)
+		)`
+		if _, err := tx.ExecContext(ctx, createOperations); err != nil {
+			return fmt.Errorf("create lifecycle operations v7: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_operations (
+			operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action, phase,
+			failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at
+		) SELECT operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action, phase,
+			failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at
+		FROM plugin_lifecycle_operations_v6`); err != nil {
+			return fmt.Errorf("copy lifecycle operations into v7: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `CREATE INDEX plugin_lifecycle_operations_plugin_created
+			ON plugin_lifecycle_operations(plugin_id, created_at, operation_id)`); err != nil {
+			return fmt.Errorf("create lifecycle operation Plugin index: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `CREATE INDEX plugin_lifecycle_operations_phase_updated
+			ON plugin_lifecycle_operations(phase, updated_at, operation_id)`); err != nil {
+			return fmt.Errorf("create lifecycle operation phase index: %w", err)
+		}
+		const createLeases = `CREATE TABLE plugin_lifecycle_leases (
+			plugin_id TEXT PRIMARY KEY NOT NULL REFERENCES plugins(plugin_id) ON DELETE RESTRICT,
+			operation_id TEXT NOT NULL UNIQUE,
+			fencing_token INTEGER NOT NULL CHECK (fencing_token > 0),
+			expires_at TEXT NOT NULL,
+			FOREIGN KEY (operation_id, plugin_id)
+				REFERENCES plugin_lifecycle_operations(operation_id, plugin_id) ON DELETE RESTRICT
+		)`
+		if _, err := tx.ExecContext(ctx, createLeases); err != nil {
+			return fmt.Errorf("create lifecycle leases v7: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_leases (plugin_id, operation_id, fencing_token, expires_at)
+			SELECT plugin_id, operation_id, fencing_token, expires_at FROM plugin_lifecycle_leases_v6`); err != nil {
+			return fmt.Errorf("copy lifecycle leases into v7: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "DROP TABLE plugin_lifecycle_leases_v6"); err != nil {
+			return fmt.Errorf("drop legacy lifecycle leases: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "DROP TABLE plugin_lifecycle_operations_v6"); err != nil {
+			return fmt.Errorf("drop legacy lifecycle operations: %w", err)
+		}
+		const createRuntimeInstances = `CREATE TABLE plugin_runtime_instances (
+			plugin_id TEXT PRIMARY KEY NOT NULL REFERENCES plugins(plugin_id) ON DELETE RESTRICT,
+			plugin_version TEXT NOT NULL CHECK (length(plugin_version) BETWEEN 1 AND 128),
+			instance_id TEXT NOT NULL UNIQUE CHECK (length(instance_id) BETWEEN 1 AND 128),
+			artifact_sha256 TEXT NOT NULL CHECK (length(artifact_sha256) = 64 AND artifact_sha256 NOT GLOB '*[^0-9a-f]*'),
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			FOREIGN KEY (plugin_id, plugin_version)
+				REFERENCES installed_plugin_versions(plugin_id, version) ON DELETE RESTRICT
+		)`
+		if _, err := tx.ExecContext(ctx, createRuntimeInstances); err != nil {
+			return fmt.Errorf("create Plugin runtime instance registry: %w", err)
+		}
+		version = 7
+	}
 	if version != schemaVersion {
 		return fmt.Errorf("plugin registry migration stopped at schema version %d, expected %d", version, schemaVersion)
 	}
-	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 6"); err != nil {
+	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 7"); err != nil {
 		return fmt.Errorf("advance plugin registry schema version: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
