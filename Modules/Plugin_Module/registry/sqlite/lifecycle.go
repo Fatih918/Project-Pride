@@ -339,9 +339,15 @@ func (r *LifecycleRepository) CommitRuntimeState(
 		}
 
 		if op.Action == domain.LifecycleActionStart {
+			var priorStarts int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START' AND operation_id<>?", string(op.PluginID), id).Scan(&priorStarts); err != nil {
+				return lifePersist("check prior runtime Start operations", err)
+			}
+			observationEligible := committed.RuntimeObservation == domain.RuntimeObservationStopped ||
+				committed.RuntimeObservation == domain.RuntimeObservationFailed ||
+				(committed.RuntimeObservation == domain.RuntimeObservationUnknown && priorStarts == 0)
 			if committed.DesiredState != domain.LifecycleDesiredStateEnabled ||
-				committed.SelectedVersion != op.PluginVersion ||
-				(committed.RuntimeObservation != domain.RuntimeObservationStopped && committed.RuntimeObservation != domain.RuntimeObservationFailed) ||
+				committed.SelectedVersion != op.PluginVersion || !observationEligible ||
 				committed.RuntimeIntent != domain.RuntimeIntentStopped {
 				return lifecycle.ErrInvalidTransition
 			}
@@ -371,8 +377,15 @@ func (r *LifecycleRepository) CommitRuntimeState(
 			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM plugin_runtime_instances WHERE plugin_id=?", string(op.PluginID)).Scan(&count); err != nil {
 				return lifePersist("check unbound runtime instance", err)
 			}
+			var priorStarts int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START' AND operation_id<>?", string(op.PluginID), id).Scan(&priorStarts); err != nil {
+				return lifePersist("check prior runtime Start operations before Stop", err)
+			}
 			if count != 0 || committed.RuntimeObservation == domain.RuntimeObservationRunning ||
-				committed.RuntimeIntent == domain.RuntimeIntentStarted {
+				committed.RuntimeObservation == domain.RuntimeObservationStarting ||
+				committed.RuntimeObservation == domain.RuntimeObservationStopping ||
+				committed.RuntimeIntent == domain.RuntimeIntentStarted ||
+				(committed.RuntimeObservation == domain.RuntimeObservationUnknown && priorStarts > 0) {
 				return lifecycle.ErrRecoveryRequired
 			}
 		}
