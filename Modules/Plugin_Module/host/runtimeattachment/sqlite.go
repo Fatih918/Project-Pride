@@ -216,24 +216,40 @@ func scanRecord(row rowScanner) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	if pid.Valid {\n\t\trecord.Process.PID = pid.Int64\n\t}
-	if processGeneration.Valid {\n\t\trecord.Process.ProcessGeneration = processGeneration.String\n\t}
-	if osIdentity.Valid {\n\t\trecord.Process.OSIdentity = osIdentity.String\n\t}
-	if executableIdentity.Valid {\n\t\trecord.Process.ExecutableIdentity = executableIdentity.String\n\t}
+	if pid.Valid {
+\t\trecord.Process.PID = pid.Int64
+\t}
+	if processGeneration.Valid {
+\t\trecord.Process.ProcessGeneration = processGeneration.String
+\t}
+	if osIdentity.Valid {
+\t\trecord.Process.OSIdentity = osIdentity.String
+\t}
+	if executableIdentity.Valid {
+\t\trecord.Process.ExecutableIdentity = executableIdentity.String
+\t}
 	record.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
-	if err != nil {\n\t\treturn Record{}, ErrInvalidRecord\n\t}
+	if err != nil {
+\t\treturn Record{}, ErrInvalidRecord
+\t}
 	record.UpdatedAt, err = time.Parse(time.RFC3339Nano, updatedAt)
-	if err != nil || record.Validate() != nil {\n\t\treturn Record{}, ErrInvalidRecord\n\t}
+	if err != nil || record.Validate() != nil {
+\t\treturn Record{}, ErrInvalidRecord
+\t}
 	return record, nil
 }
 
 func nullablePID(v int64) any {
-	if v == 0 {\n\t\treturn nil\n\t}
+	if v == 0 {
+\t\treturn nil
+\t}
 	return v
 }
 
 func nullableString(v string) any {
-	if v == "" {\n\t\treturn nil\n\t}
+	if v == "" {
+\t\treturn nil
+\t}
 	return v
 }
 
