@@ -51,8 +51,8 @@ jobs:
       - name: Run vet
         run: go vet ./...
 
-  verify-startup-lock-platforms:
-    name: verify-startup-lock (${{ matrix.os }})
+  verify-runtime-ipc-platforms:
+    name: verify-runtime-ipc (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -75,13 +75,13 @@ jobs:
 
       - name: Check formatting
         shell: bash
-        run: test -z "$(gofmt -l startup)"
+        run: test -z "$(gofmt -l startup runtimeipc)"
 
-      - name: Run startup and cross-process lock tests
-        run: go test -count=1 ./startup
+      - name: Run startup, cross-process lock, and runtime IPC tests
+        run: go test -count=1 ./startup ./runtimeipc
 
-      - name: Run startup vet
-        run: go vet ./startup
+      - name: Run startup and runtime IPC vet
+        run: go vet ./startup ./runtimeipc
 
   verify-sdk-adapter:
     runs-on: ubuntu-latest
