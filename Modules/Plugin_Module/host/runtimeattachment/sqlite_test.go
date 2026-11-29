@@ -13,10 +13,10 @@ import (
 func testRepository(t *testing.T) (*SQLiteRepository, *sql.DB) {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {\n\t\tt.Fatal(err)\n\t}
 	db.SetMaxOpenConns(1)
 	repo, err := NewSQLiteRepository(context.Background(), db)
-	if err != nil { _ = db.Close(); t.Fatal(err) }
+	if err != nil {\n\t\t_ = db.Close()\n\t\tt.Fatal(err)\n\t}
 	return repo, db
 }
 
@@ -25,15 +25,15 @@ func testRecord(state string, generation int64) Record {
 	return Record{
 		Identity: RuntimeIdentity{
 			InstanceID: "instance-01", PluginID: "io.example.worker",
-			PluginVersion: "1.2.3",
+			PluginVersion:  "1.2.3",
 			ArtifactSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 		State: state, Generation: generation, Platform: "linux",
-		HostSessionID: "host-session-01",
-		WorkspaceLocator: "/private/runtime/instance-01",
-		EndpointLocator: "/private/runtime/instance-01/control.sock",
+		HostSessionID:     "host-session-01",
+		WorkspaceLocator:  "/private/runtime/instance-01",
+		EndpointLocator:   "/private/runtime/instance-01/control.sock",
 		LaunchOperationID: "operation-01",
-		CreatedAt: now, UpdatedAt: now,
+		CreatedAt:         now, UpdatedAt: now,
 	}
 }
 
@@ -43,7 +43,7 @@ func TestSQLiteRepositoryCreateAndCompareAndSwap(t *testing.T) {
 	ctx := context.Background()
 
 	preparing := testRecord(StatePreparing, 1)
-	if err := repo.Create(ctx, preparing); err != nil { t.Fatal(err) }
+	if err := repo.Create(ctx, preparing); err != nil {\n\t\tt.Fatal(err)\n\t}
 
 	spawned := testRecord(StateSpawned, 2)
 	spawned.Process = ProcessLocator{
@@ -51,10 +51,10 @@ func TestSQLiteRepositoryCreateAndCompareAndSwap(t *testing.T) {
 		OSIdentity: "uid:1000", ExecutableIdentity: "sha256:bbbbbbbbbbbbbbbb",
 	}
 	spawned.UpdatedAt = preparing.UpdatedAt.Add(time.Second)
-	if err := repo.CompareAndSwap(ctx, spawned, 1); err != nil { t.Fatal(err) }
+	if err := repo.CompareAndSwap(ctx, spawned, 1); err != nil {\n\t\tt.Fatal(err)\n\t}
 
 	got, err := repo.Get(ctx, preparing.Identity.InstanceID)
-	if err != nil { t.Fatal(err) }
+	if err != nil {\n\t\tt.Fatal(err)\n\t}
 	if got.State != StateSpawned || got.Generation != 2 || got.Process.PID != 4321 {
 		t.Fatalf("unexpected persisted attachment: %#v", got)
 	}
@@ -68,7 +68,7 @@ func TestSQLiteRepositoryRejectsSecondActiveRuntimeForPlugin(t *testing.T) {
 	defer db.Close()
 	ctx := context.Background()
 	first := testRecord(StatePreparing, 1)
-	if err := repo.Create(ctx, first); err != nil { t.Fatal(err) }
+	if err := repo.Create(ctx, first); err != nil {\n\t\tt.Fatal(err)\n\t}
 	second := testRecord(StatePreparing, 1)
 	second.Identity.InstanceID = "instance-02"
 	second.LaunchOperationID = "operation-02"
@@ -82,7 +82,7 @@ func TestSQLiteRepositoryListsBoundedActiveRecords(t *testing.T) {
 	defer db.Close()
 	ctx := context.Background()
 	record := testRecord(StatePreparing, 1)
-	if err := repo.Create(ctx, record); err != nil { t.Fatal(err) }
+	if err := repo.Create(ctx, record); err != nil {\n\t\tt.Fatal(err)\n\t}
 	records, err := repo.ListActive(ctx, 10)
 	if err != nil { t.Fatal(err) }
 	if len(records) != 1 || records[0].Identity != record.Identity {
@@ -101,7 +101,7 @@ func TestSQLiteRepositoryUnknownStateMayHaveNoProcessLocator(t *testing.T) {
 	if err := repo.Create(ctx, preparing); err != nil { t.Fatal(err) }
 	unknown := testRecord(StateUnknown, 2)
 	unknown.UpdatedAt = preparing.UpdatedAt.Add(time.Second)
-	if err := repo.CompareAndSwap(ctx, unknown, 1); err != nil { t.Fatal(err) }
+	if err := repo.CompareAndSwap(ctx, unknown, 1); err != nil {\n\t\tt.Fatal(err)\n\t}
 }
 
 func TestSQLiteRepositoryRejectsNewerSchema(t *testing.T) {
@@ -111,7 +111,7 @@ func TestSQLiteRepositoryRejectsNewerSchema(t *testing.T) {
 	if _, err := db.Exec(`CREATE TABLE host_runtime_attachment_schema (
 		singleton INTEGER PRIMARY KEY CHECK(singleton = 1), version INTEGER NOT NULL
 	)`); err != nil { t.Fatal(err) }
-	if _, err := db.Exec("INSERT INTO host_runtime_attachment_schema(singleton, version) VALUES(1, 99)"); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("INSERT INTO host_runtime_attachment_schema(singleton, version) VALUES(1, 99)"); err != nil {\n\t\tt.Fatal(err)\n\t}
 	_, err = NewSQLiteRepository(context.Background(), db)
-	if !errors.Is(err, ErrSchemaVersion) { t.Fatalf("expected schema version error, got %v", err) }
+	if !errors.Is(err, ErrSchemaVersion) {\n\t\tt.Fatalf("expected schema version error, got %v", err)\n\t}
 }
