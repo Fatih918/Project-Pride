@@ -271,7 +271,11 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 		}
 		startCtx, cancel := context.WithTimeout(ctx, s.startTimeout)
 		instance, startErr := s.runtime.Start(startCtx, startRequest)
+		startContextErr := startCtx.Err()
 		cancel()
+		if startErr == nil && startContextErr != nil {
+			return Result{}, recover(failureRuntimeOutcomeUnknown, startContextErr)
+		}
 		if startErr != nil {
 			if runtimeOutcomeUnknown(startErr, ctx) {
 				return Result{}, recover(failureRuntimeOutcomeUnknown, startErr)
