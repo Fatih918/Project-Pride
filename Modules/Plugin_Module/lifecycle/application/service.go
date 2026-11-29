@@ -254,7 +254,9 @@ func sameOperationIdentity(left, right domain.LifecycleOperation) bool {
 		left.PrincipalID == right.PrincipalID &&
 		left.PluginID == right.PluginID &&
 		left.PluginVersion == right.PluginVersion &&
-		left.Action == right.Action
+		left.Action == right.Action &&
+		left.RuntimeInstanceID == right.RuntimeInstanceID &&
+		left.RuntimeArtifactSHA256 == right.RuntimeArtifactSHA256
 }
 
 func requestFingerprint(request Request) string {
