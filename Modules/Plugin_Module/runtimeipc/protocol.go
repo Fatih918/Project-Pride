@@ -11,6 +11,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -153,8 +154,11 @@ func DecodeMessage(payload []byte) (Message, error) {
 	if len(payload) > MaxFrameBytes {
 		return message, ErrFrameTooLarge
 	}
-	if !json.Valid(payload) {
+	if !utf8.Valid(payload) || !json.Valid(payload) {
 		return message, ErrInvalidMessage
+	}
+	if err := validateJSONStructure(payload); err != nil {
+		return message, err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(payload))
 	decoder.DisallowUnknownFields()
