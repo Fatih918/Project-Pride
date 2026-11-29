@@ -236,12 +236,12 @@ func (r *LifecycleRepository) GetRuntimeIdentity(ctx context.Context, pluginID d
 	return identity, nil
 }
 
-func (r *LifecycleRepository) HasPriorRuntimeStart(ctx context.Context, pluginID domain.PluginID) (bool, error) {
+func (r *LifecycleRepository) HasPriorRuntimeStart(ctx context.Context, pluginID domain.PluginID, excludingOperationID string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	var exists int
-	err := r.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START')", string(pluginID)).Scan(&exists)
+	err := r.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START' AND operation_id<>?)", string(pluginID), excludingOperationID).Scan(&exists)
 	if err != nil {
 		return false, lifePersist("check prior runtime Start history", err)
 	}
