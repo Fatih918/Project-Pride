@@ -110,6 +110,56 @@ func TestLifecycleRepositoryCommitDesiredStateIsAtomicAndPreservesRuntimeObserva
 	}
 }
 
+func TestLifecycleRepositoryDisableRevokesRuntimeIntentWithoutFabricatingObservation(t *testing.T) {
+	repository, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
+	ctx := context.Background()
+	now := clock()
+
+	enable := lifecycleTestOperation(pluginID, "lifecycle-enable-intent", now)
+	enable.Action = domain.LifecycleActionEnable
+	first, err := adapter.ReserveOperation(ctx, enable, lifecycleFingerprint("enable-intent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorizeAndApply(t, adapter, enable.OperationID, first.Lease, now)
+	record, err := adapter.CommitDesiredState(ctx, enable.OperationID, first.Lease, domain.LifecycleDesiredStateEnabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.RuntimeIntent != domain.RuntimeIntentStopped {
+		t.Fatalf("initial runtime intent = %v, want Stopped", record.RuntimeIntent)
+	}
+	if err := adapter.ReleaseLease(ctx, enable.OperationID, first.Lease); err != nil {
+		t.Fatal(err)
+	}
+
+	// Model a previously started intent and a still-running worker. Disable
+	// revokes intent transactionally but must not claim the worker has stopped.
+	if _, err := repository.db.ExecContext(ctx, `UPDATE plugin_lifecycle_records
+		SET runtime_intent='STARTED', runtime_observation='RUNNING', revision=2 WHERE plugin_id=?`, string(pluginID)); err != nil {
+		t.Fatal(err)
+	}
+
+	now = clock()
+	disable := lifecycleTestOperation(pluginID, "lifecycle-disable-intent", now)
+	disable.Action = domain.LifecycleActionDisable
+	second, err := adapter.ReserveOperation(ctx, disable, lifecycleFingerprint("disable-intent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authorizeAndApply(t, adapter, disable.OperationID, second.Lease, now)
+	record, err = adapter.CommitDesiredState(ctx, disable.OperationID, second.Lease, domain.LifecycleDesiredStateDisabled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.DesiredState != domain.LifecycleDesiredStateDisabled ||
+		record.RuntimeIntent != domain.RuntimeIntentStopped ||
+		record.RuntimeObservation != domain.RuntimeObservationRunning ||
+		record.Revision != 3 {
+		t.Fatalf("Disable did not revoke intent while preserving observation: %#v", record)
+	}
+}
+
 func TestLifecycleRepositoryIdempotencyAndFingerprintConflict(t *testing.T) {
 	_, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
 	op := lifecycleTestOperation(pluginID, "lifecycle-idempotent", clock())

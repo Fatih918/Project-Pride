@@ -17,7 +17,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 type Repository struct {
 	db *sql.DB
@@ -241,10 +241,18 @@ func (r *Repository) migrate(ctx context.Context) error {
 		}
 		version = 5
 	}
+	if version < 6 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE plugin_lifecycle_records
+			ADD COLUMN runtime_intent TEXT NOT NULL DEFAULT 'STOPPED'
+			CHECK (runtime_intent IN ('STOPPED', 'STARTED') AND (desired_state = 'ENABLED' OR runtime_intent = 'STOPPED'))`); err != nil {
+			return fmt.Errorf("add Plugin runtime intent persistence: %w", err)
+		}
+		version = 6
+	}
 	if version != schemaVersion {
 		return fmt.Errorf("plugin registry migration stopped at schema version %d, expected %d", version, schemaVersion)
 	}
-	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 5"); err != nil {
+	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 6"); err != nil {
 		return fmt.Errorf("advance plugin registry schema version: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

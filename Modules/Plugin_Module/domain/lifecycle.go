@@ -25,6 +25,19 @@ const (
 	RuntimeObservationFailed
 )
 
+// RuntimeIntent is the durable host intent for a Plugin runtime. It is not
+// evidence that a worker process exists or is ready.
+type RuntimeIntent uint8
+
+const (
+	RuntimeIntentStopped RuntimeIntent = iota
+	RuntimeIntentStarted
+)
+
+func (i RuntimeIntent) Valid() bool {
+	return i == RuntimeIntentStopped || i == RuntimeIntentStarted
+}
+
 type LifecycleAction uint8
 
 const (
@@ -57,6 +70,7 @@ type LifecycleRecord struct {
 	SelectedVersion    string
 	DesiredState       LifecycleDesiredState
 	RuntimeObservation RuntimeObservation
+	RuntimeIntent      RuntimeIntent
 	Revision           uint64
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
@@ -67,6 +81,8 @@ func (r LifecycleRecord) Validate() error {
 		strings.TrimSpace(r.SelectedVersion) == "" ||
 		!r.DesiredState.Valid() ||
 		!r.RuntimeObservation.Valid() ||
+		!r.RuntimeIntent.Valid() ||
+		(r.DesiredState == LifecycleDesiredStateDisabled && r.RuntimeIntent == RuntimeIntentStarted) ||
 		r.Revision == 0 ||
 		r.CreatedAt.IsZero() ||
 		r.UpdatedAt.IsZero() ||

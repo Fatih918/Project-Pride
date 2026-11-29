@@ -1,12 +1,12 @@
 # PRIDE Plugin Module
 
-**Status:** Increment 18 — signed Marketplace platform metadata is now part of descriptor schema 1.1.0; verifier, installation, and recovery consume it only after cryptographic verification. Production startup wiring remains pending.
+**Status:** Increment 19 — durable Plugin runtime intent is modeled separately from administrative desired state and runtime observation, with SQLite schema v6 and fail-safe migration defaults. Concrete worker execution and production host composition remain pending.
 
 The Plugin Module owns SDK-neutral installed Plugin records, local persistence, storage layout, and read-only discovery. The SDK integration adapter is isolated in the nested `sdkadapter` Go module.
 
 The production host boundary and required startup ordering are specified in [Plugin Module Production Host Integration Contract](docs/Plugin%20Module%20Production%20Host%20Integration%20Contract.md). The contract is not evidence that production composition is implemented.
 
-The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). These are design contracts; lifecycle implementation remains pending.
+The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). Lifecycle Enable/Disable orchestration, persistence, recovery classification, and the SDK-neutral RuntimePort contract are implemented. Runtime intent persistence is now part of schema v6. Concrete Start/Stop orchestration, worker execution, sandboxing, authenticated IPC, and production host composition remain pending.
 
 ## Versioned capability dependency evaluation
 
@@ -81,6 +81,15 @@ The accepted lifecycle architecture and domain transition model are specified in
 - SQLite-backed implementation of the existing `registry.Repository` contract using `modernc.org/sqlite`.
 - Versioned schema initialization, deterministic listing, context-aware operations, JSON persistence, and repository error mapping.
 - SQLite schema v3 persists the accepted trust sequence and raw-configuration SHA-256 digest; a single conditional UPSERT atomically rejects rollback/equivocation and permits exact replay.
+
+### Lifecycle and runtime foundation
+
+- Durable runtime intent is distinct from administrative desired state and observed runtime health: `STOPPED` or `STARTED`.
+- Existing and newly created lifecycle records default to `STOPPED`; SQLite schema v6 migrates v5 records with that safe default.
+- Enable preserves runtime intent and never starts a Plugin. Disable atomically sets desired state to Disabled and runtime intent to Stopped while preserving the last truthful runtime observation.
+- Runtime intent transitions and SQLite migration are covered by domain and persistence tests.
+- The SDK-neutral RuntimePort binds each worker instance to an immutable Plugin version, verified artifact digest, and host-generated instance identity. It defines Start, graceful Stop, force Terminate, and Observe contracts.
+- RuntimePort is a boundary only: no concrete worker, process launcher, sandbox, IPC, or host enforcement is implied.
 
 ### Installation application service
 - Package inspection returns developer-owned Manifest data separately from platform-owned Plugin type, state, capabilities, and permission metadata.
