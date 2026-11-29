@@ -82,7 +82,7 @@ func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.Li
 	}
 
 	var selected string
-	if op.Action != domain.LifecycleActionStop {
+	if op.Action != domain.LifecycleActionStop || op.RuntimeInstanceID == "" {
 		err = tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id = ? AND selected = 1", string(op.PluginID)).Scan(&selected)
 		if errors.Is(err, sql.ErrNoRows) {
 			return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
