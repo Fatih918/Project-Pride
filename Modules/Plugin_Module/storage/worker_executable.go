@@ -3,6 +3,9 @@ package storage
 import (
 	"context"
 	"crypto/sha256"
+	"debug/elf"
+	"debug/macho"
+	"debug/pe"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -90,6 +93,10 @@ func (a *Adapter) PrepareWorkerExecutable(
 	}
 
 	packagePath := path.Join(artifactDirectory, "package")
+	packageInfo, err := a.root.Lstat(filepath.FromSlash(packagePath))
+	if err != nil || !packageInfo.IsDir() || packageInfo.Mode()&fs.ModeSymlink != 0 {
+		return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+	}
 	packageRoot, err := a.root.OpenRoot(filepath.FromSlash(packagePath))
 	if err != nil {
 		return PreparedWorkerExecutable{}, fmt.Errorf("open confined installed Plugin package: %w", err)
@@ -131,7 +138,7 @@ func (a *Adapter) PrepareWorkerExecutable(
 	if err != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Size() <= 0 || sourceInfo.Size() > MaxWorkerExecutableBytes {
 		return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
 	}
-	if err := validateNativeExecutable(entryPoint, sourceInfo.Mode()); err != nil {
+	if err := validateNativeExecutable(entryPoint, sourceInfo.Mode(), source); err != nil {
 		return PreparedWorkerExecutable{}, err
 	}
 
@@ -263,18 +270,85 @@ func validateWorkerEntryPoint(value string) error {
 	return nil
 }
 
-func validateNativeExecutable(entryPoint string, mode fs.FileMode) error {
+func validateNativeExecutable(entryPoint string, mode fs.FileMode, source *os.File) error {
 	switch runtime.GOOS {
 	case "windows":
 		if !strings.EqualFold(path.Ext(entryPoint), ".exe") {
 			return ErrInvalidWorkerExecutable
 		}
-	case "linux", "darwin":
+		image, err := pe.NewFile(source)
+		if err != nil || !peArchitectureMatches(image.Machine) {
+			return ErrInvalidWorkerExecutable
+		}
+	case "linux":
 		if mode.Perm()&0o111 == 0 {
+			return ErrInvalidWorkerExecutable
+		}
+		image, err := elf.NewFile(source)
+		if err != nil || !elfArchitectureMatches(image.Machine) {
+			return ErrInvalidWorkerExecutable
+		}
+	case "darwin":
+		if mode.Perm()&0o111 == 0 {
+			return ErrInvalidWorkerExecutable
+		}
+		image, err := macho.NewFile(source)
+		if err != nil || !machoArchitectureMatches(image.Cpu) {
 			return ErrInvalidWorkerExecutable
 		}
 	default:
 		return ErrInvalidWorkerExecutable
 	}
 	return nil
+}
+
+func elfArchitectureMatches(machine elf.Machine) bool {
+	switch runtime.GOARCH {
+	case "amd64":
+		return machine == elf.EM_X86_64
+	case "arm64":
+		return machine == elf.EM_AARCH64
+	case "386":
+		return machine == elf.EM_386
+	case "arm":
+		return machine == elf.EM_ARM
+	case "riscv64":
+		return machine == elf.EM_RISCV
+	case "ppc64", "ppc64le":
+		return machine == elf.EM_PPC64
+	case "s390x":
+		return machine == elf.EM_S390
+	default:
+		return false
+	}
+}
+
+func machoArchitectureMatches(cpu macho.Cpu) bool {
+	switch runtime.GOARCH {
+	case "amd64":
+		return cpu == macho.CpuAmd64
+	case "arm64":
+		return cpu == macho.CpuArm64
+	case "386":
+		return cpu == macho.Cpu386
+	case "arm":
+		return cpu == macho.CpuArm
+	default:
+		return false
+	}
+}
+
+func peArchitectureMatches(machine pe.Machine) bool {
+	switch runtime.GOARCH {
+	case "amd64":
+		return machine == pe.IMAGE_FILE_MACHINE_AMD64
+	case "arm64":
+		return machine == pe.IMAGE_FILE_MACHINE_ARM64
+	case "386":
+		return machine == pe.IMAGE_FILE_MACHINE_I386
+	case "arm":
+		return machine == pe.IMAGE_FILE_MACHINE_ARMNT
+	default:
+		return false
+	}
 }
