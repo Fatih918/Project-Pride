@@ -46,7 +46,6 @@ func InitializeWithLifecycle(
 	return service, nil
 }
 
-
 // InitializeWithRuntime performs installation recovery, lifecycle journal
 // recovery, and persisted runtime observation before exposing discovery.
 // Hosts must construct lifecycle mutation services only after this succeeds,
