@@ -3,9 +3,7 @@ package storage
 import (
 	"context"
 	"crypto/sha256"
-	"debug/elf"
-	"debug/macho"
-	"debug/pe"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -278,84 +276,124 @@ func validateWorkerEntryPoint(value string) error {
 }
 
 func validateNativeExecutable(entryPoint string, mode fs.FileMode, source *os.File) error {
-	switch runtime.GOOS {
-	case "windows":
-		if !strings.EqualFold(path.Ext(entryPoint), ".exe") {
-			return ErrInvalidWorkerExecutable
-		}
-		image, err := pe.NewFile(source)
-		if err != nil || !peArchitectureMatches(image.Machine) {
-			return ErrInvalidWorkerExecutable
-		}
-	case "linux":
-		if mode.Perm()&0o111 == 0 {
-			return ErrInvalidWorkerExecutable
-		}
-		image, err := elf.NewFile(source)
-		if err != nil || !elfArchitectureMatches(image.Machine) {
-			return ErrInvalidWorkerExecutable
-		}
-	case "darwin":
-		if mode.Perm()&0o111 == 0 {
-			return ErrInvalidWorkerExecutable
-		}
-		image, err := macho.NewFile(source)
-		if err != nil || !machoArchitectureMatches(image.Cpu) {
-			return ErrInvalidWorkerExecutable
-		}
-	default:
+	if runtime.GOOS != "windows" && mode.Perm()&0o111 == 0 {
+		return ErrInvalidWorkerExecutable
+	}
+	if runtime.GOOS == "windows" && !strings.EqualFold(path.Ext(entryPoint), ".exe") {
+		return ErrInvalidWorkerExecutable
+	}
+	machine, err := readNativeMachine(source)
+	if err != nil || !nativeArchitectureMatches(machine) {
 		return ErrInvalidWorkerExecutable
 	}
 	return nil
 }
 
-func elfArchitectureMatches(machine elf.Machine) bool {
-	switch runtime.GOARCH {
-	case "amd64":
-		return machine == elf.EM_X86_64
-	case "arm64":
-		return machine == elf.EM_AARCH64
-	case "386":
-		return machine == elf.EM_386
-	case "arm":
-		return machine == elf.EM_ARM
-	case "riscv64":
-		return machine == elf.EM_RISCV
-	case "ppc64", "ppc64le":
-		return machine == elf.EM_PPC64
-	case "s390x":
-		return machine == elf.EM_S390
+// readNativeMachine reads only the bounded executable header needed to confirm
+// the host OS format and machine type. It deliberately avoids general-purpose
+// object-file parsers on untrusted Marketplace package bytes.
+func readNativeMachine(source *os.File) (uint16, error) {
+	info, err := source.Stat()
+	if err != nil || info.Size() < 20 {
+		return 0, ErrInvalidWorkerExecutable
+	}
+	switch runtime.GOOS {
+	case "linux":
+		var header [20]byte
+		if _, err := source.ReadAt(header[:], 0); err != nil ||
+			string(header[:4]) != "\\x7fELF" {
+			return 0, ErrInvalidWorkerExecutable
+		}
+		var order binary.ByteOrder
+		switch header[5] {
+		case 1:
+			order = binary.LittleEndian
+		case 2:
+			order = binary.BigEndian
+		default:
+			return 0, ErrInvalidWorkerExecutable
+		}
+		return order.Uint16(header[18:20]), nil
+	case "darwin":
+		var header [8]byte
+		if _, err := source.ReadAt(header[:], 0); err != nil {
+			return 0, ErrInvalidWorkerExecutable
+		}
+		var order binary.ByteOrder
+		switch binary.BigEndian.Uint32(header[:4]) {
+		case 0xfeedface, 0xfeedfacf:
+			order = binary.BigEndian
+		case 0xcefaedfe, 0xcffaedfe:
+			order = binary.LittleEndian
+		default:
+			return 0, ErrInvalidWorkerExecutable
+		}
+		return uint16(order.Uint32(header[4:8]) & 0xffff), nil
+	case "windows":
+		if info.Size() < 64 {
+			return 0, ErrInvalidWorkerExecutable
+		}
+		var dosHeader [64]byte
+		if _, err := source.ReadAt(dosHeader[:], 0); err != nil ||
+			string(dosHeader[:2]) != "MZ" {
+			return 0, ErrInvalidWorkerExecutable
+		}
+		offset := int64(binary.LittleEndian.Uint32(dosHeader[0x3c:0x40]))
+		if offset < 64 || offset > 1<<20 || offset+6 > info.Size() {
+			return 0, ErrInvalidWorkerExecutable
+		}
+		var peHeader [6]byte
+		if _, err := source.ReadAt(peHeader[:], offset); err != nil ||
+			string(peHeader[:4]) != "PE\\x00\\x00" {
+			return 0, ErrInvalidWorkerExecutable
+		}
+		return binary.LittleEndian.Uint16(peHeader[4:6]), nil
 	default:
-		return false
+		return 0, ErrInvalidWorkerExecutable
 	}
 }
 
-func machoArchitectureMatches(cpu macho.Cpu) bool {
-	switch runtime.GOARCH {
-	case "amd64":
-		return cpu == macho.CpuAmd64
-	case "arm64":
-		return cpu == macho.CpuArm64
-	case "386":
-		return cpu == macho.Cpu386
-	case "arm":
-		return cpu == macho.CpuArm
-	default:
-		return false
+func nativeArchitectureMatches(machine uint16) bool {
+	switch runtime.GOOS {
+	case "linux":
+		switch runtime.GOARCH {
+		case "amd64":
+			return machine == 62 // EM_X86_64
+		case "arm64":
+			return machine == 183 // EM_AARCH64
+		case "386":
+			return machine == 3 // EM_386
+		case "arm":
+			return machine == 40 // EM_ARM
+		case "riscv64":
+			return machine == 243 // EM_RISCV
+		case "ppc64", "ppc64le":
+			return machine == 21 // EM_PPC64
+		case "s390x":
+			return machine == 22 // EM_S390
+		}
+	case "darwin":
+		switch runtime.GOARCH {
+		case "amd64":
+			return machine == 0x0007 // CPU_TYPE_X86_64 low 16 bits
+		case "arm64":
+			return machine == 0x000c // CPU_TYPE_ARM64 low 16 bits
+		case "386":
+			return machine == 7 // CPU_TYPE_I386
+		case "arm":
+			return machine == 12 // CPU_TYPE_ARM
+		}
+	case "windows":
+		switch runtime.GOARCH {
+		case "amd64":
+			return machine == 0x8664 // IMAGE_FILE_MACHINE_AMD64
+		case "arm64":
+			return machine == 0xaa64 // IMAGE_FILE_MACHINE_ARM64
+		case "386":
+			return machine == 0x014c // IMAGE_FILE_MACHINE_I386
+		case "arm":
+			return machine == 0x01c4 // IMAGE_FILE_MACHINE_ARMNT
+		}
 	}
-}
-
-func peArchitectureMatches(machine pe.Machine) bool {
-	switch runtime.GOARCH {
-	case "amd64":
-		return machine == pe.IMAGE_FILE_MACHINE_AMD64
-	case "arm64":
-		return machine == pe.IMAGE_FILE_MACHINE_ARM64
-	case "386":
-		return machine == pe.IMAGE_FILE_MACHINE_I386
-	case "arm":
-		return machine == pe.IMAGE_FILE_MACHINE_ARMNT
-	default:
-		return false
-	}
+	return false
 }
