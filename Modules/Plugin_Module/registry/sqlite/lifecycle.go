@@ -402,7 +402,7 @@ func (r *LifecycleRepository) CommitRuntimeState(
 		}
 
 		now := r.now().UTC()
-		changed := committed.RuntimeIntent != intent || committed.RuntimeObservation != observation
+		changed := committed.RuntimeIntent != intent || committed.RuntimeObservation != observation || identity != nil
 		if changed && committed.Revision >= math.MaxInt64 {
 			return lifePersist("lifecycle revision exhausted", errors.New("revision overflow"))
 		}
