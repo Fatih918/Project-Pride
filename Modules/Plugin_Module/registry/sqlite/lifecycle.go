@@ -255,7 +255,7 @@ func (r *LifecycleRepository) ListRuntimeIdentities(ctx context.Context) ([]life
 	rows, err := r.db.QueryContext(ctx, `SELECT ri.plugin_id, ri.plugin_version, ri.instance_id, ri.artifact_sha256,
 		iv.digest_algorithm, iv.digest_value
 		FROM plugin_runtime_instances ri
-		JOIN installed_plugin_versions iv ON iv.plugin_id=ri.plugin_id AND iv.version=ri.plugin_version
+		LEFT JOIN installed_plugin_versions iv ON iv.plugin_id=ri.plugin_id AND iv.version=ri.plugin_version
 		ORDER BY ri.plugin_id LIMIT ?`, lifecycle.MaxRuntimeInstancesPerStartup+1)
 	if err != nil {
 		return nil, lifePersist("list persisted runtime identities", err)
