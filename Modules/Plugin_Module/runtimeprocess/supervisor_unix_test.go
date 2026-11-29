@@ -28,15 +28,15 @@ func testLaunchRequest(t *testing.T, executable string, operationID, instanceID 
 		Identity: lifecycle.RuntimeIdentity{
 			InstanceID: instanceID,
 			Artifact: lifecycle.RuntimeArtifact{
-				PluginID: domain.PluginID("example.worker"),
+				PluginID:      domain.PluginID("example.worker"),
 				PluginVersion: "1.0.0",
-				SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			},
 		},
-		ExecutablePath: executable,
+		ExecutablePath:   executable,
 		ExecutableSHA256: hex.EncodeToString(digest[:]),
 		WorkingDirectory: t.TempDir(),
-		IPCEndpoint: filepath.Join(t.TempDir(), "worker.sock"),
+		IPCEndpoint:      filepath.Join(t.TempDir(), "worker.sock"),
 	}
 }
 
