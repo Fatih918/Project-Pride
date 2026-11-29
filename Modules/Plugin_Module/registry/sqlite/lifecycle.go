@@ -339,6 +339,17 @@ func (r *LifecycleRepository) CommitRuntimeState(
 		}
 
 		if op.Action == domain.LifecycleActionStart {
+			var digestAlgorithm, verifiedDigest string
+			err := tx.QueryRowContext(ctx, "SELECT digest_algorithm, digest_value FROM installed_plugin_versions WHERE plugin_id=? AND version=?", string(op.PluginID), op.PluginVersion).Scan(&digestAlgorithm, &verifiedDigest)
+			if errors.Is(err, sql.ErrNoRows) {
+				return lifecycle.ErrVersionNotFound
+			}
+			if err != nil {
+				return lifePersist("read verified runtime artifact digest", err)
+			}
+			if digestAlgorithm != "SHA-256" || verifiedDigest != op.RuntimeArtifactSHA256 {
+				return lifecycle.ErrRuntimeIdentityMismatch
+			}
 			var priorStarts int
 			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM plugin_lifecycle_operations WHERE plugin_id=? AND action='START' AND operation_id<>?", string(op.PluginID), id).Scan(&priorStarts); err != nil {
 				return lifePersist("check prior runtime Start operations", err)
