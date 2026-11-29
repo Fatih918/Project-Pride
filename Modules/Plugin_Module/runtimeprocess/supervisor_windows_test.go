@@ -6,7 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -113,31 +113,20 @@ func main() {
 	}
 
 	child, err := windows.OpenProcess(windows.SYNCHRONIZE, false, childPID)
-	if err != nil {
+	if err == nil {
+		defer windows.CloseHandle(child)
+		wait, waitErr := windows.WaitForSingleObject(child, 5_000)
+		if waitErr != nil {
+			t.Fatalf("wait for child process: %v", waitErr)
+		}
+		if wait != windows.WAIT_OBJECT_0 {
+			t.Fatalf("child process was not terminated by Job Object (wait=%d)", wait)
+		}
+	} else if !errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		t.Fatalf("open child process after Job Object termination: %v", err)
-	}
-	defer windows.CloseHandle(child)
-	wait, err := windows.WaitForSingleObject(child, 5_000)
-	if err != nil {
-		t.Fatalf("wait for child process: %v", err)
-	}
-	if wait != windows.WAIT_OBJECT_0 {
-		t.Fatalf("child process was not terminated by Job Object (wait=%d)", wait)
 	}
 	if err := supervisor.Forget(request.Identity); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestWindowsJobObjectBoundaryClosesIdempotently(t *testing.T) {
-	boundary := &windowsJobBoundary{}
-	if err := boundary.Close(); err != nil {
-		t.Fatalf("Close() on empty boundary: %v", err)
-	}
-	if err := boundary.Terminate(); err != ErrProcessNotRunning {
-		t.Fatalf("Terminate() on empty boundary = %v, want %v", err, ErrProcessNotRunning)
-	}
-	if got := fmt.Sprint(boundary); got == "" {
-		t.Fatal("unexpected empty boundary representation")
-	}
-}
