@@ -63,7 +63,7 @@ type OutputSnapshot struct {
 }
 
 type ringBuffer struct {
-	mu         sync.Mutex
+	mu        sync.Mutex
 	data      []byte
 	start     int
 	size      int
