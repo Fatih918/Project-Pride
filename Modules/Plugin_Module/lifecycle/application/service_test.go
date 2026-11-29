@@ -49,6 +49,7 @@ type repositoryStub struct {
 	events            []string
 	record            domain.LifecycleRecord
 	runtimeIdentity   *lifecycle.RuntimeIdentity
+	priorRuntimeStart  bool
 	runtimeCommitErr  error
 	bindRuntimeErr    error
 	recoveryErr       error
@@ -105,7 +106,7 @@ func (s *repositoryStub) GetRuntimeIdentity(context.Context, domain.PluginID) (l
 
 func (s *repositoryStub) HasPriorRuntimeStart(context.Context, domain.PluginID, string) (bool, error) {
 	s.events = append(s.events, "has-runtime-start")
-	return s.runtimeIdentity != nil || s.record.RuntimeIntent == domain.RuntimeIntentStarted, nil
+	return s.priorRuntimeStart || s.runtimeIdentity != nil || s.record.RuntimeIntent == domain.RuntimeIntentStarted, nil
 }
 
 func (s *repositoryStub) BindRuntimeIdentity(_ context.Context, _ string, _ lifecycle.OperationLease, identity lifecycle.RuntimeIdentity) error {
