@@ -18,6 +18,12 @@ import (
 
 func testLaunchRequest(t *testing.T, executable string, operationID, instanceID string) LaunchRequest {
 	t.Helper()
+	resolved, err := filepath.EvalSymlinks(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable = resolved
+
 	data, err := os.ReadFile(executable)
 	if err != nil {
 		t.Fatal(err)
