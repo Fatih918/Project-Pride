@@ -1,6 +1,6 @@
 # Plugin Runtime Host Composition and Startup Reattachment Decision Review
 
-**Status:** Proposed — owner decision required  
+**Status:** Accepted — superseded by PLR-ADR-0007  
 **Scope:** Durable host-owned worker identity, authenticated reattachment after host restart, runtime attachment persistence, and production composition boundaries.  
 **Depends on:** PLR-ADR-0005, PLR-ADR-0006, PLR-ADR-0003, the RuntimePort contract, and the Production Host Integration Contract.
 
@@ -227,4 +227,4 @@ Passing this review or merging the resulting ADR does not itself enable Plugin e
 
 ## 9. Decision outcome
 
-The owner must review W28–W38. Once accepted, the decisions will be recorded in a normative host reattachment ADR. Implementation should then proceed in separate increments: attachment persistence and process identity, worker reconnect/handshake, supervisor reattachment, startup/shutdown composition, and cross-platform crash conformance.
+**Decision outcome:** The project owner accepted option A for W28–W38 on 2026-11-29. The normative decisions are recorded in [PLR-ADR-0007](Plugin%20Runtime%20Host%20Composition%20and%20Startup%20Reattachment%20Architecture%20Decision%20Record.md). Implementation proceeds in separate increments: attachment persistence and process identity, worker reconnect/handshake, supervisor reattachment, startup/shutdown composition, and cross-platform crash conformance.
