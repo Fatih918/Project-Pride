@@ -104,6 +104,23 @@ func TestLifecycleSchemaV4UpgradePreservesData(t *testing.T) {
 	}
 }
 
+func TestLifecycleSchemaV7RequiresRuntimeIdentityForStart(t *testing.T) {
+	repository, _ := openTestRepository(t)
+	plugin := testPlugin("plugin.lifecycle.start.identity")
+	if err := repository.Create(context.Background(), plugin); err != nil {
+		t.Fatal(err)
+	}
+	_, err := repository.db.ExecContext(context.Background(), `INSERT INTO plugin_lifecycle_operations (
+		operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action, phase,
+		created_at, updated_at
+	) VALUES ('start-without-identity', '0123456789012345678901234567890123456789012345678901234567890123',
+		'principal-1', ?, '1.2.3', 'START', 'REQUESTED', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z')`,
+		plugin.ID)
+	if err == nil {
+		t.Fatal("Start operation accepted without a persisted runtime instance identity")
+	}
+}
+
 func TestLifecycleSchemaV7RejectsInvalidAuthorizationEvidenceShape(t *testing.T) {
 	repository, _ := openTestRepository(t)
 	plugin := testPlugin("plugin.lifecycle.evidence")
