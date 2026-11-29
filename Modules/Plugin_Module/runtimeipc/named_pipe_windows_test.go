@@ -134,7 +134,11 @@ func TestWindowsPeerTransportRejectsUnexpectedClientPID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = client.File.Close()
+	// Keep the client connected until the server has queried the kernel peer
+	// PID. Closing immediately after Dial races the server's overlapped
+	// ConnectNamedPipe completion and can surface ERROR_NO_DATA/PIPE_CLOSING
+	// before the authentication assertion is reached.
+	defer client.File.Close()
 	select {
 	case err := <-acceptErr:
 		if !errors.Is(err, ErrWindowsPeerAuthentication) {
