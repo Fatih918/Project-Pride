@@ -237,7 +237,7 @@ func (r *LifecycleRepository) GetRuntimeIdentity(ctx context.Context, pluginID d
 	}
 	identity := lifecycle.RuntimeIdentity{
 		InstanceID: instanceID,
-		Artifact: lifecycle.RuntimeArtifact{PluginID: pluginID, PluginVersion: version, SHA256: digest},
+		Artifact:   lifecycle.RuntimeArtifact{PluginID: pluginID, PluginVersion: version, SHA256: digest},
 	}
 	if err := identity.Validate(); err != nil {
 		return lifecycle.RuntimeIdentity{}, lifePersist("validate runtime instance identity", err)
@@ -331,9 +331,9 @@ func (r *LifecycleRepository) CommitRuntimeState(
 			now := r.now().UTC()
 			committed = domain.LifecycleRecord{
 				PluginID: op.PluginID, SelectedVersion: op.PluginVersion,
-				DesiredState: domain.LifecycleDesiredStateDisabled,
+				DesiredState:       domain.LifecycleDesiredStateDisabled,
 				RuntimeObservation: domain.RuntimeObservationStopped,
-				RuntimeIntent: domain.RuntimeIntentStopped, Revision: 1,
+				RuntimeIntent:      domain.RuntimeIntentStopped, Revision: 1,
 				CreatedAt: now, UpdatedAt: now,
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_records (
