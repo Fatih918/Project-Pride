@@ -37,10 +37,14 @@ type UnixPeerListener struct {
 }
 
 func ListenUnixPeer(path string) (*UnixPeerListener, error) {
-	if !filepath.IsAbs(path) || len(path) > 100 {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 100 {
 		return nil, fmt.Errorf("%w: socket path must be absolute and bounded", ErrInvalidMessage)
 	}
 	parent := filepath.Dir(path)
+	resolvedParent, resolveErr := filepath.EvalSymlinks(parent)
+	if resolveErr != nil || resolvedParent != parent {
+		return nil, fmt.Errorf("%w: IPC directory path contains a symlink", ErrPeerAuthentication)
+	}
 	info, err := os.Lstat(parent)
 	if err != nil {
 		return nil, fmt.Errorf("inspect IPC directory: %w", err)
@@ -81,7 +85,7 @@ func ListenUnixPeer(path string) (*UnixPeerListener, error) {
 }
 
 func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPeerConn, error) {
-	if l == nil || l.listener == nil || expectedPID <= 0 {
+	if l == nil || l.listener == nil || ctx == nil || expectedPID <= 0 {
 		return nil, ErrInvalidMessage
 	}
 	for {
