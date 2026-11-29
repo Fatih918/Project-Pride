@@ -8,15 +8,15 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func TestLifecycleSchemaV6CreatesTablesAndConstraints(t *testing.T) {
+func TestLifecycleSchemaV7CreatesTablesAndConstraints(t *testing.T) {
 	repository, _ := openTestRepository(t)
 
 	var version int
 	if err := repository.db.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 6 {
-		t.Fatalf("schema version = %d, want 6", version)
+	if version != 7 {
+		t.Fatalf("schema version = %d, want 7", version)
 	}
 
 	for _, table := range []string{
@@ -24,6 +24,7 @@ func TestLifecycleSchemaV6CreatesTablesAndConstraints(t *testing.T) {
 		"plugin_lifecycle_operations",
 		"plugin_lifecycle_leases",
 		"plugin_lifecycle_fencing_tokens",
+		"plugin_runtime_instances",
 	} {
 		var name string
 		if err := repository.db.QueryRowContext(context.Background(),
@@ -87,8 +88,8 @@ func TestLifecycleSchemaV4UpgradePreservesData(t *testing.T) {
 	if err := upgraded.db.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 6 {
-		t.Fatalf("schema version after upgrade = %d, want 6", version)
+	if version != 7 {
+		t.Fatalf("schema version after upgrade = %d, want 7", version)
 	}
 	got, err := upgraded.Get(context.Background(), plugin.ID)
 	if err != nil {
@@ -99,7 +100,7 @@ func TestLifecycleSchemaV4UpgradePreservesData(t *testing.T) {
 	}
 }
 
-func TestLifecycleSchemaV6RejectsInvalidAuthorizationEvidenceShape(t *testing.T) {
+func TestLifecycleSchemaV7RejectsInvalidAuthorizationEvidenceShape(t *testing.T) {
 	repository, _ := openTestRepository(t)
 	plugin := testPlugin("plugin.lifecycle.evidence")
 	if err := repository.Create(context.Background(), plugin); err != nil {
@@ -117,7 +118,7 @@ func TestLifecycleSchemaV6RejectsInvalidAuthorizationEvidenceShape(t *testing.T)
 	}
 }
 
-func TestLifecycleSchemaV6RejectsInvalidRuntimeIntent(t *testing.T) {
+func TestLifecycleSchemaV7RejectsInvalidRuntimeIntent(t *testing.T) {
 	repository, _ := openTestRepository(t)
 	plugin := testPlugin("plugin.lifecycle.intent.constraint")
 	if err := repository.Create(context.Background(), plugin); err != nil {
@@ -191,8 +192,8 @@ func TestLifecycleSchemaV5MigrationDefaultsExistingRecordsToStopped(t *testing.T
 	if err := upgraded.db.QueryRowContext(context.Background(), "PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 6 {
-		t.Fatalf("schema version after v5 migration = %d, want 6", version)
+	if version != 7 {
+		t.Fatalf("schema version after v5 migration = %d, want 7", version)
 	}
 }
 
