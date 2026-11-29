@@ -16,11 +16,11 @@ const (
 	defaultRuntimeStopTimeout      = 5 * time.Second
 	defaultRuntimeTerminateTimeout = 5 * time.Second
 
-	failureRuntimeStart             = "RUNTIME_START_FAILED"
-	failureRuntimeStop              = "RUNTIME_STOP_FAILED"
-	failureRuntimeOutcomeUnknown    = "RUNTIME_OUTCOME_UNKNOWN"
-	failureRuntimeCommit            = "RUNTIME_STATE_COMMIT_FAILED"
-	failureRuntimeAuthorization     = "RUNTIME_AUTHORIZATION_FAILED"
+	failureRuntimeStart          = "RUNTIME_START_FAILED"
+	failureRuntimeStop           = "RUNTIME_STOP_FAILED"
+	failureRuntimeOutcomeUnknown = "RUNTIME_OUTCOME_UNKNOWN"
+	failureRuntimeCommit         = "RUNTIME_STATE_COMMIT_FAILED"
+	failureRuntimeAuthorization  = "RUNTIME_AUTHORIZATION_FAILED"
 )
 
 type RuntimeService struct {
@@ -49,9 +49,9 @@ func NewRuntimeService(
 		targets: targets, instanceIDs: instanceIDs, authorization: authorization,
 		repository: repository, runtime: runtime,
 		startTimeout: defaultRuntimeStartTimeout,
-		stopTimeout: defaultRuntimeStopTimeout,
-		killTimeout: defaultRuntimeTerminateTimeout,
-		now: func() time.Time { return time.Now().UTC() },
+		stopTimeout:  defaultRuntimeStopTimeout,
+		killTimeout:  defaultRuntimeTerminateTimeout,
+		now:          func() time.Time { return time.Now().UTC() },
 	}, nil
 }
 
@@ -263,7 +263,7 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 		}
 		startRequest := lifecycle.RuntimeStartRequest{
 			OperationID: request.OperationID, Identity: identity,
-			ConfigurationRef: target.ConfigurationRef,
+			ConfigurationRef:    target.ConfigurationRef,
 			IsolationProfileRef: target.IsolationProfileRef,
 		}
 		if err := startRequest.Validate(); err != nil {
