@@ -352,7 +352,10 @@ func runtimeOutcomeUnknown(err error, parent context.Context) bool {
 		return true
 	}
 	var failure lifecycle.RuntimeFailure
-	return errors.As(err, &failure) && failure.Code == lifecycle.RuntimeFailureOutcomeUnknown
+	if errors.As(err, &failure) {
+		return !failure.Valid() || failure.Code == lifecycle.RuntimeFailureOutcomeUnknown
+	}
+	return false
 }
 
 func isStopTimeout(err error, parent context.Context) bool {
@@ -360,5 +363,6 @@ func isStopTimeout(err error, parent context.Context) bool {
 		return true
 	}
 	var failure lifecycle.RuntimeFailure
-	return errors.As(err, &failure) && failure.Code == lifecycle.RuntimeFailureStopTimedOut && parent.Err() == nil
+	return errors.As(err, &failure) && failure.Valid() &&
+		failure.Code == lifecycle.RuntimeFailureStopTimedOut && parent.Err() == nil
 }
