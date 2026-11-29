@@ -138,7 +138,7 @@ type processRecord struct {
 }
 
 type Supervisor struct {
-	mu        sync.Mutex
+	mu         sync.Mutex
 	processes  map[lifecycle.RuntimeIdentity]processRecord
 	operations map[string]lifecycle.RuntimeIdentity
 }
