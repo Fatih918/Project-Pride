@@ -245,6 +245,131 @@ func (r *LifecycleRepository) GetRuntimeIdentity(ctx context.Context, pluginID d
 	return identity, nil
 }
 
+// ListRuntimeIdentities returns the exact persisted runtime identities in
+// deterministic Plugin-ID order. The stored digest must still match the
+// immutable installed-version record before the host is asked to observe it.
+func (r *LifecycleRepository) ListRuntimeIdentities(ctx context.Context) ([]lifecycle.RuntimeIdentity, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT ri.plugin_id, ri.plugin_version, ri.instance_id, ri.artifact_sha256,
+		iv.digest_algorithm, iv.digest_value
+		FROM plugin_runtime_instances ri
+		JOIN installed_plugin_versions iv ON iv.plugin_id=ri.plugin_id AND iv.version=ri.plugin_version
+		ORDER BY ri.plugin_id LIMIT ?`, lifecycle.MaxRuntimeInstancesPerStartup+1)
+	if err != nil {
+		return nil, lifePersist("list persisted runtime identities", err)
+	}
+	defer rows.Close()
+	identities := make([]lifecycle.RuntimeIdentity, 0)
+	for rows.Next() {
+		var pluginID, version, instanceID, digest, algorithm, verifiedDigest string
+		if err := rows.Scan(&pluginID, &version, &instanceID, &digest, &algorithm, &verifiedDigest); err != nil {
+			return nil, lifePersist("scan persisted runtime identity", err)
+		}
+		if algorithm != "SHA-256" || digest != verifiedDigest {
+			return nil, lifecycle.ErrRuntimeIdentityMismatch
+		}
+		identity := lifecycle.RuntimeIdentity{
+			InstanceID: instanceID,
+			Artifact: lifecycle.RuntimeArtifact{
+				PluginID: domain.PluginID(pluginID), PluginVersion: version, SHA256: digest,
+			},
+		}
+		if err := identity.Validate(); err != nil {
+			return nil, lifePersist("validate persisted runtime identity", err)
+		}
+		identities = append(identities, identity)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, lifePersist("iterate persisted runtime identities", err)
+	}
+	if len(identities) > lifecycle.MaxRuntimeInstancesPerStartup {
+		return nil, lifecycle.ErrRuntimeReconciliationLimit
+	}
+	return identities, nil
+}
+
+// ReconcileRuntimeObservation applies an observation only to the exact
+// identity that was listed. A confirmed Stopped state removes the persisted
+// identity; ambiguous states retain it for explicit recovery.
+func (r *LifecycleRepository) ReconcileRuntimeObservation(
+	ctx context.Context,
+	identity lifecycle.RuntimeIdentity,
+	observation domain.RuntimeObservation,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := identity.Validate(); err != nil || !observation.Valid() {
+		return lifecycle.ErrInvalidRuntimeResult
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return lifePersist("begin runtime reconciliation", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	lock, err := tx.ExecContext(ctx, `UPDATE plugin_runtime_instances SET updated_at=updated_at
+		WHERE plugin_id=? AND plugin_version=? AND instance_id=? AND artifact_sha256=?`,
+		string(identity.Artifact.PluginID), identity.Artifact.PluginVersion, identity.InstanceID, identity.Artifact.SHA256)
+	if err != nil {
+		return lifePersist("lock runtime identity for reconciliation", err)
+	}
+	if err := lifeOneRow(lock); err != nil {
+		return lifecycle.ErrRuntimeIdentityMismatch
+	}
+
+	var record domain.LifecycleRecord
+	if err := scanLifeRecord(tx.QueryRowContext(ctx, `SELECT plugin_id, selected_version, desired_state,
+		runtime_observation, runtime_intent, revision, created_at, updated_at
+		FROM plugin_lifecycle_records WHERE plugin_id=?`, string(identity.Artifact.PluginID)), &record); err != nil {
+		return lifePersist("read lifecycle record for runtime reconciliation", err)
+	}
+	if record.SelectedVersion != identity.Artifact.PluginVersion {
+		return lifecycle.ErrRuntimeIdentityMismatch
+	}
+
+	nextIntent := record.RuntimeIntent
+	if observation == domain.RuntimeObservationStopped {
+		nextIntent = domain.RuntimeIntentStopped
+	}
+	changed := record.RuntimeObservation != observation || record.RuntimeIntent != nextIntent ||
+		observation == domain.RuntimeObservationStopped
+	if changed {
+		if record.Revision >= math.MaxInt64 {
+			return lifePersist("runtime reconciliation revision exhausted", errors.New("revision overflow"))
+		}
+		now := r.now().UTC()
+		result, err := tx.ExecContext(ctx, `UPDATE plugin_lifecycle_records
+			SET runtime_intent=?, runtime_observation=?, revision=revision+1, updated_at=?
+			WHERE plugin_id=? AND revision=?`,
+			lifeRuntimeIntentName(nextIntent), lifeObservationName(observation), formatLifeTime(now),
+			string(identity.Artifact.PluginID), int64(record.Revision))
+		if err != nil {
+			return lifePersist("persist reconciled runtime observation", err)
+		}
+		if err := lifeOneRow(result); err != nil {
+			return err
+		}
+	}
+	if observation == domain.RuntimeObservationStopped {
+		result, err := tx.ExecContext(ctx, `DELETE FROM plugin_runtime_instances
+			WHERE plugin_id=? AND plugin_version=? AND instance_id=? AND artifact_sha256=?`,
+			string(identity.Artifact.PluginID), identity.Artifact.PluginVersion, identity.InstanceID, identity.Artifact.SHA256)
+		if err != nil {
+			return lifePersist("invalidate stopped runtime identity", err)
+		}
+		if err := lifeOneRow(result); err != nil {
+			return lifecycle.ErrRuntimeIdentityMismatch
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return lifePersist("commit runtime reconciliation", err)
+	}
+	return nil
+}
+
 func (r *LifecycleRepository) HasPriorRuntimeStart(ctx context.Context, pluginID domain.PluginID, excludingOperationID string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
