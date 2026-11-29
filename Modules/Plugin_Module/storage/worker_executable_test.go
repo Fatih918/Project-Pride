@@ -145,7 +145,7 @@ func TestPrepareWorkerExecutableRejectsSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), artifactDirectory, "bin/"+workerExecutableName(), runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
+	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/"+workerExecutableName(), runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
 		t.Fatalf("error = %v, want ErrInvalidWorkerExecutable", err)
 	}
 }
