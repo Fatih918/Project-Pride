@@ -22,8 +22,7 @@ The host must execute these steps in order:
 8. Retain the returned lock handle for the entire lifetime of the Plugin subsystem, not merely until recovery completes. This prevents a second process from recovering an operation while the first process is actively installing or updating a Plugin.
 9. Construct the lifecycle recovery coordinator and `startup.RuntimeStateReconciler` using the durable lifecycle repository and the host RuntimePort implementation. RuntimePort must observe exact persisted opaque identities after host restart; it must not infer process state from the database.
 10. Call `startup.InitializeWithRuntime(ctx, installationRecoverer, lifecycleRecoverer, runtimeReconciler, pluginRepository)`. This runs installation recovery, lifecycle journal recovery, and runtime observation before returning discovery.
-11. Publish discovery and mark it ready only after initialization succeeds. Keep Plugin execution unavailable until the concrete worker, authenticated IPC, isolation, resource enforcement, and supervision gates are met.
-12. Keep discovery and Plugin execution unavailable on any error.
+11. Publish discovery and mark it ready only after initialization succeeds. Keep discovery unavailable on any initialization error, and keep Plugin execution unavailable until the concrete worker, authenticated IPC, isolation, resource enforcement, and supervision gates are met.
 13. During shutdown, stop accepting new Plugin operations, wait for in-flight operations to finish, close Module dependencies, and then release the recovery lock. On initialization failure, close constructed dependencies and release the lock.
 
 `startup.InitializeWithRuntime` implements the fail-closed discovery ordering including persisted runtime observation. `startup.Initialize` and `startup.InitializeWithLifecycle` remain lower-level compatibility entry points and are insufficient for hosts that enable runtime lifecycle commands. `startup.AcquireRecoveryLock` provides the process-shared advisory lock; the host remains responsible for acquiring it before initialization and retaining it until Plugin subsystem shutdown.
@@ -76,7 +75,9 @@ Plugin installation must remain disabled until all of the following are true:
 - [ ] Marketplace signing and trust-configuration service are operational.
 - [ ] Release-controlled Ed25519 bootstrap keys are provisioned and rotation/revocation procedures are tested.
 - [ ] Marketplace signing pipeline emits schema 1.1.0 descriptors with the accepted `platform_metadata` object, and end-to-end signature verification covers that exact object.
-- [ ] Production host composition wires the actual adapters and calls `startup.Initialize` before exposing discovery.
+- [ ] Production host composition wires the actual adapters, lifecycle recovery coordinator, and RuntimeStateReconciler; `startup.InitializeWithRuntime` succeeds before discovery is exposed.
+- [ ] RuntimePort can authenticate and re-observe exact persisted runtime identities across host restart; stale process handles are never trusted.
+- [ ] Ambiguous runtime observations and observation timeouts fail startup closed; confirmed Stopped invalidates persisted identity without automatic restart.
 - [ ] Cross-process recovery exclusion is implemented and tested.
 - [ ] Startup failure cleanup and readiness behavior are tested.
 - [ ] End-to-end installation/recovery is tested with real SQLite, filesystem, ZIP inspector/extractor, and cryptographic verification adapters.
