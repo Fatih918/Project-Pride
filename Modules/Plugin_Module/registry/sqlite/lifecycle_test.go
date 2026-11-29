@@ -327,7 +327,6 @@ func TestLifecycleRepositoryRecoveryQueryAndClassification(t *testing.T) {
 	}
 }
 
-
 func TestLifecycleRepositoryReconcilesPersistedRuntimeIdentityAfterRestart(t *testing.T) {
 	_, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
 	ctx := context.Background()
