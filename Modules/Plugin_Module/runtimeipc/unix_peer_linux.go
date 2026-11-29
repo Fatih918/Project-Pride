@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	ErrPeerAuthentication = errors.New("runtime IPC peer authentication failed")
+	ErrPeerAuthentication   = errors.New("runtime IPC peer authentication failed")
 	ErrUnsupportedTransport = errors.New("runtime IPC transport is unsupported on this platform")
 )
 
@@ -31,8 +31,8 @@ type UnixPeerConn struct {
 }
 
 type UnixPeerListener struct {
-	listener *net.UnixListener
-	path string
+	listener   *net.UnixListener
+	path       string
 	socketInfo os.FileInfo
 }
 
