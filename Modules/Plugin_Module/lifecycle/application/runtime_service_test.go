@@ -247,6 +247,25 @@ func TestRuntimeServiceDoesNotStartDisabledPlugin(t *testing.T) {
 	}
 }
 
+func TestRuntimeServiceDoesNotRestartUnknownPriorRuntime(t *testing.T) {
+	repository := &repositoryStub{priorRuntimeStart: true}
+	runtime := &fakeRuntimePort{}
+	service, _, _ := newRuntimeServiceTest(t, domain.LifecycleActionStart, repository, runtime)
+	repository.record.RuntimeObservation = domain.RuntimeObservationUnknown
+	repository.record.RuntimeIntent = domain.RuntimeIntentStopped
+
+	_, err := service.Execute(context.Background(), Request{
+		OperationID: "runtime-start-after-recovery", PrincipalID: "principal-1",
+		PluginID: "example.plugin", Action: domain.LifecycleActionStart,
+	})
+	if !errors.Is(err, lifecycle.ErrRecoveryRequired) {
+		t.Fatalf("Execute(Start after unresolved prior runtime) error = %v, want recovery required", err)
+	}
+	if runtime.startCalls != 0 {
+		t.Fatal("RuntimePort Start must not run before unresolved prior runtime is reconciled")
+	}
+}
+
 func TestRuntimeServiceRejectsInvalidRuntimeRequestBeforePorts(t *testing.T) {
 	repository := &repositoryStub{}
 	runtime := &fakeRuntimePort{}
