@@ -32,6 +32,7 @@ var (
 	ErrOperationConflict   = errors.New("worker launch operation conflicts with an existing operation")
 	ErrSupervisorCapacity  = errors.New("worker supervisor capacity reached")
 	ErrProcessNotRunning   = errors.New("Plugin worker process is not running")
+	ErrProcessStillRunning = errors.New("Plugin worker process is still running")
 )
 
 type LaunchRequest struct {
@@ -227,7 +228,7 @@ func (s *Supervisor) Terminate(ctx context.Context, identity lifecycle.RuntimeId
 	record, ok := s.processes[identity]
 	s.mu.Unlock()
 	if !ok {
-		return ErrProcessNotRunning
+		return ErrProcessStillRunning
 	}
 	select {
 	case <-record.process.Done():
