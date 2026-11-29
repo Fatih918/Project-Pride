@@ -126,9 +126,9 @@ func (s *repositoryStub) CommitRuntimeState(_ context.Context, _ string, _ lifec
 	}
 	s.record.RuntimeIntent = intent
 	s.record.RuntimeObservation = observation
-	if identity == nil {
+	if intent == domain.RuntimeIntentStopped && observation == domain.RuntimeObservationStopped {
 		s.runtimeIdentity = nil
-	} else {
+	} else if identity != nil {
 		copy := *identity
 		s.runtimeIdentity = &copy
 	}
