@@ -28,10 +28,10 @@ func (b *testProcessBoundary) Terminate() error {
 func (b *testProcessBoundary) Close() error { return nil }
 
 type testIPCListener struct {
-	connection IPCConn
+	connection  IPCConn
 	expectedPID int
-	accepted bool
-	closed bool
+	accepted    bool
+	closed      bool
 }
 
 func (l *testIPCListener) Accept(_ context.Context, expectedPID int) (IPCConn, error) {
@@ -52,9 +52,9 @@ func testRuntimeIdentity() lifecycle.RuntimeIdentity {
 	return lifecycle.RuntimeIdentity{
 		InstanceID: "instance-123",
 		Artifact: lifecycle.RuntimeArtifact{
-			PluginID: domain.PluginID("example.worker"),
+			PluginID:      domain.PluginID("example.worker"),
 			PluginVersion: "1.2.3",
-			SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 	}
 }
@@ -64,11 +64,12 @@ func testSupervisorWithProcess(identity lifecycle.RuntimeIdentity, operationID s
 	boundary := &testProcessBoundary{done: done}
 	process := &Process{
 		identity: identity,
-		command: &exec.Cmd{Process: &os.Process{Pid: 4321}},
+		command:  &exec.Cmd{Process: &os.Process{Pid: 4321}},
 		boundary: boundary,
-		stdout: newRingBuffer(MaxCapturedOutputBytes),
-		stderr: newRingBuffer(MaxCapturedOutputBytes),
-		done: done,
+		boundary: boundary,
+		stdout:   newRingBuffer(MaxCapturedOutputBytes),
+		stderr:   newRingBuffer(MaxCapturedOutputBytes),
+		done:     done,
 	}
 	supervisor := NewSupervisor()
 	supervisor.processes[identity] = processRecord{operationID: operationID, process: process}
@@ -136,9 +137,9 @@ func TestSupervisorRejectsHandshakeIdentityMismatchAndTerminates(t *testing.T) {
 		ready := hello
 		ready.Type = runtimeipc.MessageReady
 		ready.Identity = &runtimeipc.RuntimeIdentity{
-			PluginID: "attacker.plugin",
-			PluginVersion: hello.Identity.PluginVersion,
-			InstanceID: hello.Identity.InstanceID,
+			PluginID:       "attacker.plugin",
+			PluginVersion:  hello.Identity.PluginVersion,
+			InstanceID:     hello.Identity.InstanceID,
 			ArtifactSHA256: hello.Identity.ArtifactSHA256,
 		}
 		_ = runtimeipc.WriteMessage(worker, ready)
