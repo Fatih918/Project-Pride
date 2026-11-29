@@ -1,11 +1,10 @@
-//go:build !linux && !darwin
+//go:build !linux && !darwin && !windows
 
 package runtimeprocess
 
 import "os/exec"
 
-// Platforms without a reviewed process-tree ownership implementation fail
-// closed. Windows Job Object launch support is implemented in a later slice.
+// Platforms without a reviewed process-tree ownership implementation fail closed.
 func configureProcess(*exec.Cmd) error {
 	return ErrUnsupportedPlatform
 }
