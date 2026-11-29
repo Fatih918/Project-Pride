@@ -1,12 +1,19 @@
 # PRIDE Plugin Module
 
-**Status:** Increment 24 — authorized Start/Stop orchestration, durable runtime identity, startup reconciliation, bounded worker IPC v1, and authenticated Linux/macOS Unix-domain plus Windows named-pipe transports are implemented. The current RuntimePort still uses a fake adapter; production process execution, sandbox/resource enforcement, and host composition remain pending.
+**Status:** Increment 25 — authenticated Linux/macOS/Windows worker IPC transports are implemented. Worker process launcher and supervision are now under decision review; production execution, sandbox/resource enforcement, and host composition remain pending.
 
 The Plugin Module owns SDK-neutral installed Plugin records, local persistence, storage layout, and read-only discovery. The SDK integration adapter is isolated in the nested `sdkadapter` Go module.
 
 The production host boundary and required startup ordering are specified in [Plugin Module Production Host Integration Contract](docs/Plugin%20Module%20Production%20Host%20Integration%20Contract.md). The contract is not evidence that production composition is implemented.
 
 The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). Lifecycle Enable/Disable and explicit Start/Stop application orchestration, persistence, operation idempotency, per-Plugin fencing, and the SDK-neutral RuntimePort contract are implemented. Runtime intent and runtime-instance identity persistence use SQLite schema v7. Start commits STARTED/RUNNING only after authenticated RuntimePort readiness; Stop commits STOPPED only after graceful shutdown or bounded forced termination confirms it. Ambiguous external outcomes become RECOVERY_REQUIRED. Tests use a fake RuntimePort. Startup runtime reconciliation is implemented. The bounded transport-neutral IPC message/framing/handshake contract is implemented. Linux now has a private Unix-domain socket transport that authenticates both endpoints using kernel peer credentials and exact process IDs. Windows now has a local named-pipe transport with a current-user-only DACL, remote-client rejection, and exact kernel-reported server/client PID checks. macOS now uses kernel-reported LOCAL_PEERPID and LOCAL_PEERCRED credentials for exact process and user checks; production worker execution, sandbox/resource enforcement, and host composition remain pending.
+
+## Increment 25 — Worker launcher and supervision decision review
+
+- Added W15–W27 recommendations for resolving the exact verified Manifest.EntryPoint, validating executable paths, native executable policy, fixed bootstrap arguments, minimal environment, private working directory, bounded stdout/stderr draining, process-tree ownership, in-memory supervision, idempotency, handshake deadlines, graceful shutdown, forced termination, and unexpected-exit handling.
+- The review explicitly preserves host ownership of commands, environment, process handles, IPC, and termination. Plugin metadata cannot provide arbitrary host commands or arguments.
+- No process launcher or production execution is implemented by this documentation increment. OS sandbox/resource quotas and production host composition remain separate gates.
+- See [Plugin Worker Launcher and Supervision Decision Review](docs/Plugin%20Worker%20Launcher%20and%20Supervision%20Decision%20Review.md).
 
 ## Increment 24 — macOS authenticated Unix-domain IPC transport
 
