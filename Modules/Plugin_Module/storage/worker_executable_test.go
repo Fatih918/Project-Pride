@@ -151,26 +151,26 @@ func TestPrepareWorkerExecutableRejectsSymlink(t *testing.T) {
 }
 
 func TestPrepareWorkerExecutableRejectsNonExecutableAndWrongPlatform(t *testing.T) {
-	adapter, artifactDirectory, packageRoot := setupWorkerExecutableStorage(t)
+	adapter, domain.PluginID("example.plugin"), "1.2.3", packageRoot := setupWorkerExecutableStorage(t)
 	runtimeDirectory, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-mode")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if runtime.GOOS == "windows" {
 		writeWorkerFixture(t, packageRoot, "bin/worker.dll", 0o600)
-		if _, err := adapter.PrepareWorkerExecutable(context.Background(), artifactDirectory, "bin/worker.dll", runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
+		if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker.dll", runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
 			t.Fatalf("wrong-platform error = %v, want ErrInvalidWorkerExecutable", err)
 		}
 		return
 	}
 	writeWorkerFixture(t, packageRoot, "bin/worker", 0o600)
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), artifactDirectory, "bin/worker", runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
+	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker", runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
 		t.Fatalf("non-executable error = %v, want ErrInvalidWorkerExecutable", err)
 	}
 }
 
 func TestPrepareWorkerExecutableDoesNotOverwritePreparedFile(t *testing.T) {
-	adapter, artifactDirectory, packageRoot := setupWorkerExecutableStorage(t)
+	adapter, domain.PluginID("example.plugin"), "1.2.3", packageRoot := setupWorkerExecutableStorage(t)
 	entryPoint := "bin/" + workerExecutableName()
 	mode := os.FileMode(0o600)
 	if runtime.GOOS != "windows" {
@@ -181,10 +181,10 @@ func TestPrepareWorkerExecutableDoesNotOverwritePreparedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), artifactDirectory, entryPoint, runtimeDirectory); err != nil {
+	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), artifactDirectory, entryPoint, runtimeDirectory); !errors.Is(err, ErrWorkerExecutableExists) {
+	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory); !errors.Is(err, ErrWorkerExecutableExists) {
 		t.Fatalf("second preparation error = %v, want ErrWorkerExecutableExists", err)
 	}
 }
