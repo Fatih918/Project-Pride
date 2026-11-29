@@ -80,6 +80,41 @@ func TestWindowsPeerTransportRejectsUnexpectedServerPID(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	accepted := make(chan *WindowsPeerConn, 1)
+	acceptErr := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept(ctx, windows.GetCurrentProcessId())
+		if err != nil {
+			acceptErr <- err
+			return
+		}
+		accepted <- conn
+	}()
+
+	_, err = DialWindowsPeer(ctx, name, windows.GetCurrentProcessId()+1)
+	if !errors.Is(err, ErrWindowsPeerAuthentication) {
+		t.Fatalf("expected client-side server PID rejection, got %v", err)
+	}
+	select {
+	case conn := <-accepted:
+		_ = conn.File.Close()
+	case err := <-acceptErr:
+		t.Fatalf("server should authenticate the current client PID: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestWindowsPeerTransportRejectsUnexpectedClientPID(t *testing.T) {
+	name := testPipeName(t)
+	listener, err := ListenWindowsPeer(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	acceptErr := make(chan error, 1)
 	go func() {
 		conn, err := listener.Accept(ctx, windows.GetCurrentProcessId()+1)
@@ -89,14 +124,15 @@ func TestWindowsPeerTransportRejectsUnexpectedServerPID(t *testing.T) {
 		acceptErr <- err
 	}()
 
-	_, err = DialWindowsPeer(ctx, name, windows.GetCurrentProcessId())
-	if !errors.Is(err, ErrWindowsPeerAuthentication) {
-		t.Fatalf("expected server PID rejection, got %v", err)
+	client, err := DialWindowsPeer(ctx, name, windows.GetCurrentProcessId())
+	if err != nil {
+		t.Fatal(err)
 	}
+	_ = client.File.Close()
 	select {
 	case err := <-acceptErr:
 		if !errors.Is(err, ErrWindowsPeerAuthentication) {
-			t.Fatalf("expected client PID rejection, got %v", err)
+			t.Fatalf("expected server-side client PID rejection, got %v", err)
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
