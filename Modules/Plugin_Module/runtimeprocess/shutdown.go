@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"pride-plugin-module/domain"
 	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/runtimeipc"
 )
@@ -176,6 +175,3 @@ func (p *Process) closeIPCConnection() {
 	}
 }
 
-// RuntimeObservationStopped is referenced here to keep the runtime protocol's
-// shutdown result semantics explicit at the process boundary.
-var _ = domain.RuntimeObservationStopped
