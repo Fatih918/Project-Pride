@@ -139,19 +139,19 @@ func DesiredStateTransition(current LifecycleDesiredState, action LifecycleActio
 // evidence, and bounded outcome metadata. It intentionally contains no
 // credentials, raw policy text, or caller-controlled diagnostic strings.
 type LifecycleOperation struct {
-	OperationID    string
-	PrincipalID    string
-	PluginID       PluginID
-	PluginVersion  string
-	Action         LifecycleAction
-	Phase          LifecycleOperationPhase
-	FailureCode    string
-	DecisionID     string
-	PolicyRevision string
-	EvaluatedAt    time.Time
-	ReasonCode     string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	OperationID           string
+	PrincipalID           string
+	PluginID              PluginID
+	PluginVersion         string
+	Action                LifecycleAction
+	Phase                 LifecycleOperationPhase
+	FailureCode           string
+	DecisionID            string
+	PolicyRevision        string
+	EvaluatedAt           time.Time
+	ReasonCode            string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 	RuntimeInstanceID     string
 	RuntimeArtifactSHA256 string
 }
