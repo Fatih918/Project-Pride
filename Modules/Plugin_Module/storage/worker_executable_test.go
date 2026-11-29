@@ -81,7 +81,7 @@ func TestPrepareWorkerExecutableCopiesVerifiedPackageEntryPoint(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prepared, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory)
+	prepared, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, "instance-repeat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestPrepareWorkerExecutableRejectsSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/"+workerExecutableName(), runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
+	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/"+workerExecutableName(), "instance-symlink"); !errors.Is(err, ErrInvalidWorkerExecutable) {
 		t.Fatalf("error = %v, want ErrInvalidWorkerExecutable", err)
 	}
 }
@@ -158,13 +158,13 @@ func TestPrepareWorkerExecutableRejectsNonExecutableAndWrongPlatform(t *testing.
 	}
 	if runtime.GOOS == "windows" {
 		writeWorkerFixture(t, packageRoot, "bin/worker.dll", 0o600)
-		if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker.dll", runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
+		if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker.dll", "instance-mode"); !errors.Is(err, ErrInvalidWorkerExecutable) {
 			t.Fatalf("wrong-platform error = %v, want ErrInvalidWorkerExecutable", err)
 		}
 		return
 	}
 	writeWorkerFixture(t, packageRoot, "bin/worker", 0o600)
-	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker", runtimeDirectory); !errors.Is(err, ErrInvalidWorkerExecutable) {
+	if _, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", "bin/worker", "instance-mode"); !errors.Is(err, ErrInvalidWorkerExecutable) {
 		t.Fatalf("non-executable error = %v, want ErrInvalidWorkerExecutable", err)
 	}
 }
