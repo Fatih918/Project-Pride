@@ -114,7 +114,10 @@ type Process struct {
 	stderr   *ringBuffer
 	done     chan struct{}
 	waitErr  error
-	mu       sync.RWMutex
+	mu          sync.RWMutex
+	handshakeMu sync.Mutex
+	ipcConn     IPCConn
+	ready       bool
 }
 
 func (p *Process) Identity() lifecycle.RuntimeIdentity { return p.identity }
