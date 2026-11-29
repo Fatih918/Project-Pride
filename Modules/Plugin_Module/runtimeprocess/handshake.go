@@ -89,7 +89,7 @@ func (s *Supervisor) Authenticate(ctx context.Context, operationID string, ident
 		return s.rejectHandshake(process, connection, err)
 	}
 	identityMessage := runtimeipc.RuntimeIdentity{
-		PluginID: identity.Artifact.PluginID.String(),
+		PluginID: string(identity.Artifact.PluginID),
 		PluginVersion: identity.Artifact.PluginVersion,
 		InstanceID: identity.InstanceID,
 		ArtifactSHA256: identity.Artifact.SHA256,
