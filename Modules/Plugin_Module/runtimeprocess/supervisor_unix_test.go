@@ -74,8 +74,8 @@ func TestSupervisorLaunchIsIdempotentAndReapsProcess(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("worker process did not exit")
 	}
-	if err := process.WaitError(); err != nil {
-		t.Fatalf("worker exit error = %v", err)
+	if err, ok := process.WaitError(); !ok || err != nil {
+		t.Fatalf("worker exit result = (%v, %v)", err, ok)
 	}
 	if err := supervisor.Forget(request.Identity); err != nil {
 		t.Fatal(err)
