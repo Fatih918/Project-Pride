@@ -193,6 +193,13 @@ func (o LifecycleOperation) Validate() error {
 		len(o.RuntimeArtifactSHA256) != 64 || o.RuntimeArtifactSHA256 != strings.ToLower(o.RuntimeArtifactSHA256)) {
 		return ErrInvalidLifecycleRecord
 	}
+	if hasRuntimeIdentity {
+		for _, char := range o.RuntimeArtifactSHA256 {
+			if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
+				return ErrInvalidLifecycleRecord
+			}
+		}
+	}
 	if o.Action == LifecycleActionStart && !hasRuntimeIdentity {
 		return ErrInvalidLifecycleRecord
 	}
