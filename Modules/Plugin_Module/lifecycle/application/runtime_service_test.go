@@ -11,10 +11,10 @@ import (
 )
 
 type runtimeTargetResolverStub struct {
-	target lifecycle.RuntimeTarget
-	calls int
+	target  lifecycle.RuntimeTarget
+	calls   int
 	version string
-	err error
+	err     error
 }
 
 func (s *runtimeTargetResolverStub) ResolveRuntimeTarget(_ context.Context, _ domain.PluginID, version string) (lifecycle.RuntimeTarget, error) {
@@ -24,7 +24,7 @@ func (s *runtimeTargetResolverStub) ResolveRuntimeTarget(_ context.Context, _ do
 }
 
 type runtimeInstanceIDStub struct {
-	id string
+	id  string
 	err error
 }
 
@@ -33,17 +33,17 @@ func (s runtimeInstanceIDStub) NewRuntimeInstanceID(context.Context) (string, er
 }
 
 type fakeRuntimePort struct {
-	startInstance lifecycle.RuntimeInstance
-	startErr error
-	stopObservation domain.RuntimeObservation
-	stopErr error
+	startInstance        lifecycle.RuntimeInstance
+	startErr             error
+	stopObservation      domain.RuntimeObservation
+	stopErr              error
 	terminateObservation domain.RuntimeObservation
-	terminateErr error
-	startCalls int
-	stopCalls int
-	terminateCalls int
-	lastStart lifecycle.RuntimeStartRequest
-	lastStop lifecycle.RuntimeStopRequest
+	terminateErr         error
+	startCalls           int
+	stopCalls            int
+	terminateCalls       int
+	lastStart            lifecycle.RuntimeStartRequest
+	lastStop             lifecycle.RuntimeStopRequest
 }
 
 func (f *fakeRuntimePort) Start(_ context.Context, request lifecycle.RuntimeStartRequest) (lifecycle.RuntimeInstance, error) {
@@ -79,12 +79,12 @@ func newRuntimeServiceTest(t *testing.T, action domain.LifecycleAction, reposito
 	now := base.now()
 	target := lifecycle.RuntimeTarget{
 		Target: lifecycle.SelectedTarget{
-			PluginID: domain.PluginID("example.plugin"),
+			PluginID:      domain.PluginID("example.plugin"),
 			PluginVersion: "1.2.3",
 			PermissionIDs: []string{"filesystem.read", "network.request"},
 		},
-		ArtifactSHA256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		ConfigurationRef: "runtime-config-1",
+		ArtifactSHA256:      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		ConfigurationRef:    "runtime-config-1",
 		IsolationProfileRef: "isolation-profile-1",
 	}
 	resolver := &runtimeTargetResolverStub{target: target}
@@ -191,7 +191,7 @@ func TestRuntimeServiceStopFallsBackToForcedTerminationAfterTimeout(t *testing.T
 	repository.record.RuntimeIntent = domain.RuntimeIntentStarted
 	repository.record.RuntimeObservation = domain.RuntimeObservationRunning
 	runtime := &fakeRuntimePort{
-		stopErr: lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStopTimedOut},
+		stopErr:              lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStopTimedOut},
 		terminateObservation: domain.RuntimeObservationStopped,
 	}
 	service, _, _ := newRuntimeServiceTest(t, domain.LifecycleActionStop, repository, runtime)
