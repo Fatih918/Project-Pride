@@ -1,0 +1,280 @@
+package storage
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+const MaxWorkerExecutableBytes int64 = 128 * 1024 * 1024
+
+var (
+	ErrInvalidWorkerExecutable = errors.New("invalid Plugin worker executable")
+	ErrWorkerExecutableExists = errors.New("Plugin worker executable already prepared")
+)
+
+// PreparedWorkerExecutable identifies a private per-instance copy of the
+// executable bytes read from one immutable installed package.
+type PreparedWorkerExecutable struct {
+	RelativePath string
+	SHA256       string
+	Size         int64
+}
+
+// CreateRuntimeInstanceDirectory creates a fresh private workspace for one
+// host-generated runtime instance and returns its Plugin_Storage-relative path.
+func (a *Adapter) CreateRuntimeInstanceDirectory(ctx context.Context, instanceID string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if a == nil || a.layout == nil || a.root == nil {
+		return "", ErrInvalidPath
+	}
+	if err := validateComponent(instanceID); err != nil {
+		return "", err
+	}
+	if err := a.ensureRuntimeRoot(); err != nil {
+		return "", err
+	}
+	relative := path.Join("runtime", instanceID)
+	if err := a.root.Mkdir(filepath.FromSlash(relative), 0o700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return "", ErrWorkerExecutableExists
+		}
+		return "", fmt.Errorf("create private Plugin runtime workspace: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := a.root.Chmod(filepath.FromSlash(relative), 0o700); err != nil {
+			return "", fmt.Errorf("secure Plugin runtime workspace: %w", err)
+		}
+	}
+	if err := a.validateRuntimeWorkspace(relative); err != nil {
+		return "", err
+	}
+	return relative, nil
+}
+
+// PrepareWorkerExecutable validates Manifest.EntryPoint as a package-relative
+// native executable, then copies its bytes through the confined storage root
+// into the caller-owned private per-instance workspace. It never executes
+// package metadata and never overwrites an existing prepared executable.
+func (a *Adapter) PrepareWorkerExecutable(
+	ctx context.Context,
+	artifactDirectory string,
+	entryPoint string,
+	runtimeDirectory string,
+) (PreparedWorkerExecutable, error) {
+	if err := ctx.Err(); err != nil {
+		return PreparedWorkerExecutable{}, err
+	}
+	if a == nil || a.layout == nil || a.root == nil {
+		return PreparedWorkerExecutable{}, ErrInvalidPath
+	}
+	if err := a.validateInstalledArtifactDirectory(artifactDirectory); err != nil {
+		return PreparedWorkerExecutable{}, err
+	}
+	if err := validateWorkerEntryPoint(entryPoint); err != nil {
+		return PreparedWorkerExecutable{}, err
+	}
+	if err := a.validateRuntimeWorkspace(runtimeDirectory); err != nil {
+		return PreparedWorkerExecutable{}, err
+	}
+
+	packagePath := path.Join(artifactDirectory, "package")
+	packageRoot, err := a.root.OpenRoot(filepath.FromSlash(packagePath))
+	if err != nil {
+		return PreparedWorkerExecutable{}, fmt.Errorf("open confined installed Plugin package: %w", err)
+	}
+	defer packageRoot.Close()
+
+	parts := strings.Split(entryPoint, "/")
+	current := ""
+	for index, part := range parts {
+		if err := ctx.Err(); err != nil {
+			return PreparedWorkerExecutable{}, err
+		}
+		if current == "" {
+			current = part
+		} else {
+			current = path.Join(current, part)
+		}
+		info, statErr := packageRoot.Lstat(filepath.FromSlash(current))
+		if statErr != nil {
+			return PreparedWorkerExecutable{}, fmt.Errorf("%w: entrypoint component is unavailable", ErrInvalidWorkerExecutable)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+		}
+		if index < len(parts)-1 && !info.IsDir() {
+			return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+		}
+		if index == len(parts)-1 && !info.Mode().IsRegular() {
+			return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+		}
+	}
+
+	source, err := packageRoot.OpenFile(filepath.FromSlash(entryPoint), os.O_RDONLY, 0)
+	if err != nil {
+		return PreparedWorkerExecutable{}, fmt.Errorf("%w: cannot open entrypoint", ErrInvalidWorkerExecutable)
+	}
+	defer source.Close()
+	sourceInfo, err := source.Stat()
+	if err != nil || !sourceInfo.Mode().IsRegular() || sourceInfo.Size() <= 0 || sourceInfo.Size() > MaxWorkerExecutableBytes {
+		return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+	}
+	if err := validateNativeExecutable(entryPoint, sourceInfo.Mode()); err != nil {
+		return PreparedWorkerExecutable{}, err
+	}
+
+	fileName := "worker"
+	if runtime.GOOS == "windows" {
+		fileName += ".exe"
+	}
+	relativePath := path.Join(runtimeDirectory, fileName)
+	destination, err := a.root.OpenFile(filepath.FromSlash(relativePath), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return PreparedWorkerExecutable{}, ErrWorkerExecutableExists
+		}
+		return PreparedWorkerExecutable{}, fmt.Errorf("create private worker executable: %w", err)
+	}
+	removeDestination := true
+	defer func() {
+		_ = destination.Close()
+		if removeDestination {
+			_ = a.root.Remove(filepath.FromSlash(relativePath))
+		}
+	}()
+
+	hasher := sha256.New()
+	writer := io.MultiWriter(destination, hasher)
+	buffer := make([]byte, 32*1024)
+	var copied int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return PreparedWorkerExecutable{}, err
+		}
+		n, readErr := source.Read(buffer)
+		if n > 0 {
+			copied += int64(n)
+			if copied > MaxWorkerExecutableBytes {
+				return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+			}
+			if _, err := writer.Write(buffer[:n]); err != nil {
+				return PreparedWorkerExecutable{}, fmt.Errorf("copy verified worker executable: %w", err)
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return PreparedWorkerExecutable{}, fmt.Errorf("read verified worker executable: %w", readErr)
+		}
+		if n == 0 {
+			return PreparedWorkerExecutable{}, io.ErrNoProgress
+		}
+	}
+	if copied != sourceInfo.Size() || copied == 0 {
+		return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+	}
+	if err := destination.Sync(); err != nil {
+		return PreparedWorkerExecutable{}, fmt.Errorf("sync private worker executable: %w", err)
+	}
+	if err := destination.Close(); err != nil {
+		return PreparedWorkerExecutable{}, fmt.Errorf("close private worker executable: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := a.root.Chmod(filepath.FromSlash(relativePath), 0o700); err != nil {
+			return PreparedWorkerExecutable{}, fmt.Errorf("set private worker executable mode: %w", err)
+		}
+	}
+	info, err := a.root.Lstat(filepath.FromSlash(relativePath))
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&fs.ModeSymlink != 0 || info.Size() != copied {
+		return PreparedWorkerExecutable{}, ErrInvalidWorkerExecutable
+	}
+	removeDestination = false
+	return PreparedWorkerExecutable{
+		RelativePath: relativePath,
+		SHA256:       hex.EncodeToString(hasher.Sum(nil)),
+		Size:         copied,
+	}, nil
+}
+
+func (a *Adapter) ensureRuntimeRoot() error {
+	info, err := a.root.Lstat("runtime")
+	if errors.Is(err, os.ErrNotExist) {
+		if err := a.root.Mkdir("runtime", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("create Plugin runtime root: %w", err)
+		}
+		info, err = a.root.Lstat("runtime")
+	}
+	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		return ErrInvalidPath
+	}
+	if runtime.GOOS != "windows" {
+		if err := a.root.Chmod("runtime", 0o700); err != nil {
+			return fmt.Errorf("secure Plugin runtime root: %w", err)
+		}
+	}
+	return nil
+}
+
+func (a *Adapter) validateRuntimeWorkspace(value string) error {
+	if a == nil || a.layout == nil || a.root == nil || value == "" ||
+		strings.Contains(value, "\\") || path.Clean(value) != value {
+		return ErrInvalidPath
+	}
+	parts := strings.Split(value, "/")
+	if len(parts) != 2 || parts[0] != "runtime" || validateComponent(parts[1]) != nil {
+		return ErrInvalidPath
+	}
+	if err := a.ensureRuntimeRoot(); err != nil {
+		return err
+	}
+	info, err := a.root.Lstat(filepath.FromSlash(value))
+	if err != nil || !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
+		return ErrInvalidPath
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return ErrInvalidPath
+	}
+	return nil
+}
+
+func validateWorkerEntryPoint(value string) error {
+	if value == "" || len([]byte(value)) > 240 || strings.ContainsAny(value, "\\\x00:?#") ||
+		strings.HasPrefix(value, "/") || path.Clean(value) != value {
+		return ErrInvalidWorkerExecutable
+	}
+	for _, part := range strings.Split(value, "/") {
+		if part == "" || part == "." || part == ".." {
+			return ErrInvalidWorkerExecutable
+		}
+	}
+	return nil
+}
+
+func validateNativeExecutable(entryPoint string, mode fs.FileMode) error {
+	switch runtime.GOOS {
+	case "windows":
+		if !strings.EqualFold(path.Ext(entryPoint), ".exe") {
+			return ErrInvalidWorkerExecutable
+		}
+	case "linux", "darwin":
+		if mode.Perm()&0o111 == 0 {
+			return ErrInvalidWorkerExecutable
+		}
+	default:
+		return ErrInvalidWorkerExecutable
+	}
+	return nil
+}
