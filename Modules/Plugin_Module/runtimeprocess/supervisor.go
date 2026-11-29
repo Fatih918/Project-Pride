@@ -101,9 +101,15 @@ func (b *ringBuffer) Snapshot() OutputSnapshot {
 	return OutputSnapshot{Data: result, Truncated: b.truncated}
 }
 
+type processBoundary interface {
+	Terminate() error
+	Close() error
+}
+
 type Process struct {
 	identity lifecycle.RuntimeIdentity
 	command  *exec.Cmd
+	boundary processBoundary
 	stdout   *ringBuffer
 	stderr   *ringBuffer
 	done     chan struct{}
@@ -199,9 +205,16 @@ func (s *Supervisor) Launch(ctx context.Context, request LaunchRequest) (*Proces
 	if err := command.Start(); err != nil {
 		return nil, fmt.Errorf("start Plugin worker process: %w", err)
 	}
+	boundary, err := attachProcessBoundary(command)
+	if err != nil {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+		return nil, fmt.Errorf("attach Plugin worker process boundary: %w", err)
+	}
 	process := &Process{
 		identity: request.Identity,
 		command:  command,
+		boundary: boundary,
 		stdout:   stdout,
 		stderr:   stderr,
 		done:     make(chan struct{}),
@@ -210,6 +223,7 @@ func (s *Supervisor) Launch(ctx context.Context, request LaunchRequest) (*Proces
 	s.operations[request.OperationID] = request.Identity
 	go func() {
 		err := command.Wait()
+		_ = boundary.Close()
 		process.mu.Lock()
 		process.waitErr = err
 		process.mu.Unlock()
@@ -235,7 +249,7 @@ func (s *Supervisor) Terminate(ctx context.Context, identity lifecycle.RuntimeId
 		return nil
 	default:
 	}
-	if err := terminateProcess(record.process.command); err != nil {
+	if err := record.process.boundary.Terminate(); err != nil {
 		select {
 		case <-record.process.Done():
 			return nil
