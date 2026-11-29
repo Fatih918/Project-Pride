@@ -13,7 +13,7 @@ import (
 const DefaultShutdownTimeout = 5 * time.Second
 
 var (
-	ErrShutdownRejected         = errors.New("Plugin worker shutdown acknowledgement rejected")
+	ErrShutdownRejected          = errors.New("Plugin worker shutdown acknowledgement rejected")
 	ErrShutdownOperationConflict = errors.New("Plugin worker shutdown operation conflicts with an earlier request")
 )
 
@@ -177,4 +177,3 @@ func (p *Process) closeIPCConnection() {
 		_ = connection.Close()
 	}
 }
-
