@@ -1,7 +1,7 @@
 # Plugin Worker Process and IPC Decision Review
 
-**Status:** Proposed — owner decision required  
-**Scope:** Architecture decision review only. This document does not authorize worker execution or introduce runtime code.
+**Status:** Superseded — W1–W14 accepted in [PLR-ADR-0005](Plugin%20Worker%20Process%20and%20IPC%20Architecture%20Decision%20Record.md)  
+**Scope:** Historical decision review. The accepted ADR is authoritative; this document is retained as the record of the reviewed alternatives.
 
 ## Context
 
@@ -166,6 +166,6 @@ Exact cross-platform mechanisms and numeric defaults should be specified separat
 - Runtime health protocol, capability invocation protocol, and streaming.
 - Production host composition and end-to-end security testing.
 
-## Acceptance
+## Decision outcome
 
-Owner must review W1–W14. After decisions are accepted, implementation should proceed in small stages: protocol types and conformance tests, process/IPC adapter, authenticated handshake, resource enforcement, then production host composition. No production Plugin execution should be enabled before the security and cross-platform gates pass.
+The owner approved the recommended A option for W1–W14 on 2026-11-29. The accepted decisions are recorded in [PLR-ADR-0005](Plugin%20Worker%20Process%20and%20IPC%20Architecture%20Decision%20Record.md). Implementation proceeds in stages. No production Plugin execution is enabled before the security and cross-platform gates pass.

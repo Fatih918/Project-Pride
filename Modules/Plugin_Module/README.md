@@ -1,12 +1,18 @@
 # PRIDE Plugin Module
 
-**Status:** Increment 20 — authorized Start/Stop application orchestration now uses the SDK-neutral RuntimePort, with durable runtime identity and operation evidence in SQLite schema v7. The current implementation is validated with a fake RuntimePort; production worker execution and host reconciliation remain pending.
+**Status:** Increment 21 — authorized Start/Stop orchestration, durable runtime identity, startup reconciliation, and the transport-neutral bounded worker IPC v1 protocol are implemented. The current RuntimePort still uses a fake adapter; production process execution, OS peer authentication, sandbox/resource enforcement, and host composition remain pending.
 
 The Plugin Module owns SDK-neutral installed Plugin records, local persistence, storage layout, and read-only discovery. The SDK integration adapter is isolated in the nested `sdkadapter` Go module.
 
 The production host boundary and required startup ordering are specified in [Plugin Module Production Host Integration Contract](docs/Plugin%20Module%20Production%20Host%20Integration%20Contract.md). The contract is not evidence that production composition is implemented.
 
-The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). Lifecycle Enable/Disable and explicit Start/Stop application orchestration, persistence, operation idempotency, per-Plugin fencing, and the SDK-neutral RuntimePort contract are implemented. Runtime intent and runtime-instance identity persistence use SQLite schema v7. Start commits STARTED/RUNNING only after authenticated RuntimePort readiness; Stop commits STOPPED only after graceful shutdown or bounded forced termination confirms it. Ambiguous external outcomes become RECOVERY_REQUIRED. Tests use a fake RuntimePort; production worker execution, startup runtime reconciliation, sandboxing, authenticated IPC, resource enforcement, and production host composition remain pending.
+The accepted lifecycle architecture and domain transition model are specified in [Plugin Lifecycle and Runtime Architecture Decision Record](docs/Plugin%20Lifecycle%20and%20Runtime%20Architecture%20Decision%20Record.md) and [Plugin Lifecycle Domain Contract](docs/Plugin%20Lifecycle%20Domain%20Contract.md). Integration boundaries for Core authorization, lifecycle persistence, and the future isolated runtime are specified in [Plugin Lifecycle Boundary Contracts](docs/Plugin%20Lifecycle%20Boundary%20Contracts.md). Lifecycle Enable/Disable and explicit Start/Stop application orchestration, persistence, operation idempotency, per-Plugin fencing, and the SDK-neutral RuntimePort contract are implemented. Runtime intent and runtime-instance identity persistence use SQLite schema v7. Start commits STARTED/RUNNING only after authenticated RuntimePort readiness; Stop commits STOPPED only after graceful shutdown or bounded forced termination confirms it. Ambiguous external outcomes become RECOVERY_REQUIRED. Tests use a fake RuntimePort. Startup runtime reconciliation is implemented. The bounded transport-neutral IPC message/framing/handshake contract is implemented, but concrete OS transports, peer authentication, production worker execution, sandbox/resource enforcement, and host composition remain pending.
+
+## Increment 21 — Worker IPC protocol foundation
+
+- Accepted PLR-ADR-0005 for one OS process per active runtime instance, host-owned supervision, host-created local IPC, OS peer authentication plus a per-launch freshness challenge, bounded handshake/framing, deny-by-default worker authority, and mandatory OS resource enforcement.
+- Added the transport-neutral `runtimeipc` protocol package with a 64 KiB length-prefixed frame bound, strict UTF-8/JSON decoding, unknown/duplicate-key rejection, bounded nesting, typed lifecycle/control messages, host challenge generation, and exact identity/challenge handshake validation.
+- The challenge is a freshness mechanism, not peer authentication. No production transport, process launcher, sandbox, resource controls, capability invocation, or host composition is included in this increment.
 
 ## Increment 20 — RuntimePort orchestration
 
@@ -100,7 +106,7 @@ The accepted lifecycle architecture and domain transition model are specified in
 - Enable preserves runtime intent and never starts a Plugin. Disable atomically sets desired state to Disabled and runtime intent to Stopped while preserving the last truthful runtime observation.
 - Runtime intent transitions and SQLite migration are covered by domain and persistence tests.
 - The SDK-neutral RuntimePort binds each worker instance to an immutable Plugin version, verified artifact digest, and host-generated instance identity. It defines Start, graceful Stop, force Terminate, and Observe contracts.
-- RuntimePort is a boundary only: no concrete worker, process launcher, sandbox, IPC, or host enforcement is implied.
+- RuntimePort is a boundary only: the production process launcher, OS-authenticated IPC transport, sandbox, resource enforcement, and host composition are not yet implemented.
 
 ### Installation application service
 - Package inspection returns developer-owned Manifest data separately from platform-owned Plugin type, state, capabilities, and permission metadata.
@@ -142,7 +148,7 @@ The accepted lifecycle architecture and domain transition model are specified in
 - Production composition-root wiring for the Registry resolver, trust source, bootstrap keys, artifact verifier, and final-path adapter.
 - Production Core/application composition and invocation of `startup.Initialize` before plugin discovery/execution; the Module-level gate exists but no production executable or composition root currently wires it.
 - Uninstall and destructive cleanup.
-- Plugin Loader, lifecycle transitions, Runtime, and execution.
+- Production worker process launcher, OS-authenticated local IPC adapters, resource/sandbox enforcement, and production host composition.
 - Permission authorization.
 
 PTS-0001 defines the accepted local storage and persistence contract. PTS-0004 and DCR-0001 finalize the path, artifact descriptor, ZIP, signature/trust, and Manifest JSON contracts. The application service coordinates injected ports only. Authenticated Registry descriptor resolution, bounded artifact acquisition, signed artifact verification, bounded trust transport, filesystem promotion, and startup recovery components are implemented. Production installation remains disabled until the host supplies the real Registry origin mapping and token provider, the Marketplace operates the signed trust-configuration service, release-controlled bootstrap public keys are provisioned, the Marketplace signer emits descriptor schema 1.1.0 with the accepted signed platform-metadata object, and the production composition root wires these dependencies behind the fail-closed startup gate.
