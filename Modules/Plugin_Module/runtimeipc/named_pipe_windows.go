@@ -18,7 +18,7 @@ import (
 
 var (
 	ErrWindowsPeerAuthentication = errors.New("runtime IPC Windows peer authentication failed")
-	pipeNamePattern = regexp.MustCompile(`^\\\\.\\pipe\\pride-plugin-[A-Za-z0-9._-]{16,96}$`)
+	pipeNamePattern              = regexp.MustCompile(`^\\\\.\\pipe\\pride-plugin-[A-Za-z0-9._-]{16,96}$`)
 )
 
 const (
