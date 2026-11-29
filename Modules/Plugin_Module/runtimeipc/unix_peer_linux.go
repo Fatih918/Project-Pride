@@ -52,7 +52,11 @@ func ListenUnixPeer(path string) (*UnixPeerListener, error) {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
 		return nil, fmt.Errorf("%w: IPC directory must be a private non-symlink directory", ErrPeerAuthentication)
 	}
-	if stat, ok := info.Sys().(*unix.Stat_t); !ok || stat.Uid != uint32(os.Getuid()) {
+	var directoryStat unix.Stat_t
+	if err := unix.Stat(parent, &directoryStat); err != nil {
+		return nil, fmt.Errorf("inspect IPC directory ownership: %w", err)
+	}
+	if directoryStat.Uid != uint32(os.Getuid()) {
 		return nil, fmt.Errorf("%w: IPC directory owner mismatch", ErrPeerAuthentication)
 	}
 	if _, err := os.Lstat(path); err == nil {
