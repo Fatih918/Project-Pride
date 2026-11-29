@@ -2,8 +2,11 @@ package runtimeprocess
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -276,6 +279,21 @@ func validateLaunchFiles(request LaunchRequest) error {
 		return ErrInvalidLaunchRequest
 	}
 	if executable.Size() <= 0 || executable.Size() > 128*1024*1024 {
+		return ErrInvalidLaunchRequest
+	}
+	if executable.Mode().Perm()&0o111 == 0 && os.PathSeparator != '\\\\' {
+		return ErrInvalidLaunchRequest
+	}
+	file, err := os.Open(request.ExecutablePath)
+	if err != nil {
+		return ErrInvalidLaunchRequest
+	}
+	defer file.Close()
+	hasher := sha256.New()
+	if _, err := io.CopyN(hasher, file, executable.Size()); err != nil && err != io.EOF {
+		return ErrInvalidLaunchRequest
+	}
+	if hex.EncodeToString(hasher.Sum(nil)) != request.Identity.Artifact.SHA256 {
 		return ErrInvalidLaunchRequest
 	}
 	return nil
