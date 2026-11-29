@@ -105,6 +105,7 @@ func (l *Layout) EnsurePluginStorage() error {
 		filepath.Join(root, "cache"),
 		filepath.Join(root, "temporary"),
 		filepath.Join(root, "quarantine"),
+		filepath.Join(root, "runtime"),
 	} {
 		if err := l.ensureDirectory(path); err != nil {
 			return err
@@ -301,7 +302,7 @@ func (l *Layout) ResolvePluginStoragePath(relativePath string) (string, error) {
 		return "", ErrInvalidPath
 	}
 	switch parts[0] {
-	case "installed", "data", "cache", "temporary", "quarantine":
+	case "installed", "data", "cache", "temporary", "quarantine", "runtime":
 	default:
 		return "", ErrInvalidPath
 	}
