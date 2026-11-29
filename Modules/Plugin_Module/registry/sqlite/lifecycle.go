@@ -344,7 +344,7 @@ func (r *LifecycleRepository) CommitRuntimeState(
 				return lifePersist("check prior runtime Start operations", err)
 			}
 			observationEligible := committed.RuntimeObservation == domain.RuntimeObservationStopped ||
-				committed.RuntimeObservation == domain.RuntimeObservationFailed ||
+				(committed.RuntimeObservation == domain.RuntimeObservationFailed && priorStarts == 0) ||
 				(committed.RuntimeObservation == domain.RuntimeObservationUnknown && priorStarts == 0)
 			if committed.DesiredState != domain.LifecycleDesiredStateEnabled ||
 				committed.SelectedVersion != op.PluginVersion || !observationEligible ||
@@ -385,7 +385,7 @@ func (r *LifecycleRepository) CommitRuntimeState(
 				committed.RuntimeObservation == domain.RuntimeObservationStarting ||
 				committed.RuntimeObservation == domain.RuntimeObservationStopping ||
 				committed.RuntimeIntent == domain.RuntimeIntentStarted ||
-				(committed.RuntimeObservation == domain.RuntimeObservationUnknown && priorStarts > 0) {
+				(priorStarts > 0 && committed.RuntimeObservation != domain.RuntimeObservationStopped) {
 				return lifecycle.ErrRecoveryRequired
 			}
 		}
