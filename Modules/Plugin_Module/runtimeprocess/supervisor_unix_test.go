@@ -1,0 +1,142 @@
+//go:build linux || darwin
+
+package runtimeprocess
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"pride-plugin-module/domain"
+	"pride-plugin-module/lifecycle"
+)
+
+func testLaunchRequest(t *testing.T, executable string, operationID, instanceID string) LaunchRequest {
+	t.Helper()
+	data, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(data)
+	return LaunchRequest{
+		OperationID: operationID,
+		Identity: lifecycle.RuntimeIdentity{
+			InstanceID: instanceID,
+			Artifact: lifecycle.RuntimeArtifact{
+				PluginID: domain.PluginID("example.worker"),
+				PluginVersion: "1.0.0",
+				SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			},
+		},
+		ExecutablePath: executable,
+		ExecutableSHA256: hex.EncodeToString(digest[:]),
+		WorkingDirectory: t.TempDir(),
+		IPCEndpoint: filepath.Join(t.TempDir(), "worker.sock"),
+	}
+}
+
+func TestRingBufferRetainsNewestBytesAndCountsTruncation(t *testing.T) {
+	buffer := newRingBuffer(4)
+	if n, err := buffer.Write([]byte("abcdef")); err != nil || n != 6 {
+		t.Fatalf("Write() = (%d, %v)", n, err)
+	}
+	got := buffer.Snapshot()
+	if string(got.Data) != "cdef" || got.Truncated != 2 {
+		t.Fatalf("snapshot = %q truncated=%d", got.Data, got.Truncated)
+	}
+}
+
+func TestSupervisorLaunchIsIdempotentAndReapsProcess(t *testing.T) {
+	executable, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true executable unavailable: %v", err)
+	}
+	supervisor := NewSupervisor()
+	request := testLaunchRequest(t, executable, "operation-true", "instance-true")
+	process, err := supervisor.Launch(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := supervisor.Launch(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replayed != process {
+		t.Fatal("idempotent launch did not return the existing process")
+	}
+	select {
+	case <-process.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker process did not exit")
+	}
+	if err := process.WaitError(); err != nil {
+		t.Fatalf("worker exit error = %v", err)
+	}
+	if err := supervisor.Forget(request.Identity); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSupervisorRejectsOperationIDReuseAndExecutableTampering(t *testing.T) {
+	executable, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true executable unavailable: %v", err)
+	}
+	supervisor := NewSupervisor()
+	request := testLaunchRequest(t, executable, "operation-conflict", "instance-one")
+	other := request
+	other.Identity.InstanceID = "instance-two"
+	if _, err := supervisor.Launch(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := supervisor.Launch(context.Background(), other); err != ErrOperationConflict {
+		t.Fatalf("operation reuse error = %v, want ErrOperationConflict", err)
+	}
+	if err := supervisor.Terminate(context.Background(), request.Identity); err != nil {
+		t.Fatal(err)
+	}
+	if err := supervisor.Forget(request.Identity); err != nil {
+		t.Fatal(err)
+	}
+
+	request = testLaunchRequest(t, executable, "operation-tamper", "instance-tamper")
+	request.ExecutableSHA256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if _, err := supervisor.Launch(context.Background(), request); err != ErrInvalidLaunchRequest {
+		t.Fatalf("tampered executable error = %v, want ErrInvalidLaunchRequest", err)
+	}
+}
+
+func TestSupervisorTerminatesOwnedProcessGroupAndBoundsOutput(t *testing.T) {
+	executable, err := exec.LookPath("yes")
+	if err != nil {
+		t.Skipf("yes executable unavailable: %v", err)
+	}
+	supervisor := NewSupervisor()
+	request := testLaunchRequest(t, executable, "operation-yes", "instance-yes")
+	process, err := supervisor.Launch(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for process.Stdout().Truncated == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := supervisor.Terminate(context.Background(), request.Identity); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := process.WaitError(); !ok {
+		t.Fatal("process was not reaped after termination")
+	}
+	output := process.Stdout()
+	if len(output.Data) > MaxCapturedOutputBytes || output.Truncated == 0 {
+		t.Fatalf("stdout was not bounded: bytes=%d truncated=%d", len(output.Data), output.Truncated)
+	}
+	if err := supervisor.Forget(request.Identity); err != nil {
+		t.Fatal(err)
+	}
+}
