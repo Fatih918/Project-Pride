@@ -63,6 +63,9 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 	if err := a.supervisor.Authenticate(ctx, request.OperationID, request.Identity, listener); err != nil {
+		// Release only a process record whose OS process is confirmed exited.
+		// Ambiguous/live workers remain owned by the supervisor for recovery.
+		_ = a.supervisor.Forget(request.Identity)
 		return lifecycle.RuntimeInstance{}, classifyRuntimeError(err, lifecycle.RuntimeFailureHandshakeRejected)
 	}
 	select {
@@ -84,7 +87,7 @@ func (a *RuntimePortAdapter) Stop(ctx context.Context, request lifecycle.Runtime
 		return domain.RuntimeObservationUnknown, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 	}
 	if err := a.preparation.ReleaseWorker(ctx, request.Identity); err != nil {
-		return domain.RuntimeObservationStopped, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureUnavailable, Retryable: true}
+		return domain.RuntimeObservationUnknown, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 	}
 	return domain.RuntimeObservationStopped, nil
 }
