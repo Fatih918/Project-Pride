@@ -44,6 +44,22 @@ func (s *Supervisor) GracefulShutdown(ctx context.Context, request lifecycle.Run
 	default:
 	}
 
+	identity := runtimeipc.RuntimeIdentity{
+		PluginID:       string(request.Identity.Artifact.PluginID),
+		PluginVersion:  request.Identity.Artifact.PluginVersion,
+		InstanceID:     request.Identity.InstanceID,
+		ArtifactSHA256: request.Identity.Artifact.SHA256,
+	}
+	message := runtimeipc.Message{
+		ProtocolVersion: runtimeipc.ProtocolVersion,
+		Type:            runtimeipc.MessageShutdown,
+		RequestID:       request.OperationID,
+		Identity:        &identity,
+	}
+	if err := message.Validate(); err != nil {
+		return ErrInvalidLaunchRequest
+	}
+
 	process.mu.RLock()
 	connection := process.ipcConn
 	ready := process.ready
@@ -73,24 +89,15 @@ func (s *Supervisor) GracefulShutdown(ctx context.Context, request lifecycle.Run
 		return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 	}
 
-	identity := runtimeipc.RuntimeIdentity{
-		PluginID:       string(request.Identity.Artifact.PluginID),
-		PluginVersion:  request.Identity.Artifact.PluginVersion,
-		InstanceID:     request.Identity.InstanceID,
-		ArtifactSHA256: request.Identity.Artifact.SHA256,
-	}
-	message := runtimeipc.Message{
-		ProtocolVersion: runtimeipc.ProtocolVersion,
-		Type:            runtimeipc.MessageShutdown,
-		RequestID:       request.OperationID,
-		Identity:        &identity,
-	}
 	if err := runtimeipc.WriteMessage(connection, message); err != nil {
 		select {
 		case <-process.Done():
 			process.closeIPCConnection()
 			return nil
 		default:
+			if shutdownCtx.Err() != nil {
+				return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStopTimedOut, Retryable: true}
+			}
 			return lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 		}
 	}
