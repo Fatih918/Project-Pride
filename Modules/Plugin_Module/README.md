@@ -1,6 +1,19 @@
 # PRIDE Plugin Module
 
-**Status:** Increment 30 — authenticated Linux/macOS/Windows worker IPC transports, confined executable preparation, process-tree supervision, and host-side startup handshake orchestration are implemented. OS sandbox/resource enforcement and production host composition remain pending.
+**Status:** Increment 31 — authenticated Linux/macOS/Windows worker IPC transports, confined executable preparation, process-tree supervision, authenticated startup handshake, and bounded graceful shutdown are implemented. OS sandbox/resource enforcement and production host composition remain pending.
+
+## Increment 31 — Authenticated graceful worker shutdown
+
+- Added a host-side graceful shutdown operation over the retained authenticated IPC connection.
+- The host sends a versioned `shutdown` message bound to the stop operation ID and exact immutable runtime identity.
+- The worker response must be a valid `shutdown_ack` with the same protocol version, request ID, Plugin ID, immutable version, runtime instance ID, and verified artifact digest.
+- An acknowledgement is not treated as proof of termination: the supervisor waits for the owned OS process to exit before reporting success.
+- Shutdown waits are bounded to five seconds. A confirmed timeout returns the typed stop-timeout failure so the lifecycle RuntimeService can invoke its existing bounded forced-termination fallback.
+- Repeated requests with the same operation ID continue waiting without sending a second shutdown message; a conflicting operation after acknowledgement is classified as outcome-unknown.
+- Forced termination closes the retained IPC connection before terminating the owned process boundary. Confirmed process exit also releases the connection.
+- Tests cover valid acknowledgement plus process exit, timeout followed by forced termination, mismatched acknowledgement, and idempotent replay after exit.
+- This increment implements the process-supervisor operation only. It does not add production RuntimePort composition, a worker-side SDK shutdown loop, startup reattachment, or OS sandbox/resource quotas.
+
 
 The Plugin Module owns SDK-neutral installed Plugin records, local persistence, storage layout, and read-only discovery. The SDK integration adapter is isolated in the nested `sdkadapter` Go module.
 
