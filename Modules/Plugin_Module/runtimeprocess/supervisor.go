@@ -107,13 +107,13 @@ type processBoundary interface {
 }
 
 type Process struct {
-	identity lifecycle.RuntimeIdentity
-	command  *exec.Cmd
-	boundary processBoundary
-	stdout   *ringBuffer
-	stderr   *ringBuffer
-	done     chan struct{}
-	waitErr  error
+	identity    lifecycle.RuntimeIdentity
+	command     *exec.Cmd
+	boundary    processBoundary
+	stdout      *ringBuffer
+	stderr      *ringBuffer
+	done        chan struct{}
+	waitErr     error
 	mu          sync.RWMutex
 	handshakeMu sync.Mutex
 	ipcConn     IPCConn
