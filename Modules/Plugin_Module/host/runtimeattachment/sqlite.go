@@ -217,39 +217,39 @@ func scanRecord(row rowScanner) (Record, error) {
 		return Record{}, err
 	}
 	if pid.Valid {
-\t\trecord.Process.PID = pid.Int64
-\t}
+		record.Process.PID = pid.Int64
+	}
 	if processGeneration.Valid {
-\t\trecord.Process.ProcessGeneration = processGeneration.String
-\t}
+		record.Process.ProcessGeneration = processGeneration.String
+	}
 	if osIdentity.Valid {
-\t\trecord.Process.OSIdentity = osIdentity.String
-\t}
+		record.Process.OSIdentity = osIdentity.String
+	}
 	if executableIdentity.Valid {
-\t\trecord.Process.ExecutableIdentity = executableIdentity.String
-\t}
+		record.Process.ExecutableIdentity = executableIdentity.String
+	}
 	record.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
 	if err != nil {
-\t\treturn Record{}, ErrInvalidRecord
-\t}
+		return Record{}, ErrInvalidRecord
+	}
 	record.UpdatedAt, err = time.Parse(time.RFC3339Nano, updatedAt)
 	if err != nil || record.Validate() != nil {
-\t\treturn Record{}, ErrInvalidRecord
-\t}
+		return Record{}, ErrInvalidRecord
+	}
 	return record, nil
 }
 
 func nullablePID(v int64) any {
 	if v == 0 {
-\t\treturn nil
-\t}
+		return nil
+	}
 	return v
 }
 
 func nullableString(v string) any {
 	if v == "" {
-\t\treturn nil
-\t}
+		return nil
+	}
 	return v
 }
 
