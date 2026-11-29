@@ -335,6 +335,16 @@ func TestSchemaV3MigrationAddsDescriptorWithoutDroppingOperationRows(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`CREATE TABLE plugins (plugin_id TEXT PRIMARY KEY NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE installed_plugin_versions (
+		plugin_id TEXT NOT NULL,
+		version TEXT NOT NULL,
+		PRIMARY KEY (plugin_id, version)
+	)`); err != nil {
+		t.Fatal(err)
+	}
 	_, err = db.Exec(`CREATE TABLE plugin_installation_operations (
 		operation_id TEXT PRIMARY KEY NOT NULL,
 		plugin_id TEXT NOT NULL,
