@@ -28,20 +28,20 @@ const (
 var (
 	ErrInvalidLaunchRequest = errors.New("invalid Plugin worker launch request")
 	ErrUnsupportedPlatform  = errors.New("Plugin worker process supervision is unsupported on this platform")
-	ErrRuntimeAlreadyOwned = errors.New("runtime identity is already owned by another process")
-	ErrOperationConflict   = errors.New("worker launch operation conflicts with an existing operation")
-	ErrSupervisorCapacity  = errors.New("worker supervisor capacity reached")
-	ErrProcessNotRunning   = errors.New("Plugin worker process is not running")
-	ErrProcessStillRunning = errors.New("Plugin worker process is still running")
+	ErrRuntimeAlreadyOwned  = errors.New("runtime identity is already owned by another process")
+	ErrOperationConflict    = errors.New("worker launch operation conflicts with an existing operation")
+	ErrSupervisorCapacity   = errors.New("worker supervisor capacity reached")
+	ErrProcessNotRunning    = errors.New("Plugin worker process is not running")
+	ErrProcessStillRunning  = errors.New("Plugin worker process is still running")
 )
 
 type LaunchRequest struct {
-	OperationID     string
-	Identity        lifecycle.RuntimeIdentity
-	ExecutablePath  string
+	OperationID      string
+	Identity         lifecycle.RuntimeIdentity
+	ExecutablePath   string
 	ExecutableSHA256 string
 	WorkingDirectory string
-	IPCEndpoint     string
+	IPCEndpoint      string
 }
 
 func (r LaunchRequest) Validate() error {
@@ -63,7 +63,7 @@ type OutputSnapshot struct {
 }
 
 type ringBuffer struct {
-	mu        sync.Mutex
+	mu         sync.Mutex
 	data      []byte
 	start     int
 	size      int
@@ -139,7 +139,7 @@ type processRecord struct {
 
 type Supervisor struct {
 	mu        sync.Mutex
-	processes map[lifecycle.RuntimeIdentity]processRecord
+	processes  map[lifecycle.RuntimeIdentity]processRecord
 	operations map[string]lifecycle.RuntimeIdentity
 }
 
