@@ -24,7 +24,7 @@ const MaxWorkerExecutableBytes int64 = 128 * 1024 * 1024
 
 var (
 	ErrInvalidWorkerExecutable = errors.New("invalid Plugin worker executable")
-	ErrWorkerExecutableExists = errors.New("Plugin worker executable already prepared")
+	ErrWorkerExecutableExists  = errors.New("Plugin worker executable already prepared")
 )
 
 // PreparedWorkerExecutable identifies a private per-instance copy of the
