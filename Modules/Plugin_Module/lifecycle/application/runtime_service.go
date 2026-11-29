@@ -234,8 +234,11 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 		PluginVersion: operation.PluginVersion,
 		PermissionIDs: append([]string(nil), target.Target.PermissionIDs...),
 	})
-	if err != nil || decision.Validate() != nil {
+	if err != nil {
 		return Result{}, fail(failureRuntimeAuthorization, fmt.Errorf("%w: %v", lifecycle.ErrAuthorizationUnavailable, err))
+	}
+	if err := decision.Validate(); err != nil {
+		return Result{}, fail(failureRuntimeAuthorization, fmt.Errorf("%w: invalid decision", lifecycle.ErrAuthorizationUnavailable))
 	}
 	if err := s.repository.RecordAuthorization(ctx, request.OperationID, lease, decision); err != nil {
 		return Result{}, fail(failureRuntimeAuthorization, err)
