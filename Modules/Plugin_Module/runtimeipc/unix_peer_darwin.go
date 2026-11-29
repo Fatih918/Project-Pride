@@ -19,6 +19,12 @@ var (
 	ErrUnsupportedTransport = errors.New("runtime IPC transport is unsupported on this platform")
 )
 
+type PeerCredentials struct {
+	PID int
+	UID uint32
+	GID uint32
+}
+
 const (
 	darwinSOLocal       = 0
 	darwinLocalPeerCred = 1
