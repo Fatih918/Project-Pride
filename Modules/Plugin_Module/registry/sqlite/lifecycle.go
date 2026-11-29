@@ -37,7 +37,7 @@ func newLifecycleRepository(db *sql.DB, now func() time.Time) *LifecycleReposito
 	return &LifecycleRepository{db: db, now: now}
 }
 
-const lifecycleOperationSelect = "SELECT operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action, phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at FROM plugin_lifecycle_operations"
+const lifecycleOperationSelect = "SELECT operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action, phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at, runtime_instance_id, runtime_artifact_sha256 FROM plugin_lifecycle_operations"
 
 func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.LifecycleOperation, fingerprint string) (lifecycle.OperationReservation, error) {
 	if err := ctx.Err(); err != nil {
@@ -82,15 +82,17 @@ func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.Li
 	}
 
 	var selected string
-	err = tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id = ? AND selected = 1", string(op.PluginID)).Scan(&selected)
-	if errors.Is(err, sql.ErrNoRows) {
-		return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
-	}
-	if err != nil {
-		return lifecycle.OperationReservation{}, lifePersist("read selected installed version", err)
-	}
-	if selected != op.PluginVersion {
-		return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
+	if op.Action != domain.LifecycleActionStop {
+		err = tx.QueryRowContext(ctx, "SELECT version FROM installed_plugin_versions WHERE plugin_id = ? AND selected = 1", string(op.PluginID)).Scan(&selected)
+		if errors.Is(err, sql.ErrNoRows) {
+			return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
+		}
+		if err != nil {
+			return lifecycle.OperationReservation{}, lifePersist("read selected installed version", err)
+		}
+		if selected != op.PluginVersion {
+			return lifecycle.OperationReservation{}, lifecycle.ErrVersionNotSelected
+		}
 	}
 
 	now := r.now().UTC()
@@ -147,10 +149,12 @@ func (r *LifecycleRepository) ReserveOperation(ctx context.Context, op domain.Li
 	expires := now.Add(lifecycleLeaseDuration)
 	_, err = tx.ExecContext(ctx, `INSERT INTO plugin_lifecycle_operations (
 		operation_id, request_fingerprint, principal_id, plugin_id, plugin_version, action,
-		phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, 'REQUESTED', NULL, NULL, NULL, NULL, NULL, ?, ?)`,
+		phase, failure_code, decision_id, policy_revision, evaluated_at, reason_code, created_at, updated_at,
+		runtime_instance_id, runtime_artifact_sha256
+	) VALUES (?, ?, ?, ?, ?, ?, 'REQUESTED', NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)`,
 		op.OperationID, fingerprint, op.PrincipalID, string(op.PluginID), op.PluginVersion,
-		lifeActionName(op.Action), formatLifeTime(op.CreatedAt), formatLifeTime(op.UpdatedAt))
+		lifeActionName(op.Action), formatLifeTime(op.CreatedAt), formatLifeTime(op.UpdatedAt),
+		nullableLifeText(op.RuntimeInstanceID), nullableLifeText(op.RuntimeArtifactSHA256))
 	if err != nil {
 		return lifecycle.OperationReservation{}, lifePersist("insert operation", err)
 	}
@@ -365,7 +369,7 @@ func (r *LifecycleRepository) ListRecoveryCandidates(ctx context.Context, limit 
 	if limit < 1 || limit > 1000 {
 		return nil, fmt.Errorf("%w: recovery limit must be 1..1000", lifecycle.ErrPersistence)
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT o.operation_id, o.request_fingerprint, o.principal_id, o.plugin_id, o.plugin_version, o.action, o.phase, o.failure_code, o.decision_id, o.policy_revision, o.evaluated_at, o.reason_code, o.created_at, o.updated_at, l.expires_at
+	rows, err := r.db.QueryContext(ctx, `SELECT o.operation_id, o.request_fingerprint, o.principal_id, o.plugin_id, o.plugin_version, o.action, o.phase, o.failure_code, o.decision_id, o.policy_revision, o.evaluated_at, o.reason_code, o.created_at, o.updated_at, o.runtime_instance_id, o.runtime_artifact_sha256, l.expires_at
 		FROM plugin_lifecycle_operations o LEFT JOIN plugin_lifecycle_leases l ON l.operation_id=o.operation_id
 		WHERE o.phase IN ('REQUESTED','AUTHORIZED','APPLYING','RECOVERY_REQUIRED') ORDER BY o.created_at, o.operation_id LIMIT ?`, limit)
 	if err != nil {
@@ -449,8 +453,8 @@ type lifeScanner interface {
 func scanLifeOperation(row lifeScanner) (domain.LifecycleOperation, string, error) {
 	var op domain.LifecycleOperation
 	var fp, pluginID, action, phase, created, updated string
-	var failure, decision, policy, evaluated, reason sql.NullString
-	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated)
+	var failure, decision, policy, evaluated, reason, runtimeInstance, runtimeDigest sql.NullString
+	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated, &runtimeInstance, &runtimeDigest)
 	if err != nil {
 		return domain.LifecycleOperation{}, "", err
 	}
@@ -464,6 +468,7 @@ func scanLifeOperation(row lifeScanner) (domain.LifecycleOperation, string, erro
 		return op, "", err
 	}
 	op.FailureCode, op.DecisionID, op.PolicyRevision, op.ReasonCode = failure.String, decision.String, policy.String, reason.String
+	op.RuntimeInstanceID, op.RuntimeArtifactSHA256 = runtimeInstance.String, runtimeDigest.String
 	if evaluated.Valid {
 		op.EvaluatedAt, err = time.Parse(time.RFC3339Nano, evaluated.String)
 		if err != nil {
@@ -493,8 +498,8 @@ func scanLifeOperation(row lifeScanner) (domain.LifecycleOperation, string, erro
 func scanLifeOperationExpiry(row lifeScanner) (domain.LifecycleOperation, sql.NullString, error) {
 	var op domain.LifecycleOperation
 	var fp, pluginID, action, phase, created, updated string
-	var failure, decision, policy, evaluated, reason, expiry sql.NullString
-	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated, &expiry)
+	var failure, decision, policy, evaluated, reason, runtimeInstance, runtimeDigest, expiry sql.NullString
+	err := row.Scan(&op.OperationID, &fp, &op.PrincipalID, &pluginID, &op.PluginVersion, &action, &phase, &failure, &decision, &policy, &evaluated, &reason, &created, &updated, &runtimeInstance, &runtimeDigest, &expiry)
 	if err != nil {
 		return op, expiry, err
 	}
@@ -508,6 +513,7 @@ func scanLifeOperationExpiry(row lifeScanner) (domain.LifecycleOperation, sql.Nu
 		return op, expiry, err
 	}
 	op.FailureCode, op.DecisionID, op.PolicyRevision, op.ReasonCode = failure.String, decision.String, policy.String, reason.String
+	op.RuntimeInstanceID, op.RuntimeArtifactSHA256 = runtimeInstance.String, runtimeDigest.String
 	if evaluated.Valid {
 		op.EvaluatedAt, err = time.Parse(time.RFC3339Nano, evaluated.String)
 		if err != nil {
@@ -569,6 +575,10 @@ func parseLifeAction(v string) (domain.LifecycleAction, error) {
 		return domain.LifecycleActionEnable, nil
 	case "DISABLE":
 		return domain.LifecycleActionDisable, nil
+	case "START":
+		return domain.LifecycleActionStart, nil
+	case "STOP":
+		return domain.LifecycleActionStop, nil
 	default:
 		return 0, fmt.Errorf("unknown action %q", v)
 	}
@@ -579,6 +589,12 @@ func lifeActionName(v domain.LifecycleAction) string {
 	}
 	if v == domain.LifecycleActionDisable {
 		return "DISABLE"
+	}
+	if v == domain.LifecycleActionStart {
+		return "START"
+	}
+	if v == domain.LifecycleActionStop {
+		return "STOP"
 	}
 	return ""
 }
