@@ -266,6 +266,9 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 			ConfigurationRef: target.ConfigurationRef,
 			IsolationProfileRef: target.IsolationProfileRef,
 		}
+		if err := startRequest.Validate(); err != nil {
+			return Result{}, fail(failureRuntimeStart, err)
+		}
 		startCtx, cancel := context.WithTimeout(ctx, s.startTimeout)
 		instance, startErr := s.runtime.Start(startCtx, startRequest)
 		cancel()
@@ -290,17 +293,21 @@ func (s *RuntimeService) Execute(ctx context.Context, request Request) (result R
 	}
 
 	if activeIdentity != nil {
+		stopRequest := lifecycle.RuntimeStopRequest{OperationID: request.OperationID, Identity: *activeIdentity}
+		if err := stopRequest.Validate(); err != nil {
+			return Result{}, fail(failureRuntimeStop, err)
+		}
 		stopCtx, cancel := context.WithTimeout(ctx, s.stopTimeout)
-		observation, stopErr := s.runtime.Stop(stopCtx, lifecycle.RuntimeStopRequest{
-			OperationID: request.OperationID, Identity: *activeIdentity,
-		})
+		observation, stopErr := s.runtime.Stop(stopCtx, stopRequest)
 		cancel()
 		if stopErr != nil {
 			if isStopTimeout(stopErr, ctx) {
+				terminateRequest := lifecycle.RuntimeTerminateRequest{OperationID: request.OperationID, Identity: *activeIdentity}
+				if err := terminateRequest.Validate(); err != nil {
+					return Result{}, recover(failureRuntimeOutcomeUnknown, err)
+				}
 				killCtx, killCancel := context.WithTimeout(context.WithoutCancel(ctx), s.killTimeout)
-				observation, stopErr = s.runtime.Terminate(killCtx, lifecycle.RuntimeTerminateRequest{
-					OperationID: request.OperationID, Identity: *activeIdentity,
-				})
+				observation, stopErr = s.runtime.Terminate(killCtx, terminateRequest)
 				killCancel()
 			}
 			if stopErr != nil {
