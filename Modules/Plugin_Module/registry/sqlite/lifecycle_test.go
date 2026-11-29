@@ -161,7 +161,7 @@ func TestLifecycleRepositoryDisableRevokesRuntimeIntentWithoutFabricatingObserva
 }
 
 func TestLifecycleRepositoryRuntimeStartAndStopAreDurableAndFenced(t *testing.T) {
-	repository, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
+	_, adapter, pluginID, clock, _ := setupLifecycleRepository(t)
 	ctx := context.Background()
 	now := clock()
 
