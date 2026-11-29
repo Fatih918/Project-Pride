@@ -371,7 +371,7 @@ func (r *LifecycleRepository) CommitRuntimeState(
 				committed.RuntimeIntent != domain.RuntimeIntentStopped {
 				return lifecycle.ErrInvalidTransition
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO plugin_runtime_instances (
+			_, err = tx.ExecContext(ctx, `INSERT INTO plugin_runtime_instances (
 				plugin_id, plugin_version, instance_id, artifact_sha256, created_at, updated_at
 			) VALUES (?, ?, ?, ?, ?, ?)`,
 				string(op.PluginID), op.PluginVersion, identity.InstanceID, identity.Artifact.SHA256,
