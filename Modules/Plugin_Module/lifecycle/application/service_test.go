@@ -103,6 +103,11 @@ func (s *repositoryStub) GetRuntimeIdentity(context.Context, domain.PluginID) (l
 	return *s.runtimeIdentity, nil
 }
 
+func (s *repositoryStub) HasPriorRuntimeStart(context.Context, domain.PluginID) (bool, error) {
+	s.events = append(s.events, "has-runtime-start")
+	return s.runtimeIdentity != nil || s.record.RuntimeIntent == domain.RuntimeIntentStarted, nil
+}
+
 func (s *repositoryStub) BindRuntimeIdentity(_ context.Context, _ string, _ lifecycle.OperationLease, identity lifecycle.RuntimeIdentity) error {
 	s.events = append(s.events, "bind-runtime")
 	if s.bindRuntimeErr != nil {
