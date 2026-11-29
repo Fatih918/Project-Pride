@@ -116,7 +116,7 @@ func TestPrepareWorkerExecutableCopiesVerifiedPackageEntryPoint(t *testing.T) {
 }
 
 func TestPrepareWorkerExecutableRejectsUnsafeEntryPoints(t *testing.T) {
-	adapter, artifactDirectory, packageRoot := setupWorkerExecutableStorage(t)
+	adapter, _, packageRoot := setupWorkerExecutableStorage(t)
 	runtimeDirectory, err := adapter.CreateRuntimeInstanceDirectory(context.Background(), "instance-unsafe")
 	if err != nil {
 		t.Fatal(err)
@@ -126,13 +126,12 @@ func TestPrepareWorkerExecutableRejectsUnsafeEntryPoints(t *testing.T) {
 		"bin\\worker", "bin//worker", "bin/./worker", "bin/worker?x=1",
 	} {
 		t.Run(entryPoint, func(t *testing.T) {
-			_, err := adapter.PrepareWorkerExecutable(context.Background(), artifactDirectory, entryPoint, runtimeDirectory)
+			_, err := adapter.PrepareWorkerExecutable(context.Background(), domain.PluginID("example.plugin"), "1.2.3", entryPoint, runtimeDirectory)
 			if !errors.Is(err, ErrInvalidWorkerExecutable) {
 				t.Fatalf("error = %v, want ErrInvalidWorkerExecutable", err)
 			}
 		})
 	}
-	_ = packageRoot
 }
 
 func TestPrepareWorkerExecutableRejectsSymlink(t *testing.T) {
