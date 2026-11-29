@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -37,6 +38,7 @@ type LaunchRequest struct {
 	OperationID     string
 	Identity        lifecycle.RuntimeIdentity
 	ExecutablePath  string
+	ExecutableSHA256 string
 	WorkingDirectory string
 	IPCEndpoint     string
 }
@@ -45,6 +47,7 @@ func (r LaunchRequest) Validate() error {
 	if strings.TrimSpace(r.OperationID) == "" || len(r.OperationID) > 128 ||
 		r.Identity.Validate() != nil ||
 		!filepath.IsAbs(r.ExecutablePath) || filepath.Clean(r.ExecutablePath) != r.ExecutablePath ||
+		len(r.ExecutableSHA256) != 64 || strings.ToLower(r.ExecutableSHA256) != r.ExecutableSHA256 ||
 		!filepath.IsAbs(r.WorkingDirectory) || filepath.Clean(r.WorkingDirectory) != r.WorkingDirectory ||
 		r.IPCEndpoint == "" || len(r.IPCEndpoint) > 240 ||
 		strings.ContainsAny(r.IPCEndpoint, "\x00\\r\\n") {
@@ -281,7 +284,7 @@ func validateLaunchFiles(request LaunchRequest) error {
 	if executable.Size() <= 0 || executable.Size() > 128*1024*1024 {
 		return ErrInvalidLaunchRequest
 	}
-	if executable.Mode().Perm()&0o111 == 0 && os.PathSeparator != '\\\\' {
+	if executable.Mode().Perm()&0o111 == 0 && runtime.GOOS != "windows" {
 		return ErrInvalidLaunchRequest
 	}
 	file, err := os.Open(request.ExecutablePath)
@@ -293,7 +296,7 @@ func validateLaunchFiles(request LaunchRequest) error {
 	if _, err := io.CopyN(hasher, file, executable.Size()); err != nil && err != io.EOF {
 		return ErrInvalidLaunchRequest
 	}
-	if hex.EncodeToString(hasher.Sum(nil)) != request.Identity.Artifact.SHA256 {
+	if hex.EncodeToString(hasher.Sum(nil)) != request.ExecutableSHA256 {
 		return ErrInvalidLaunchRequest
 	}
 	return nil
