@@ -60,7 +60,7 @@ func ListenWindowsPeer(name string) (*WindowsPeerListener, error) {
 		return nil, fmt.Errorf("build named-pipe security descriptor: %w", err)
 	}
 	attributes := windows.SecurityAttributes{
-		Length:             uint32(unsafe.Sizeof(windows.SECURITY_ATTRIBUTES{})),
+		Length:             uint32(unsafe.Sizeof(windows.SecurityAttributes{})),
 		SecurityDescriptor: security,
 	}
 	namePtr, err := windows.UTF16PtrFromString(name)
@@ -127,7 +127,7 @@ func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*
 				}
 				break
 			}
-			if result != windows.WAIT_TIMEOUT {
+			if result != uint32(windows.WAIT_TIMEOUT) {
 				return nil, fmt.Errorf("unexpected named-pipe wait result: %d", result)
 			}
 		}
@@ -231,7 +231,7 @@ func currentUserSID() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return user.User.Sid.String()
+	return user.User.Sid.String(), nil
 }
 
 func validWindowsPipeName(name string) bool {
