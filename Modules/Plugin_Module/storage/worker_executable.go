@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"pride-plugin-module/domain"
 )
 
 const MaxWorkerExecutableBytes int64 = 128 * 1024 * 1024
@@ -72,7 +74,8 @@ func (a *Adapter) CreateRuntimeInstanceDirectory(ctx context.Context, instanceID
 // package metadata and never overwrites an existing prepared executable.
 func (a *Adapter) PrepareWorkerExecutable(
 	ctx context.Context,
-	artifactDirectory string,
+	pluginID domain.PluginID,
+	pluginVersion string,
 	entryPoint string,
 	runtimeDirectory string,
 ) (PreparedWorkerExecutable, error) {
@@ -81,6 +84,10 @@ func (a *Adapter) PrepareWorkerExecutable(
 	}
 	if a == nil || a.layout == nil || a.root == nil {
 		return PreparedWorkerExecutable{}, ErrInvalidPath
+	}
+	artifactDirectory, err := a.layout.RelativeInstalledVersionPath(string(pluginID), pluginVersion)
+	if err != nil {
+		return PreparedWorkerExecutable{}, err
 	}
 	if err := a.validateInstalledArtifactDirectory(artifactDirectory); err != nil {
 		return PreparedWorkerExecutable{}, err
