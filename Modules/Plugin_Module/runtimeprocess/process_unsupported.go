@@ -10,6 +10,6 @@ func configureProcess(*exec.Cmd) error {
 	return ErrUnsupportedPlatform
 }
 
-func terminateProcess(*exec.Cmd) error {
-	return ErrUnsupportedPlatform
+func attachProcessBoundary(*exec.Cmd) (processBoundary, error) {
+	return nil, ErrUnsupportedPlatform
 }
