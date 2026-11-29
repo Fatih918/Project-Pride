@@ -14,8 +14,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+var (
+	ErrPeerAuthentication   = errors.New("runtime IPC peer authentication failed")
+	ErrUnsupportedTransport = errors.New("runtime IPC transport is unsupported on this platform")
+)
+
 const (
-	darwinSOLocal      = 0
+	darwinSOLocal       = 0
 	darwinLocalPeerCred = 1
 	darwinLocalPeerPID  = 2
 )
@@ -192,5 +197,3 @@ func darwinPeerCredentials(conn *net.UnixConn) (PeerCredentials, error) {
 	}
 	return PeerCredentials{PID: pid, UID: uint32(uid), GID: uint32(gid)}, nil
 }
-
-var _ = errors.Is
