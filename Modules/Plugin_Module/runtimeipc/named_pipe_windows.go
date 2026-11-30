@@ -57,7 +57,7 @@ func ListenWindowsPeer(name string) (*WindowsPeerListener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve current Windows user: %w", err)
 	}
-	security, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;" + sid + ")"")
+	security, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;" + sid + ")")
 	if err != nil {
 		return nil, fmt.Errorf("build named-pipe security descriptor: %w", err)
 	}
