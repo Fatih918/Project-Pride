@@ -84,7 +84,7 @@ The proposed contract is:
 - The record contains no credentials, tokens, secrets, or authorization grants.
 - The bootstrap validates the record's schema, identity, path confinement, payload file identity, and digest before activation.
 - The payload path must resolve beneath the exact verified installed-version root or a host-created immutable runtime copy. Symlinks, traversal, special files, and digest mismatch fail closed.
-- The bootstrap configuration is not writable by the Plugin payload.
+- The bootstrap configuration is not exposed in the Plugin payload's working directory or inherited handles. The bootstrap consumes it before activation and removes it from payload-visible storage; if the platform cannot enforce that boundary, use a restricted identity or protected handle rather than relying on same-user file mode bits.
 - The bootstrap does not interpret Manifest fields as arbitrary arguments or environment instructions.
 
 The final serialization format and filesystem ownership/ACL details must be specified in the implementation contract before code is enabled.
