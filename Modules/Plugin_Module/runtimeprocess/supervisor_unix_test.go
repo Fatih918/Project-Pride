@@ -89,22 +89,44 @@ func TestSupervisorLaunchIsIdempotentAndReapsProcess(t *testing.T) {
 }
 
 func TestSupervisorRejectsOperationIDReuseAndExecutableTampering(t *testing.T) {
-	executable, err := exec.LookPath("true")
+	// This test must terminate a live process. A fast-exiting executable such
+	// as "true" can exit before Terminate signals its process group, making
+	// the test race with the supervisor's Wait goroutine on macOS.
+	executable, err := exec.LookPath("yes")
 	if err != nil {
-		t.Skipf("true executable unavailable: %v", err)
+		t.Skipf("yes executable unavailable: %v", err)
 	}
 	supervisor := NewSupervisor()
 	request := testLaunchRequest(t, executable, "operation-conflict", "instance-one")
 	other := request
 	other.Identity.InstanceID = "instance-two"
-	if _, err := supervisor.Launch(context.Background(), request); err != nil {
+	process, err := supervisor.Launch(context.Background(), request)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := supervisor.Launch(context.Background(), other); err != ErrOperationConflict {
 		t.Fatalf("operation reuse error = %v, want ErrOperationConflict", err)
 	}
+
+	// Wait until the worker is demonstrably running before testing group
+	// termination, rather than racing process startup or immediate exit.
+	deadline := time.Now().Add(3 * time.Second)
+	for len(process.Stdout().Data) == 0 && time.Now().Before(deadline) {
+		select {
+		case <-process.Done():
+			t.Fatal("worker exited before termination test")
+		default:
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if len(process.Stdout().Data) == 0 {
+		t.Fatal("worker did not produce output before termination")
+	}
 	if err := supervisor.Terminate(context.Background(), request.Identity); err != nil {
 		t.Fatal(err)
+	}
+	if _, ok := process.WaitError(); !ok {
+		t.Fatal("process was not reaped after termination")
 	}
 	if err := supervisor.Forget(request.Identity); err != nil {
 		t.Fatal(err)
