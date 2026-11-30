@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -34,6 +35,9 @@ type UnixPeerListener struct {
 	listener   *net.UnixListener
 	path       string
 	socketInfo os.FileInfo
+	acceptMu   sync.Mutex
+	mu         sync.Mutex
+	closed     bool
 }
 
 func ListenUnixPeer(path string) (*UnixPeerListener, error) {
@@ -89,9 +93,22 @@ func ListenUnixPeer(path string) (*UnixPeerListener, error) {
 }
 
 func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPeerConn, error) {
-	if l == nil || l.listener == nil || ctx == nil || expectedPID <= 0 {
+	if l == nil || ctx == nil || expectedPID <= 0 {
 		return nil, ErrInvalidMessage
 	}
+	// net.UnixListener deadlines are shared by all Accept calls. Serialize
+	// accepts so one caller cannot change another caller's deadline.
+	l.acceptMu.Lock()
+	defer l.acceptMu.Unlock()
+
+	l.mu.Lock()
+	if l.closed || l.listener == nil {
+		l.mu.Unlock()
+		return nil, net.ErrClosed
+	}
+	listener := l.listener
+	l.mu.Unlock()
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -100,10 +117,10 @@ func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPe
 		if contextDeadline, ok := ctx.Deadline(); ok && contextDeadline.Before(deadline) {
 			deadline = contextDeadline
 		}
-		if err := l.listener.SetDeadline(deadline); err != nil {
+		if err := listener.SetDeadline(deadline); err != nil {
 			return nil, fmt.Errorf("set IPC accept deadline: %w", err)
 		}
-		conn, err := l.listener.AcceptUnix()
+		conn, err := listener.AcceptUnix()
 		if err != nil {
 			if networkErr, ok := err.(net.Error); ok && networkErr.Timeout() {
 				continue
@@ -114,23 +131,33 @@ func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPe
 			return nil, fmt.Errorf("accept runtime IPC peer: %w", err)
 		}
 		credentials, err := unixPeerCredentials(conn)
-		if err != nil {
+		if err != nil || credentials.PID != expectedPID || credentials.UID != uint32(os.Getuid()) {
+			// A rejected local client must not consume the persistent endpoint.
 			_ = conn.Close()
-			return nil, err
-		}
-		if credentials.PID != expectedPID || credentials.UID != uint32(os.Getuid()) {
-			_ = conn.Close()
-			return nil, ErrPeerAuthentication
+			continue
 		}
 		return &UnixPeerConn{Conn: conn, Peer: credentials}, nil
 	}
 }
 
 func (l *UnixPeerListener) Close() error {
-	if l == nil || l.listener == nil {
+	if l == nil {
 		return nil
 	}
-	err := l.listener.Close()
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		return nil
+	}
+	l.closed = true
+	listener := l.listener
+	l.mu.Unlock()
+	if listener == nil {
+		return nil
+	}
+	// Closing the net listener unblocks a pending Accept without waiting for
+	// acceptMu, which is held by the blocked accept operation.
+	err := listener.Close()
 	current, statErr := os.Lstat(l.path)
 	if statErr == nil && os.SameFile(current, l.socketInfo) {
 		if removeErr := os.Remove(l.path); err == nil {
