@@ -68,7 +68,7 @@ func TestUnixPeerTransportRejectsUnexpectedPID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
@@ -82,11 +82,150 @@ func TestUnixPeerTransportRejectsUnexpectedPID(t *testing.T) {
 	_ = client.Conn.Close()
 	select {
 	case err := <-result:
-		if !errors.Is(err, ErrPeerAuthentication) {
-			t.Fatalf("expected peer authentication error, got %v", err)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected listener to keep waiting after rejecting peer, got %v", err)
 		}
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
+	}
+}
+
+func TestUnixPeerListenerAcceptsRepeatedConnections(t *testing.T) {
+	directory := shortUnixPeerTempDir(t)
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "worker.sock")
+	listener, err := ListenUnixPeer(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	for attempt := 0; attempt < 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		accepted := make(chan *UnixPeerConn, 1)
+		acceptErr := make(chan error, 1)
+		go func() {
+			connection, err := listener.Accept(ctx, os.Getpid())
+			if err != nil {
+				acceptErr <- err
+				return
+			}
+			accepted <- connection
+		}()
+		client, err := DialUnixPeer(ctx, path, os.Getpid())
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		select {
+		case server := <-accepted:
+			_ = server.Conn.Close()
+		case err := <-acceptErr:
+			_ = client.Conn.Close()
+			cancel()
+			t.Fatal(err)
+		case <-ctx.Done():
+			_ = client.Conn.Close()
+			cancel()
+			t.Fatal(ctx.Err())
+		}
+		_ = client.Conn.Close()
+		cancel()
+	}
+}
+
+func TestUnixPeerListenerRejectsPeerWithoutConsumingEndpoint(t *testing.T) {
+	directory := shortUnixPeerTempDir(t)
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "worker.sock")
+	listener, err := ListenUnixPeer(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	badCtx, cancelBad := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	badResult := make(chan error, 1)
+	go func() {
+		_, err := listener.Accept(badCtx, os.Getpid()+1)
+		badResult <- err
+	}()
+	badClient, err := DialUnixPeer(badCtx, path, os.Getpid())
+	if err != nil {
+		cancelBad()
+		t.Fatal(err)
+	}
+	_ = badClient.Conn.Close()
+	select {
+	case err := <-badResult:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			cancelBad()
+			t.Fatalf("expected rejected peer to leave listener waiting, got %v", err)
+		}
+	case <-badCtx.Done():
+		if !errors.Is(badCtx.Err(), context.DeadlineExceeded) {
+			cancelBad()
+			t.Fatal(badCtx.Err())
+		}
+	}
+	cancelBad()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	accepted := make(chan *UnixPeerConn, 1)
+	acceptErr := make(chan error, 1)
+	go func() {
+		connection, err := listener.Accept(ctx, os.Getpid())
+		if err != nil {
+			acceptErr <- err
+			return
+		}
+		accepted <- connection
+	}()
+	client, err := DialUnixPeer(ctx, path, os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Conn.Close()
+	select {
+	case server := <-accepted:
+		_ = server.Conn.Close()
+	case err := <-acceptErr:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestUnixPeerListenerCloseUnblocksAccept(t *testing.T) {
+	directory := shortUnixPeerTempDir(t)
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := ListenUnixPeer(filepath.Join(directory, "worker.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := listener.Accept(context.Background(), os.Getpid())
+		result <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("Accept() unexpectedly succeeded after listener close")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close() did not unblock Accept()")
 	}
 }
 
