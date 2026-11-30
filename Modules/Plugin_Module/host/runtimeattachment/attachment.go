@@ -63,7 +63,7 @@ func (p ProcessLocator) Validate(required bool) error {
 	if empty && !required {
 		return nil
 	}
-	if p.PID <= 0 || p.PID > 1<<31-1 ||
+	if p.PID <= 0 || p.PID > 1<<32-1 ||
 		strings.TrimSpace(p.ProcessGeneration) == "" || len(p.ProcessGeneration) > 256 ||
 		strings.TrimSpace(p.OSIdentity) == "" || len(p.OSIdentity) > 256 ||
 		strings.TrimSpace(p.ExecutableIdentity) == "" || len(p.ExecutableIdentity) > 512 {
