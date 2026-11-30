@@ -22,6 +22,7 @@ var (
 	errPipeClientDisconnected    = errors.New("runtime IPC named-pipe client disconnected before accept")
 	pipeNamePattern              = regexp.MustCompile(`^\\\\\.\\pipe\\pride-plugin-[A-Za-z0-9._-]{16,96}$`)
 )
+
 const (
 	pipeBufferBytes       = MaxFrameBytes + 4
 	pipePollMillis        = 50
@@ -147,7 +148,9 @@ func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*
 
 		var peerPID uint32
 		if err := windows.GetNamedPipeClientProcessId(handle, &peerPID); err != nil || peerPID == 0 || peerPID != expectedPID {
-			if disconnectErr := windows.DisconnectNamedPipe(handle); disconnectErr != nil && !errors.Is(disconnectErr, windows.ERROR_PIPE_NOT_CONNECTED) {
+			if disconnectErr := windows.DisconnectNamedPipe(handle); disconnectErr != nil &&
+				!errors.Is(disconnectErr, windows.ERROR_PIPE_NOT_CONNECTED) &&
+				!errors.Is(disconnectErr, windows.ERROR_NO_DATA) {
 				l.mu.Lock()
 				closed := l.closed
 				l.mu.Unlock()
