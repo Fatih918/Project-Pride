@@ -82,13 +82,9 @@ func TestUnixPeerTransportRejectsUnexpectedPID(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = client.Conn.Close()
-	select {
-	case err := <-result:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("expected listener to keep waiting after rejecting peer, got %v", err)
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+	err = <-result
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected listener to keep waiting after rejecting peer, got %v", err)
 	}
 }
 
