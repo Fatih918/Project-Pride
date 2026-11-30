@@ -189,7 +189,6 @@ func inspectDarwinExecutable(pid int) (darwinExecutableIdentity, error) {
 	return darwinExecutableIdentity{identity: identity, digest: digest}, nil
 }
 
- 
 // readDarwinExecutablePath reads the executable pathname from the kernel's
 // KERN_PROCARGS2 process argument buffer. kern.proc.pathname is not a
 // supported sysctl on macOS.
