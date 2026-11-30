@@ -105,6 +105,15 @@ func TestWindowsPeerTransportRejectsUnexpectedServerPID(t *testing.T) {
 	if !errors.Is(err, ErrWindowsPeerAuthentication) {
 		t.Fatalf("expected client-side server PID rejection, got %v", err)
 	}
+
+	// The rejected client closes immediately after its server-PID check. The
+	// listener must tolerate that abandoned connection and accept a valid one.
+	client, err := DialWindowsPeer(ctx, name, windows.GetCurrentProcessId())
+	if err != nil {
+		t.Fatalf("listener unavailable after rejected server PID: %v", err)
+	}
+	defer client.File.Close()
+
 	select {
 	case err := <-accepted:
 		if err != nil {
