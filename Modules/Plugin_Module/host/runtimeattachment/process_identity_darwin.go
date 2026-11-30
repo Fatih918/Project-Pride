@@ -122,11 +122,10 @@ func readDarwinProcessIdentity(pid int) (darwinProcessSnapshot, error) {
 		return darwinProcessSnapshot{}, errors.New("invalid Darwin boot time")
 	}
 
-	rawPath, err := unix.SysctlRaw("kern.proc.pathname", pid)
+	path, err := readDarwinExecutablePath(pid)
 	if err != nil {
 		return darwinProcessSnapshot{}, err
 	}
-	path := strings.TrimRight(string(rawPath), "\x00")
 	if path == "" || !filepath.IsAbs(path) || strings.IndexByte(path, 0) >= 0 {
 		return darwinProcessSnapshot{}, errors.New("invalid Darwin process executable path")
 	}
@@ -146,11 +145,10 @@ type darwinExecutableIdentity struct {
 }
 
 func inspectDarwinExecutable(pid int) (darwinExecutableIdentity, error) {
-	rawPath, err := unix.SysctlRaw("kern.proc.pathname", pid)
+	path, err := readDarwinExecutablePath(pid)
 	if err != nil {
 		return darwinExecutableIdentity{}, err
 	}
-	path := strings.TrimRight(string(rawPath), "\x00")
 	if path == "" || !filepath.IsAbs(path) || strings.IndexByte(path, 0) >= 0 {
 		return darwinExecutableIdentity{}, errors.New("invalid Darwin process executable path")
 	}
@@ -189,4 +187,30 @@ func inspectDarwinExecutable(pid int) (darwinExecutableIdentity, error) {
 	digest := hex.EncodeToString(hasher.Sum(nil))
 	identity := fmt.Sprintf("%d:%d:%d:%s", pathStat.Dev, pathStat.Ino, pathStat.Gen, digest)
 	return darwinExecutableIdentity{identity: identity, digest: digest}, nil
+}
+
+ 
+// readDarwinExecutablePath reads the executable pathname from the kernel's
+// KERN_PROCARGS2 process argument buffer. kern.proc.pathname is not a
+// supported sysctl on macOS.
+func readDarwinExecutablePath(pid int) (string, error) {
+	args, err := unix.SysctlRaw("kern.procargs2", pid)
+	if err != nil {
+		return "", err
+	}
+	if len(args) <= 4 {
+		return "", errors.New("Darwin process argument buffer is truncated")
+	}
+	// KERN_PROCARGS2 begins with argc (native int32), followed by the
+	// executable path as a NUL-terminated string.
+	pathBytes := args[4:]
+	end := strings.IndexByte(string(pathBytes), 0)
+	if end <= 0 {
+		return "", errors.New("Darwin executable path is missing")
+	}
+	path := string(pathBytes[:end])
+	if !filepath.IsAbs(path) || strings.IndexByte(path, 0) >= 0 {
+		return "", errors.New("invalid Darwin process executable path")
+	}
+	return path, nil
 }
