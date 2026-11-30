@@ -92,6 +92,13 @@ func TestWindowsPeerTransportRejectsUnexpectedServerPID(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	_, err = DialWindowsPeer(ctx, name, windows.GetCurrentProcessId()+1)
+	if !errors.Is(err, ErrWindowsPeerAuthentication) {
+		t.Fatalf("expected client-side server PID rejection, got %v", err)
+	}
+
+	// Start accepting only after the rejected client has already closed. This
+	// exercises ConnectNamedPipe's ERROR_NO_DATA abandoned-client path.
 	accepted := make(chan error, 1)
 	go func() {
 		conn, err := listener.Accept(ctx, windows.GetCurrentProcessId())
@@ -101,10 +108,13 @@ func TestWindowsPeerTransportRejectsUnexpectedServerPID(t *testing.T) {
 		accepted <- err
 	}()
 
-	_, err = DialWindowsPeer(ctx, name, windows.GetCurrentProcessId()+1)
-	if !errors.Is(err, ErrWindowsPeerAuthentication) {
-		t.Fatalf("expected client-side server PID rejection, got %v", err)
+	// The listener must tolerate the abandoned connection and accept a valid one.
+	client, err := DialWindowsPeer(ctx, name, windows.GetCurrentProcessId())
+	if err != nil {
+		t.Fatalf("listener unavailable after rejected server PID: %v", err)
 	}
+	defer client.File.Close()
+
 	select {
 	case err := <-accepted:
 		if err != nil {
