@@ -1,9 +1,9 @@
 # Plugin Dormant Worker Bootstrap Architecture Decision Review
 
 **Document ID:** PLR-DR-003  
-**Status:** Proposed — owner decision required  
+**Status:** Accepted — superseded by PLR-ADR-0008  
 **Date:** 2026-11-30  
-**Related:** PLR-ADR-0003, PLR-ADR-0005, PLR-ADR-0006, PLR-ADR-0007
+**Related:** PLR-ADR-0003, PLR-ADR-0005, PLR-ADR-0006, PLR-ADR-0007, PLR-ADR-0008
 
 ## 1. Purpose
 
@@ -199,6 +199,8 @@ Passing these tests is necessary but not sufficient: the complete host resource-
 8. Add cross-platform crash, disconnect, authorization, process-tree, and escape tests.
 9. Keep production activation disabled until all PLR-ADR-0007 gates are met.
 
-## 12. Owner decisions required
+## 12. Decision outcome
 
-The owner should review W39–W48 as a coherent architecture set. In particular, W46 is a hard security gate: if a supported OS cannot prove child-tree containment and cleanup, that OS must remain unsupported for Plugin execution rather than silently weakening the boundary.
+The project owner accepted W39–W48 as one coherent architecture decision set on 2026-11-30. The accepted normative requirements are recorded in **PLR-ADR-0008 — Plugin Dormant Worker Bootstrap Architecture Decision Record**.
+
+W46 remains a hard security gate: if a supported OS cannot prove child-tree containment and cleanup, that OS remains unsupported for Plugin execution rather than silently weakening the boundary.
