@@ -15,8 +15,6 @@ import (
 	"syscall"
 )
 
-const maxExecutableBytes = 128 * 1024 * 1024
-
 type linuxProcessIdentity struct{}
 
 func NewProcessIdentityPort() ProcessIdentityPort {
@@ -206,12 +204,4 @@ func inspectLinuxExecutable(pid int) (linuxExecutableIdentity, error) {
 	digest := hex.EncodeToString(hasher.Sum(nil))
 	identity := fmt.Sprintf("%d:%d:%s", uint64(stat.Dev), stat.Ino, digest)
 	return linuxExecutableIdentity{identity: identity, digest: digest}, nil
-}
-
-func validSHA256(value string) bool {
-	if len(value) != 64 || strings.ToLower(value) != value {
-		return false
-	}
-	_, err := hex.DecodeString(value)
-	return err == nil
 }
