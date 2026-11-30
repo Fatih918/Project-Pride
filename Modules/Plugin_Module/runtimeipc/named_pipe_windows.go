@@ -226,6 +226,13 @@ func (l *WindowsPeerListener) Close() error {
 	if handle == 0 {
 		return nil
 	}
+	// Cancel a pending overlapped ConnectNamedPipe before closing the active
+	// instance so a blocked Accept can observe completion and release its event.
+	cancelErr := windows.CancelIoEx(handle, nil)
+	if cancelErr != nil && !errors.Is(cancelErr, windows.ERROR_NOT_FOUND) && !errors.Is(cancelErr, windows.ERROR_INVALID_HANDLE) {
+		_ = windows.CloseHandle(handle)
+		return cancelErr
+	}
 	err := windows.CloseHandle(handle)
 	if errors.Is(err, windows.ERROR_INVALID_HANDLE) {
 		return nil
