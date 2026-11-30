@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"strconv"
@@ -246,7 +247,7 @@ func TestWindowsPeerTransportCloseUnblocksAccept(t *testing.T) {
 	}
 	select {
 	case err := <-accepted:
-		if !errors.Is(err, netErrClosed()) {
+		if !errors.Is(err, net.ErrClosed) {
 			t.Fatalf("Accept() after Close() = %v, want closed listener", err)
 		}
 	case <-time.After(3 * time.Second):
@@ -257,9 +258,6 @@ func TestWindowsPeerTransportCloseUnblocksAccept(t *testing.T) {
 	}
 }
 
-func netErrClosed() error {
-	return errors.New("use net.ErrClosed")
-}
 
 func TestWindowsPeerTransportAcceptHonorsCancellation(t *testing.T) {
 	name := testPipeName(t)
