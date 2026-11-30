@@ -258,7 +258,6 @@ func TestWindowsPeerTransportCloseUnblocksAccept(t *testing.T) {
 	}
 }
 
-
 func TestWindowsPeerTransportAcceptHonorsCancellation(t *testing.T) {
 	name := testPipeName(t)
 	listener, err := ListenWindowsPeer(name)
