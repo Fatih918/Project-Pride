@@ -19,7 +19,27 @@ import (
 
 var (
 	ErrWindowsPeerAuthentication = errors.New("runtime IPC Windows peer authentication failed")
-	pipeNamePattern              = regexp.MustCompile(`^\\\\\.\\pipe\\pride-plugin-[A-Za-z0-9._-]{16,96}$`)
+	errPipeClientDisconnected    = errors.New("runtime IPC named-pipe client disconnected before accept")
+	pipeNamePattern              = regexp.MustCompile(`^\\\\\.\\pipe\\pride-plugin-[A-Za-z0-9._-]{16,96}//go:build windows
+
+package runtimeipc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+)
 )
 
 const (
@@ -119,6 +139,23 @@ func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*
 		l.mu.Unlock()
 
 		if err := connectNamedPipe(ctx, handle); err != nil {
+			if errors.Is(err, errPipeClientDisconnected) {
+				// A client may connect and close immediately after performing
+				// its own server-PID check. Treat that abandoned connection as
+				// transient and keep the stable listener available.
+				if disconnectErr := windows.DisconnectNamedPipe(handle); disconnectErr != nil &&
+					!errors.Is(disconnectErr, windows.ERROR_PIPE_NOT_CONNECTED) &&
+					!errors.Is(disconnectErr, windows.ERROR_NO_DATA) {
+					l.mu.Lock()
+					closed := l.closed
+					l.mu.Unlock()
+					if closed {
+						return nil, net.ErrClosed
+					}
+					return nil, fmt.Errorf("disconnect abandoned Plugin IPC client: %w", disconnectErr)
+				}
+				continue
+			}
 			l.mu.Lock()
 			closed := l.closed
 			l.mu.Unlock()
@@ -181,6 +218,9 @@ func connectNamedPipe(ctx context.Context, handle windows.Handle) error {
 	connectErr := windows.ConnectNamedPipe(handle, &overlapped)
 	if connectErr == windows.ERROR_PIPE_CONNECTED {
 		return nil
+	}
+	if errors.Is(connectErr, windows.ERROR_NO_DATA) {
+		return errPipeClientDisconnected
 	}
 	if connectErr != nil && connectErr != windows.ERROR_IO_PENDING {
 		return fmt.Errorf("accept Plugin IPC named pipe: %w", connectErr)
