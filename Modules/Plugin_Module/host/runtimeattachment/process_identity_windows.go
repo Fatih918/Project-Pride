@@ -152,10 +152,7 @@ func readWindowsProcessIdentity(process windows.Handle) (windowsProcessSnapshot,
 	if err != nil {
 		return windowsProcessSnapshot{}, err
 	}
-	sid, err := tokenUser.User.Sid.String()
-	if err != nil {
-		return windowsProcessSnapshot{}, err
-	}
+	sid := tokenUser.User.Sid.String()
 	if sid == "" || len(sid) > 256 {
 		return windowsProcessSnapshot{}, errors.New("invalid Windows process user SID")
 	}
@@ -269,7 +266,7 @@ func ensureWindowsProcessAlive(process windows.Handle) error {
 		return err
 	}
 	switch status {
-	case windows.WAIT_TIMEOUT:
+	case uint32(windows.WAIT_TIMEOUT):
 		return nil
 	case windows.WAIT_OBJECT_0:
 		return errWindowsProcessExited
