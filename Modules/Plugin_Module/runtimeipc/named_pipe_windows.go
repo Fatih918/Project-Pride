@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"regexp"
 	"strings"
@@ -22,8 +23,9 @@ var (
 )
 
 const (
-	pipeBufferBytes = MaxFrameBytes + 4
-	pipePollMillis  = 50
+	pipeBufferBytes       = MaxFrameBytes + 4
+	pipePollMillis        = 50
+	maxNamedPipeInstances = 255
 )
 
 // WindowsPeerConn is a byte-stream connection authenticated by Windows
@@ -33,15 +35,15 @@ type WindowsPeerConn struct {
 	PeerPID uint32
 }
 
-// WindowsPeerListener owns one host-created, single-instance named pipe.
-// A listener is intentionally single-accept: each runtime instance receives
-// a fresh unpredictable pipe name and exactly one authenticated connection.
+// WindowsPeerListener owns a stable host-created named-pipe endpoint. It keeps
+// one listening instance available and creates its replacement before handing
+// a successfully authenticated connection to the caller.
 type WindowsPeerListener struct {
+	acceptMu sync.Mutex
 	mu       sync.Mutex
 	name     string
 	handle   windows.Handle
 	security *windows.SECURITY_DESCRIPTOR
-	accepted bool
 	closed   bool
 }
 
@@ -59,102 +61,153 @@ func ListenWindowsPeer(name string) (*WindowsPeerListener, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build named-pipe security descriptor: %w", err)
 	}
+	listener := &WindowsPeerListener{name: name, security: security}
+	handle, err := listener.createInstance()
+	if err != nil {
+		return nil, err
+	}
+	listener.handle = handle
+	return listener, nil
+}
+
+func (l *WindowsPeerListener) createInstance() (windows.Handle, error) {
+	namePtr, err := windows.UTF16PtrFromString(l.name)
+	if err != nil {
+		return 0, fmt.Errorf("%w: invalid named-pipe name", ErrInvalidMessage)
+	}
 	attributes := windows.SecurityAttributes{
 		Length:             uint32(unsafe.Sizeof(windows.SecurityAttributes{})),
-		SecurityDescriptor: security,
-	}
-	namePtr, err := windows.UTF16PtrFromString(name)
-	if err != nil {
-		return nil, fmt.Errorf("%w: invalid named-pipe name", ErrInvalidMessage)
+		SecurityDescriptor: l.security,
 	}
 	handle, err := windows.CreateNamedPipe(
 		namePtr,
 		windows.PIPE_ACCESS_DUPLEX|windows.FILE_FLAG_OVERLAPPED,
 		windows.PIPE_TYPE_BYTE|windows.PIPE_READMODE_BYTE|windows.PIPE_WAIT|windows.PIPE_REJECT_REMOTE_CLIENTS,
-		1,
+		maxNamedPipeInstances,
 		pipeBufferBytes,
 		pipeBufferBytes,
 		0,
 		&attributes,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("create authenticated Plugin IPC named pipe: %w", err)
+		return 0, fmt.Errorf("create authenticated Plugin IPC named-pipe instance: %w", err)
 	}
-	return &WindowsPeerListener{name: name, handle: handle, security: security}, nil
+	return handle, nil
 }
 
-// Accept waits with context cancellation, then authenticates the exact worker
-// process ID reported by the kernel for the connected named-pipe client.
+// Accept waits for a connection from expectedPID. A client with a different
+// kernel-reported PID is disconnected and does not consume the stable endpoint.
+// Accept calls are serialized so exactly one instance is being handed off at a
+// time; a replacement instance is created before a successful return.
 func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*WindowsPeerConn, error) {
 	if l == nil || ctx == nil || expectedPID == 0 {
 		return nil, ErrInvalidMessage
 	}
-	l.mu.Lock()
-	if l.closed || l.accepted || l.handle == 0 {
-		l.mu.Unlock()
-		return nil, ErrUnsupportedTransport
-	}
-	handle := l.handle
-	l.mu.Unlock()
+	l.acceptMu.Lock()
+	defer l.acceptMu.Unlock()
 
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		l.mu.Lock()
+		if l.closed || l.handle == 0 {
+			l.mu.Unlock()
+			return nil, net.ErrClosed
+		}
+		handle := l.handle
+		l.mu.Unlock()
+
+		if err := connectNamedPipe(ctx, handle); err != nil {
+			l.mu.Lock()
+			closed := l.closed
+			l.mu.Unlock()
+			if closed {
+				return nil, net.ErrClosed
+			}
+			return nil, err
+		}
+
+		var peerPID uint32
+		if err := windows.GetNamedPipeClientProcessId(handle, &peerPID); err != nil || peerPID == 0 || peerPID != expectedPID {
+			if disconnectErr := windows.DisconnectNamedPipe(handle); disconnectErr != nil && !errors.Is(disconnectErr, windows.ERROR_PIPE_NOT_CONNECTED) {
+				l.mu.Lock()
+				closed := l.closed
+				l.mu.Unlock()
+				if closed {
+					return nil, net.ErrClosed
+				}
+				return nil, fmt.Errorf("%w: disconnect rejected named-pipe client: %v", ErrWindowsPeerAuthentication, disconnectErr)
+			}
+			// Rejecting a local client must not consume the listener. Reuse this
+			// instance and continue waiting for the expected process generation.
+			continue
+		}
+
+		l.mu.Lock()
+		if l.closed || l.handle != handle {
+			l.mu.Unlock()
+			_ = windows.DisconnectNamedPipe(handle)
+			return nil, net.ErrClosed
+		}
+		replacement, err := l.createInstance()
+		if err != nil {
+			l.closed = true
+			l.handle = 0
+			l.mu.Unlock()
+			_ = windows.CloseHandle(handle)
+			return nil, fmt.Errorf("recreate Plugin IPC named-pipe listener: %w", err)
+		}
+		l.handle = replacement
+		l.mu.Unlock()
+
+		file := os.NewFile(uintptr(handle), l.name)
+		if file == nil {
+			_ = windows.CloseHandle(handle)
+			return nil, errors.New("wrap authenticated named-pipe handle")
+		}
+		return &WindowsPeerConn{File: file, PeerPID: peerPID}, nil
+	}
+}
+
+func connectNamedPipe(ctx context.Context, handle windows.Handle) error {
 	event, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
-		return nil, fmt.Errorf("create named-pipe connect event: %w", err)
+		return fmt.Errorf("create named-pipe connect event: %w", err)
 	}
 	defer windows.CloseHandle(event)
+
 	overlapped := windows.Overlapped{HEvent: event}
 	connectErr := windows.ConnectNamedPipe(handle, &overlapped)
-	if connectErr != nil && connectErr != windows.ERROR_IO_PENDING && connectErr != windows.ERROR_PIPE_CONNECTED {
-		return nil, fmt.Errorf("accept Plugin IPC named pipe: %w", connectErr)
+	if connectErr == windows.ERROR_PIPE_CONNECTED {
+		return nil
 	}
-	if connectErr != windows.ERROR_PIPE_CONNECTED {
-		for {
-			if err := ctx.Err(); err != nil {
-				_ = windows.CancelIoEx(handle, &overlapped)
-				var transferred uint32
-				_ = windows.GetOverlappedResult(handle, &overlapped, &transferred, true)
-				return nil, err
+	if connectErr != nil && connectErr != windows.ERROR_IO_PENDING {
+		return fmt.Errorf("accept Plugin IPC named pipe: %w", connectErr)
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			_ = windows.CancelIoEx(handle, &overlapped)
+			var transferred uint32
+			_ = windows.GetOverlappedResult(handle, &overlapped, &transferred, true)
+			return err
+		}
+		result, waitErr := windows.WaitForSingleObject(event, pipePollMillis)
+		if waitErr != nil {
+			_ = windows.CancelIoEx(handle, &overlapped)
+			return fmt.Errorf("wait for Plugin IPC peer: %w", waitErr)
+		}
+		if result == windows.WAIT_OBJECT_0 {
+			var transferred uint32
+			if err := windows.GetOverlappedResult(handle, &overlapped, &transferred, false); err != nil {
+				return fmt.Errorf("complete Plugin IPC connection: %w", err)
 			}
-			result, waitErr := windows.WaitForSingleObject(event, pipePollMillis)
-			if waitErr != nil {
-				_ = windows.CancelIoEx(handle, &overlapped)
-				return nil, fmt.Errorf("wait for Plugin IPC peer: %w", waitErr)
-			}
-			if result == windows.WAIT_OBJECT_0 {
-				var transferred uint32
-				if err := windows.GetOverlappedResult(handle, &overlapped, &transferred, false); err != nil {
-					return nil, fmt.Errorf("complete Plugin IPC connection: %w", err)
-				}
-				break
-			}
-			if result != uint32(windows.WAIT_TIMEOUT) {
-				return nil, fmt.Errorf("unexpected named-pipe wait result: %d", result)
-			}
+			return nil
+		}
+		if result != uint32(windows.WAIT_TIMEOUT) {
+			return fmt.Errorf("unexpected named-pipe wait result: %d", result)
 		}
 	}
-	var peerPID uint32
-	err = windows.GetNamedPipeClientProcessId(handle, &peerPID)
-	if err != nil || peerPID == 0 || peerPID != expectedPID {
-		_ = windows.DisconnectNamedPipe(handle)
-		return nil, ErrWindowsPeerAuthentication
-	}
-
-	l.mu.Lock()
-	if l.closed || l.handle != handle {
-		l.mu.Unlock()
-		_ = windows.DisconnectNamedPipe(handle)
-		return nil, ErrUnsupportedTransport
-	}
-	l.accepted = true
-	l.handle = 0
-	l.mu.Unlock()
-
-	file := os.NewFile(uintptr(handle), l.name)
-	if file == nil {
-		_ = windows.CloseHandle(handle)
-		return nil, errors.New("wrap authenticated named-pipe handle")
-	}
-	return &WindowsPeerConn{File: file, PeerPID: peerPID}, nil
 }
 
 func (l *WindowsPeerListener) Close() error {
@@ -162,21 +215,35 @@ func (l *WindowsPeerListener) Close() error {
 		return nil
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.closed {
+		l.mu.Unlock()
 		return nil
 	}
 	l.closed = true
-	if l.handle == 0 {
+	handle := l.handle
+	l.handle = 0
+	l.mu.Unlock()
+	if handle == 0 {
 		return nil
 	}
-	err := windows.CloseHandle(l.handle)
-	l.handle = 0
+	// Cancel a pending overlapped ConnectNamedPipe before closing the active
+	// instance so a blocked Accept can observe completion and release its event.
+	cancelErr := windows.CancelIoEx(handle, nil)
+	if cancelErr != nil && !errors.Is(cancelErr, windows.ERROR_NOT_FOUND) && !errors.Is(cancelErr, windows.ERROR_INVALID_HANDLE) {
+		_ = windows.CloseHandle(handle)
+		return cancelErr
+	}
+	err := windows.CloseHandle(handle)
+	if errors.Is(err, windows.ERROR_INVALID_HANDLE) {
+		return nil
+	}
 	return err
 }
 
 // DialWindowsPeer connects to a host-created local named pipe and authenticates
-// the server process using the kernel-reported server PID.
+// the server process using the kernel-reported server PID. expectedPID is
+// suitable for initial launch; reconnect flows must verify process generation
+// through the host identity boundary instead of persisting this PID.
 func DialWindowsPeer(ctx context.Context, name string, expectedPID uint32) (*WindowsPeerConn, error) {
 	if ctx == nil || !validWindowsPipeName(name) || expectedPID == 0 {
 		return nil, ErrInvalidMessage
@@ -205,7 +272,11 @@ func DialWindowsPeer(ctx context.Context, name string, expectedPID uint32) (*Win
 		if !errors.Is(err, windows.ERROR_PIPE_BUSY) && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
 			return nil, fmt.Errorf("connect to Plugin IPC named pipe: %w", err)
 		}
-		time.Sleep(pipePollMillis * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(pipePollMillis * time.Millisecond):
+		}
 	}
 	var peerPID uint32
 	peerErr := windows.GetNamedPipeServerProcessId(handle, &peerPID)
