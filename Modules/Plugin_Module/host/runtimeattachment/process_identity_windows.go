@@ -19,7 +19,7 @@ import (
 
 const (
 	processIdentityAccess = windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.SYNCHRONIZE
-	maxImagePathChars      = 32768
+	maxImagePathChars     = 32768
 )
 
 type windowsProcessIdentity struct{}
