@@ -20,28 +20,8 @@ import (
 var (
 	ErrWindowsPeerAuthentication = errors.New("runtime IPC Windows peer authentication failed")
 	errPipeClientDisconnected    = errors.New("runtime IPC named-pipe client disconnected before accept")
-	pipeNamePattern              = regexp.MustCompile(`^\\\\\.\\pipe\\pride-plugin-[A-Za-z0-9._-]{16,96}//go:build windows
-
-package runtimeipc
-
-import (
-	"context"
-	"errors"
-	"fmt"
-	"net"
-	"os"
-	"regexp"
-	"strings"
-	"sync"
-	"time"
-	"unsafe"
-
-	"golang.org/x/sys/windows"
+	pipeNamePattern              = regexp.MustCompile(`^\\\\\.\\pipe\\pride-plugin-[A-Za-z0-9._-]{16,96}$`)
 )
-
-)
-)
-
 const (
 	pipeBufferBytes       = MaxFrameBytes + 4
 	pipePollMillis        = 50
