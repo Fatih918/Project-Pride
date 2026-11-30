@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -244,10 +245,7 @@ func inspectWindowsExecutable(ctx context.Context, path string) (windowsExecutab
 			}
 		}
 		if readErr != nil {
-			if errors.Is(readErr, os.ErrClosed) {
-				return windowsExecutableIdentity{}, readErr
-			}
-			if readErr.Error() == "EOF" {
+			if errors.Is(readErr, io.EOF) {
 				break
 			}
 			return windowsExecutableIdentity{}, readErr
