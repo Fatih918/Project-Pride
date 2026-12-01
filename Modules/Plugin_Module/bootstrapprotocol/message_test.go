@@ -99,6 +99,26 @@ func TestDecodeRejectsInvalidEnvelopeAndBody(t *testing.T) {
 	}
 }
 
+func TestDecodeRejectsWhitespaceOnlyEnvelopeWithoutPanicking(t *testing.T) {
+	for _, payload := range [][]byte{[]byte(" "), []byte("\\n\\t")} {
+		if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) {
+			t.Fatalf("Decode(%q) error = %v, want ErrInvalidMessage", payload, err)
+		}
+	}
+}
+
+func TestDecodeRejectsWhitespaceOnlyBodyWithoutPanicking(t *testing.T) {
+	message := testEnvelope(HostHello, HostHelloBody{Challenge: strings.Repeat("c", 64)})
+	message.Body = []byte(" \\n\\t")
+	payload, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("Decode() error = %v, want ErrInvalidMessage", err)
+	}
+}
+
 func TestDecodeRejectsDuplicateNestedKeysAndInvalidUTF8(t *testing.T) {
 	payload := []byte(`{"protocol_version":2,"type":"host_hello","message_id":"m1","sequence":1,"session_id":"","runtime_identity":{"plugin_id":"a","plugin_id":"b","plugin_version":"1","instance_id":"i","artifact_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"attachment_generation":1,"operation_id":null,"body":{"challenge":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}`)
 	if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) {
