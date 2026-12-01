@@ -55,8 +55,8 @@ Every message has exactly these top-level fields unless a future incompatible pr
 | `protocol_version` | integer | MUST equal `2`. |
 | `type` | string | One of the message types in Section 5. |
 | `message_id` | string | Unique within the sending connection; bounded ASCII identifier. |
-| `sequence` | positive integer | Strictly increasing per sender per authenticated connection, starting at 1. |
-| `session_id` | string | Host-generated random 256-bit lowercase hex value, bound to the current authenticated connection. Empty only in `host_hello`. |
+| `sequence` | positive integer | Strictly increasing per sender on the connection. `host_hello` and `bootstrap_hello` use sequence 1; the session-binding `status_request` and its `status_response` use sequence 2; subsequent messages continue at 3. |
+| `session_id` | string | Host-generated random 256-bit lowercase hex value, bound to the current authenticated connection. Empty in `host_hello` and `bootstrap_hello`; populated from the first post-handshake `status_request` onward. |
 | `runtime_identity` | object | Exact Plugin ID, immutable Plugin version, runtime instance ID, and artifact SHA-256 from PBC-0001. |
 | `attachment_generation` | positive integer | Exact host-owned attachment generation. |
 | `operation_id` | string or null | Required for state-changing operations and their acknowledgements; otherwise null. |
@@ -76,11 +76,13 @@ The values MUST match the immutable bootstrap configuration and the Host's curre
 
 ### 4.2 Connection binding and replay resistance
 
-The Host generates a fresh 32-byte cryptographically secure challenge and a separate fresh 32-byte session identifier for every accepted connection. Both are lowercase 64-character hex strings.
+The Host generates a fresh 32-byte cryptographically secure challenge for every accepted connection. After verifying the Bootstrap response, the Host generates a separate fresh 32-byte session identifier. Both values are lowercase 64-character hex strings.
 
-The Host sends `host_hello` with an empty `session_id`, the expected RuntimeIdentity, attachment generation, and challenge. Bootstrap responds with `bootstrap_hello`, echoes the challenge, and reports its validated immutable configuration binding and initial state. Host compares the challenge in constant time and verifies all identity/configuration fields against host-owned evidence before establishing the session.
+The Host sends `host_hello` with an empty `session_id`, the expected RuntimeIdentity, attachment generation, and challenge. Bootstrap responds with `bootstrap_hello`, also with an empty `session_id`, echoes the challenge, and reports its validated immutable configuration binding and initial state. Host compares the challenge in constant time and verifies all identity/configuration fields against host-owned evidence.
 
-After successful verification, Host binds the generated session identifier to that exact connection. All later messages MUST carry that session identifier. A session identifier is not a bearer credential and MUST NOT be accepted on another connection.
+To complete connection binding without allowing Bootstrap to choose or pre-know the Host-generated session identifier, the Host then sends the first `status_request` with sequence 2 and the fresh session identifier. Bootstrap MUST accept this as the session-binding request only when no session is bound on that connection, bind the supplied identifier to that exact connection, and reply with `status_response` using the same session identifier and Bootstrap sequence 2. The Host considers the session established only after validating this response. No other message type may be used to establish the session.
+
+A session identifier is not a bearer credential and MUST NOT be accepted on another connection. All subsequent messages MUST carry the bound session identifier. The initial `host_hello` and `bootstrap_hello` messages both use sequence 1 and an empty session identifier; after binding, each sender continues at sequence 3 for its next message.
 
 Sequence numbers MUST increase exactly by one for each message from each sender on a session. Duplicate, skipped, reordered, stale-session, or cross-connection messages terminate the connection and leave any in-flight state-changing operation in an ambiguous outcome until reconciled. Reconnect always performs a new handshake with a new challenge and session identifier. No message or operation authorization is replayed across connections.
 
@@ -128,7 +130,7 @@ Host MUST verify the configuration digest, Bootstrap version/digest, RuntimeIden
 
 ### 5.3 status_request / status_response
 
-`status_request` has an empty body.
+`status_request` has an empty body. The first `status_request` after `bootstrap_hello` is the mandatory session-binding request: Host sends it with sequence 2 and its newly generated session identifier. Bootstrap MUST bind that identifier to the current connection before processing the request, then return `status_response` with the same identifier and sequence 2. The Host MUST NOT send activation or any other state-changing request until this response is validated. Later status requests use the normal per-sender sequence.
 
 `status_response` body fields:
 - `state`: one of `dormant`, `activating`, `active`, `deactivating`, `stopping`, `stopped`, `unknown`;
