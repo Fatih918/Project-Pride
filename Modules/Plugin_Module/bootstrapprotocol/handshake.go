@@ -17,7 +17,7 @@ var (
 // this evidence independently; this type does not authenticate an OS process.
 type HandshakeEvidence struct {
 	RuntimeIdentity            RuntimeIdentity
-	AttachmentGeneration        uint64
+	AttachmentGeneration       uint64
 	ConfigurationSchemaVersion string
 	ConfigurationDigest        string
 	BootstrapVersion           string
