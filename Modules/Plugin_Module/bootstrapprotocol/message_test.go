@@ -100,7 +100,7 @@ func TestDecodeRejectsInvalidEnvelopeAndBody(t *testing.T) {
 }
 
 func TestDecodeRejectsWhitespaceOnlyEnvelopeWithoutPanicking(t *testing.T) {
-	for _, payload := range [][]byte{[]byte(" "), []byte("\\n\\t")} {
+	for _, payload := range [][]byte{[]byte(" "), []byte("\n\t")} {
 		if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) {
 			t.Fatalf("Decode(%q) error = %v, want ErrInvalidMessage", payload, err)
 		}
