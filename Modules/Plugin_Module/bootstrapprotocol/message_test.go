@@ -99,7 +99,6 @@ func TestDecodeRejectsInvalidEnvelopeAndBody(t *testing.T) {
 	}
 }
 
-
 func TestDecodeRequiresEmptySessionDuringHandshake(t *testing.T) {
 	message := testEnvelope(BootstrapHello, BootstrapHelloBody{
 		ChallengeEcho: strings.Repeat("c", 64), ConfigurationSchemaVersion: "1.0.0",
