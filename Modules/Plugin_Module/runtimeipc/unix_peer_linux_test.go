@@ -158,17 +158,18 @@ func TestUnixPeerListenerRejectsPeerWithoutConsumingEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = badClient.Conn.Close()
+	// Wait for Accept itself to return before starting the next Accept call.
+	// Observing ctx.Done() alone is insufficient: the listener goroutine may
+	// still hold acceptMu while unwinding its deadline-driven AcceptUnix call.
 	select {
 	case err := <-badResult:
 		if !errors.Is(err, context.DeadlineExceeded) {
 			cancelBad()
 			t.Fatalf("expected rejected peer to leave listener waiting, got %v", err)
 		}
-	case <-badCtx.Done():
-		if !errors.Is(badCtx.Err(), context.DeadlineExceeded) {
-			cancelBad()
-			t.Fatal(badCtx.Err())
-		}
+	case <-time.After(2 * time.Second):
+		cancelBad()
+		t.Fatal("listener Accept did not return after its context deadline")
 	}
 	cancelBad()
 
