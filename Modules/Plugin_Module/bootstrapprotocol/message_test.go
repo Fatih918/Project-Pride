@@ -109,7 +109,7 @@ func TestDecodeRejectsWhitespaceOnlyEnvelopeWithoutPanicking(t *testing.T) {
 
 func TestDecodeRejectsWhitespaceOnlyBodyWithoutPanicking(t *testing.T) {
 	message := testEnvelope(HostHello, HostHelloBody{Challenge: strings.Repeat("c", 64)})
-	message.Body = []byte(" \\n\\t")
+	message.Body = []byte(" \n\t")
 	payload, err := json.Marshal(message)
 	if err != nil {
 		t.Fatal(err)
