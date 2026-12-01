@@ -23,6 +23,24 @@ func handshakeTestEvidence() HandshakeEvidence {
 	}
 }
 
+func TestBootstrapHandshakeRequiresDormantPayloadAbsentPrecondition(t *testing.T) {
+	evidence := handshakeTestEvidence()
+	for _, test := range []struct {
+		name           string
+		state          State
+		payloadPresent bool
+	}{
+		{name: "active state", state: StateActive},
+		{name: "payload present", state: StateDormant, payloadPresent: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if _, err := NewBootstrapHandshake(evidence, test.state, test.payloadPresent); !errors.Is(err, ErrHandshakeRejected) {
+				t.Fatalf("NewBootstrapHandshake() error = %v, want ErrHandshakeRejected", err)
+			}
+		})
+	}
+}
+
 func TestHandshakeCompletesOnlyAfterSessionBinding(t *testing.T) {
 	evidence := handshakeTestEvidence()
 	challenge := strings.Repeat("c", 64)
@@ -32,7 +50,7 @@ func TestHandshakeCompletesOnlyAfterSessionBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bootstrap, err := NewBootstrapHandshake(evidence)
+	bootstrap, err := NewBootstrapHandshake(evidence, StateDormant, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +161,7 @@ func TestHostHandshakeRejectsWrongChallengeEcho(t *testing.T) {
 
 func TestBootstrapHandshakeRejectsInvalidSessionBinding(t *testing.T) {
 	evidence := handshakeTestEvidence()
-	bootstrap, err := NewBootstrapHandshake(evidence)
+	bootstrap, err := NewBootstrapHandshake(evidence, StateDormant, false)
 	if err != nil {
 		t.Fatal(err)
 	}
