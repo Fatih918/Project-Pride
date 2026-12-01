@@ -177,7 +177,7 @@ func (m Envelope) Validate() error {
 		m.AttachmentGeneration == 0 || m.RuntimeIdentity.Validate() != nil || len(m.Body) == 0 {
 		return ErrInvalidMessage
 	}
-	if m.Type == HostHello {
+	if m.Type == HostHello || m.Type == BootstrapHello {
 		if m.SessionID != "" {
 			return ErrInvalidMessage
 		}
