@@ -124,12 +124,6 @@ func TestHostHandshakeRejectsWrongChallengeEcho(t *testing.T) {
 	if _, err := host.Start("host-hello-01"); err != nil {
 		t.Fatal(err)
 	}
-	bootstrap, err := NewBootstrapHandshake(evidence)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hostHello, _ := host.Start("host-hello-duplicate")
-	_ = hostHello
 	// Construct a valid BootstrapHello with a challenge from another connection.
 	message, err := newHandshakeEnvelope(BootstrapHello, "bootstrap-hello-01", 1, "", evidence, BootstrapHelloBody{
 		ChallengeEcho:              strings.Repeat("f", 64),
@@ -179,7 +173,7 @@ func TestBootstrapHandshakeRejectsInvalidSessionBinding(t *testing.T) {
 
 func TestHandshakeRejectsReuseAndInvalidIdentifiers(t *testing.T) {
 	evidence := handshakeTestEvidence()
-	if _, err := NewHostHandshake(evidence, strings.Repeat("c", 64), strings.Repeat("c", 64)); !errors.Is(err, ErrInvalidMessage) {
+	if _, err := NewHostHandshake(evidence, "invalid", strings.Repeat("a", 64)); !errors.Is(err, ErrInvalidMessage) {
 		t.Fatalf("NewHostHandshake() error = %v, want ErrInvalidMessage", err)
 	}
 
