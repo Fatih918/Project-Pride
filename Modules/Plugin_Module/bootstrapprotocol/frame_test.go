@@ -10,11 +10,11 @@ import (
 
 func framingTestEnvelope() Envelope {
 	return Envelope{
-		ProtocolVersion:      ProtocolVersion,
-		Type:                 HostHello,
-		MessageID:            "message-01",
-		Sequence:             1,
-		SessionID:            "",
+		ProtocolVersion: ProtocolVersion,
+		Type:            HostHello,
+		MessageID:       "message-01",
+		Sequence:        1,
+		SessionID:       "",
 		RuntimeIdentity: RuntimeIdentity{
 			PluginID:       "acme.example",
 			PluginVersion:  "1.2.3",
