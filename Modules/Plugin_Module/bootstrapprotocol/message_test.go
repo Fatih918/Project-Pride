@@ -15,28 +15,30 @@ func testEnvelope(t MessageType, body any) Envelope {
 		op = &value
 	}
 	session := strings.Repeat("a", 64)
-	if t == HostHello { session = "" }
+	if t == HostHello {
+		session = ""
+	}
 	return Envelope{
 		ProtocolVersion: ProtocolVersion,
-		Type: t,
-		MessageID: "message-01",
-		Sequence: 1,
-		SessionID: session,
+		Type:            t,
+		MessageID:       "message-01",
+		Sequence:        1,
+		SessionID:       session,
 		RuntimeIdentity: RuntimeIdentity{
-			PluginID: "acme.example",
-			PluginVersion: "1.2.3",
-			InstanceID: "instance-01",
+			PluginID:       "acme.example",
+			PluginVersion:  "1.2.3",
+			InstanceID:     "instance-01",
 			ArtifactSHA256: strings.Repeat("b", 64),
 		},
 		AttachmentGeneration: 1,
-		OperationID: op,
-		Body: raw,
+		OperationID:          op,
+		Body:                 raw,
 	}
 }
 
 func TestDecodeAcceptsValidMessageVariants(t *testing.T) {
 	tests := []struct {
-		name string
+		name    string
 		message Envelope
 	}{
 		{"host hello", testEnvelope(HostHello, HostHelloBody{Challenge: strings.Repeat("c", 64)})},
@@ -58,8 +60,12 @@ func TestDecodeAcceptsValidMessageVariants(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			payload, err := json.Marshal(test.message)
-			if err != nil { t.Fatal(err) }
-			if _, err := Decode(payload); err != nil { t.Fatalf("Decode() error = %v", err) }
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Decode(payload); err != nil {
+				t.Fatalf("Decode() error = %v", err)
+			}
 		})
 	}
 }
@@ -67,7 +73,10 @@ func TestDecodeAcceptsValidMessageVariants(t *testing.T) {
 func TestDecodeRejectsInvalidEnvelopeAndBody(t *testing.T) {
 	valid := testEnvelope(HostHello, HostHelloBody{Challenge: strings.Repeat("c", 64)})
 	payload, _ := json.Marshal(valid)
-	tests := []struct { name string; payload []byte }{
+	tests := []struct {
+		name    string
+		payload []byte
+	}{
 		{"empty", nil},
 		{"non-object", []byte("null")},
 		{"missing required envelope field", []byte(strings.Replace(string(payload), `"attachment_generation":1,`, "", 1))},
@@ -83,17 +92,23 @@ func TestDecodeRejectsInvalidEnvelopeAndBody(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, err := Decode(test.payload); err == nil { t.Fatalf("Decode(%s) unexpectedly succeeded", test.payload) }
+			if _, err := Decode(test.payload); err == nil {
+				t.Fatalf("Decode(%s) unexpectedly succeeded", test.payload)
+			}
 		})
 	}
 }
 
 func TestDecodeRejectsDuplicateNestedKeysAndInvalidUTF8(t *testing.T) {
 	payload := []byte(`{"protocol_version":2,"type":"host_hello","message_id":"m1","sequence":1,"session_id":"","runtime_identity":{"plugin_id":"a","plugin_id":"b","plugin_version":"1","instance_id":"i","artifact_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},"attachment_generation":1,"operation_id":null,"body":{"challenge":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}`)
-	if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) { t.Fatalf("duplicate key error = %v", err) }
+	if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("duplicate key error = %v", err)
+	}
 	invalid := append([]byte(nil), payload...)
 	invalid[len(invalid)-2] = 0xff
-	if _, err := Decode(invalid); !errors.Is(err, ErrInvalidMessage) { t.Fatalf("invalid UTF-8 error = %v", err) }
+	if _, err := Decode(invalid); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("invalid UTF-8 error = %v", err)
+	}
 }
 
 func TestDigestUsesExactBytes(t *testing.T) {
