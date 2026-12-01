@@ -15,7 +15,7 @@ func testEnvelope(t MessageType, body any) Envelope {
 		op = &value
 	}
 	session := strings.Repeat("a", 64)
-	if t == HostHello {
+	if t == HostHello || t == BootstrapHello {
 		session = ""
 	}
 	return Envelope{
@@ -96,6 +96,23 @@ func TestDecodeRejectsInvalidEnvelopeAndBody(t *testing.T) {
 				t.Fatalf("Decode(%s) unexpectedly succeeded", test.payload)
 			}
 		})
+	}
+}
+
+
+func TestDecodeRequiresEmptySessionDuringHandshake(t *testing.T) {
+	message := testEnvelope(BootstrapHello, BootstrapHelloBody{
+		ChallengeEcho: strings.Repeat("c", 64), ConfigurationSchemaVersion: "1.0.0",
+		ConfigurationDigest: strings.Repeat("d", 64), BootstrapVersion: "1.0.0",
+		BootstrapSHA256: strings.Repeat("e", 64), State: StateDormant,
+	})
+	message.SessionID = strings.Repeat("a", 64)
+	payload, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("Decode() error = %v, want ErrInvalidMessage", err)
 	}
 }
 
