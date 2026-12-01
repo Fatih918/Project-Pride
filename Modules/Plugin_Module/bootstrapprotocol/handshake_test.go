@@ -15,7 +15,7 @@ func handshakeTestEvidence() HandshakeEvidence {
 			InstanceID:     "instance-01",
 			ArtifactSHA256: strings.Repeat("b", 64),
 		},
-		AttachmentGeneration:        7,
+		AttachmentGeneration:       7,
 		ConfigurationSchemaVersion: "1.0.0",
 		ConfigurationDigest:        strings.Repeat("d", 64),
 		BootstrapVersion:           "2.0.0",
