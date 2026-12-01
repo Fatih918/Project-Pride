@@ -107,15 +107,9 @@ func TestDecodeRejectsWhitespaceOnlyEnvelopeWithoutPanicking(t *testing.T) {
 	}
 }
 
-func TestDecodeRejectsWhitespaceOnlyBodyWithoutPanicking(t *testing.T) {
-	message := testEnvelope(HostHello, HostHelloBody{Challenge: strings.Repeat("c", 64)})
-	message.Body = []byte(" \n\t")
-	payload, err := json.Marshal(message)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Decode(payload); !errors.Is(err, ErrInvalidMessage) {
-		t.Fatalf("Decode() error = %v, want ErrInvalidMessage", err)
+func TestDecodeBodyRejectsWhitespaceOnlyInputWithoutPanicking(t *testing.T) {
+	if err := decodeBody([]byte(" \n\t"), &HostHelloBody{}); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("decodeBody() error = %v, want ErrInvalidMessage", err)
 	}
 }
 
