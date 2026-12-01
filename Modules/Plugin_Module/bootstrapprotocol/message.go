@@ -152,7 +152,7 @@ type ErrorBody struct {
 // Framing and authenticated session/sequence enforcement are implemented separately.
 func Decode(payload []byte) (Envelope, error) {
 	var message Envelope
-	if len(payload) == 0 || len(payload) > MaxFrameBytes || payload[0] != '{' || !utf8.Valid(payload) || !json.Valid(payload) {
+	if len(payload) == 0 || len(payload) > MaxFrameBytes || bytes.TrimSpace(payload)[0] != '{' || !utf8.Valid(payload) || !json.Valid(payload) {
 		return message, ErrInvalidMessage
 	}
 	if err := rejectDuplicateKeys(payload); err != nil {
@@ -242,7 +242,7 @@ func (m Envelope) Validate() error {
 }
 
 func decodeBody(raw []byte, target any) error {
-	if len(raw) == 0 || raw[0] != '{' || !utf8.Valid(raw) || !json.Valid(raw) { return ErrInvalidMessage }
+	if len(raw) == 0 || bytes.TrimSpace(raw)[0] != '{' || !utf8.Valid(raw) || !json.Valid(raw) { return ErrInvalidMessage }
 	if err := rejectDuplicateKeys(raw); err != nil { return err }
 	return decodeStrict(raw, target)
 }
