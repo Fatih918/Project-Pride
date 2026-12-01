@@ -155,9 +155,12 @@ type BootstrapHandshake struct {
 	state     bootstrapHandshakeState
 }
 
-func NewBootstrapHandshake(evidence HandshakeEvidence) (*BootstrapHandshake, error) {
+func NewBootstrapHandshake(evidence HandshakeEvidence, initialState State, payloadPresent bool) (*BootstrapHandshake, error) {
 	if err := evidence.validate(); err != nil {
 		return nil, err
+	}
+	if initialState != StateDormant || payloadPresent {
+		return nil, ErrHandshakeRejected
 	}
 	return &BootstrapHandshake{evidence: evidence}, nil
 }
