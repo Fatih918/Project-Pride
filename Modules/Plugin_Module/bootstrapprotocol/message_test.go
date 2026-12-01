@@ -70,11 +70,13 @@ func TestDecodeRejectsInvalidEnvelopeAndBody(t *testing.T) {
 	tests := []struct { name string; payload []byte }{
 		{"empty", nil},
 		{"non-object", []byte("null")},
+		{"missing required envelope field", []byte(strings.Replace(string(payload), `"attachment_generation":1,`, "", 1))},
 		{"unknown envelope field", []byte(strings.TrimSuffix(string(payload), "}") + `, "extra": true}`)},
 		{"duplicate envelope field", []byte(strings.Replace(string(payload), `"sequence":1`, `"sequence":1,"sequence":2`, 1))},
 		{"unknown body field", []byte(strings.Replace(string(payload), `"challenge":"`, `"unexpected":true,"challenge":"`, 1))},
 		{"duplicate body field", []byte(strings.Replace(string(payload), `"challenge":"`+strings.Repeat("c", 64), `"challenge":"`+strings.Repeat("c", 64)+`","challenge":"`+strings.Repeat("c", 64), 1))},
 		{"body is null", []byte(strings.Replace(string(payload), string(valid.Body), "null", 1))},
+		{"missing required body field", []byte(strings.Replace(string(payload), `"challenge":"`+strings.Repeat("c", 64), `"unused":"x"`, 1))},
 		{"wrong protocol", []byte(strings.Replace(string(payload), `"protocol_version":2`, `"protocol_version":1`, 1))},
 		{"invalid sequence", []byte(strings.Replace(string(payload), `"sequence":1`, `"sequence":0`, 1))},
 		{"invalid session", []byte(strings.Replace(string(payload), `"session_id":""`, `"session_id":"stale"`, 1))},
