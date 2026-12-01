@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 )
@@ -248,6 +249,9 @@ func decodeBody(raw []byte, target any) error {
 }
 
 func decodeStrict(data []byte, target any) error {
+	if err := requireStructFields(data, target); err != nil {
+		return err
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil { return fmt.Errorf("%w: %v", ErrInvalidMessage, err) }
@@ -311,4 +315,26 @@ func boundedText(value string, limit int) bool {
 func Digest(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+func requireStructFields(data []byte, target any) error {
+	value := reflect.ValueOf(target)
+	if value.Kind() != reflect.Pointer || value.IsNil() || value.Elem().Kind() != reflect.Struct {
+		return ErrInvalidMessage
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
+		return ErrInvalidMessage
+	}
+	typeOf := value.Elem().Type()
+	for index := 0; index < typeOf.NumField(); index++ {
+		name := strings.Split(typeOf.Field(index).Tag.Get("json"), ",")[0]
+		if name == "" || name == "-" {
+			return ErrInvalidMessage
+		}
+		if _, exists := fields[name]; !exists {
+			return ErrInvalidMessage
+		}
+	}
+	return nil
 }
