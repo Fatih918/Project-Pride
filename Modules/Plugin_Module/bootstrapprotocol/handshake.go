@@ -62,7 +62,7 @@ func NewHostHandshake(evidence HandshakeEvidence, challenge, sessionID string) (
 	if err := evidence.validate(); err != nil {
 		return nil, err
 	}
-	if !hex256Pattern.MatchString(challenge) || !hex256Pattern.MatchString(sessionID) || challenge == sessionID {
+	if !hex256Pattern.MatchString(challenge) || !hex256Pattern.MatchString(sessionID) {
 		return nil, ErrInvalidMessage
 	}
 	return &HostHandshake{evidence: evidence, challenge: challenge, sessionID: sessionID}, nil
@@ -151,7 +151,6 @@ const (
 // reusable on a different connection.
 type BootstrapHandshake struct {
 	evidence  HandshakeEvidence
-	challenge string
 	sessionID string
 	state     bootstrapHandshakeState
 }
@@ -190,7 +189,6 @@ func (b *BootstrapHandshake) AcceptHostHello(message Envelope, responseMessageID
 	if err != nil {
 		return Envelope{}, err
 	}
-	b.challenge = body.Challenge
 	b.state = bootstrapHandshakeAwaitingBinding
 	return response, nil
 }
@@ -204,10 +202,6 @@ func (b *BootstrapHandshake) AcceptSessionBinding(message Envelope, responseMess
 	if message.Type != StatusRequest || message.Sequence != 2 ||
 		!hex256Pattern.MatchString(message.SessionID) ||
 		validateHandshakeEnvelope(message, StatusRequest, 2, message.SessionID, b.evidence) != nil {
-		b.state = bootstrapHandshakeFailed
-		return Envelope{}, ErrHandshakeRejected
-	}
-	if message.SessionID == b.challenge {
 		b.state = bootstrapHandshakeFailed
 		return Envelope{}, ErrHandshakeRejected
 	}
