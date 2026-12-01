@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0.0",
+  "protocol_version": 2,
+  "runtime_identity": {
+    "instance_id": "runtime-01JEXAMPLE",
+    "plugin_id": "com.example.sample",
+    "plugin_version": "1.2.3",
+    "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "bootstrap": {
+    "version": "0.1.0",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "payload": {
+    "source": "runtime_copy",
+    "relative_path": "runtime/runtime-01JEXAMPLE/worker",
+    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "execution_policy_id": "pride.plugin.default-v1",
+  "attachment_generation": 1,
+  "launch_operation_id": "op-01JEXAMPLE"
+}
