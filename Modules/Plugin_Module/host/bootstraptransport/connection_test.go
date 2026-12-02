@@ -28,15 +28,16 @@ func (a *testPeerAuthenticator) Authenticate(_ context.Context, _ net.Conn, expe
 func testEvidence() bootstrapprotocol.HandshakeEvidence {
 	return bootstrapprotocol.HandshakeEvidence{
 		RuntimeIdentity: bootstrapprotocol.RuntimeIdentity{
-			PluginID: "example.plugin", PluginVersion: "1.0.0",
-			InstanceID: "runtime-1",
+			PluginID:       "example.plugin",
+			PluginVersion:  "1.0.0",
+			InstanceID:     "runtime-1",
 			ArtifactSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
-		AttachmentGeneration: 3,
+		AttachmentGeneration:       3,
 		ConfigurationSchemaVersion: "1.0.0",
-		ConfigurationDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-		BootstrapVersion: "1.0.0",
-		BootstrapSHA256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+		ConfigurationDigest:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		BootstrapVersion:           "1.0.0",
+		BootstrapSHA256:            "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
 	}
 }
 
