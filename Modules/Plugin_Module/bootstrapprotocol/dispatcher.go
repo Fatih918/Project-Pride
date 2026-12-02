@@ -6,10 +6,10 @@ import (
 )
 
 var (
-	ErrDispatcherState      = errors.New("bootstrap dispatcher state violation")
-	ErrDispatcherDirection  = errors.New("bootstrap dispatcher message direction violation")
+	ErrDispatcherState       = errors.New("bootstrap dispatcher state violation")
+	ErrDispatcherDirection   = errors.New("bootstrap dispatcher message direction violation")
 	ErrDispatcherCorrelation = errors.New("bootstrap dispatcher operation correlation failure")
-	ErrDispatcherIdentity   = errors.New("bootstrap dispatcher connection identity mismatch")
+	ErrDispatcherIdentity    = errors.New("bootstrap dispatcher connection identity mismatch")
 )
 
 type PeerRole uint8
@@ -20,16 +20,16 @@ const (
 )
 
 type DispatchEvent struct {
-	Message         Envelope
-	StatusRequest   *StatusRequestBody
-	StatusResponse  *StatusResponseBody
-	Activate        *ActivateBody
-	Deactivate      *DeactivateBody
-	OperationAck    *OperationAckBody
-	Heartbeat       *HeartbeatBody
-	Shutdown        *ShutdownBody
-	ShutdownAck     *ShutdownAckBody
-	Error           *ErrorBody
+	Message        Envelope
+	StatusRequest  *StatusRequestBody
+	StatusResponse *StatusResponseBody
+	Activate       *ActivateBody
+	Deactivate     *DeactivateBody
+	OperationAck   *OperationAckBody
+	Heartbeat      *HeartbeatBody
+	Shutdown       *ShutdownBody
+	ShutdownAck    *ShutdownAckBody
+	Error          *ErrorBody
 }
 
 type pendingOperation struct {
