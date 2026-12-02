@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -125,23 +124,58 @@ func TestWindowsPeerTransportRejectsUnexpectedServerPID(t *testing.T) {
 	}
 }
 
-// TestWindowsPeerDialSubprocess is invoked as a helper process to produce a
+// TestWindowsPeerDialSubprocess is invoked as a helper process to create a
 // kernel-authenticated client PID that differs from the parent test process.
+// It deliberately uses raw CreateFile rather than DialWindowsPeer: the server
+// is expected to reject this client immediately, so client-side server-PID
+// authentication would race with the server's rejection and disconnect.
 func TestWindowsPeerDialSubprocess(t *testing.T) {
 	if os.Getenv("PRIDE_PIPE_DIAL_HELPER") != "1" {
 		return
 	}
-	serverPID, err := strconv.ParseUint(os.Getenv("PRIDE_PIPE_SERVER_PID"), 10, 32)
+	name := os.Getenv("PRIDE_PIPE_NAME")
+	namePtr, err := windows.UTF16PtrFromString(name)
 	if err != nil {
+		fmt.Fprintf(os.Stderr, "encode helper pipe name: %v\\n", err)
 		os.Exit(2)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	conn, err := DialWindowsPeer(ctx, os.Getenv("PRIDE_PIPE_NAME"), uint32(serverPID))
-	if err != nil {
-		os.Exit(3)
+
+	deadline := time.Now().Add(5 * time.Second)
+	var handle windows.Handle
+	for time.Now().Before(deadline) {
+		handle, err = windows.CreateFile(
+			namePtr,
+			windows.GENERIC_READ|windows.GENERIC_WRITE,
+			0,
+			nil,
+			windows.OPEN_EXISTING,
+			0,
+			0,
+		)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !errors.Is(err, windows.ERROR_PIPE_BUSY) {
+			fmt.Fprintf(os.Stderr, "open helper pipe: %v\\n", err)
+			os.Exit(3)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	_ = conn.File.Close()
+	if handle == 0 {
+		fmt.Fprintf(os.Stderr, "timed out connecting helper pipe: %v\\n", err)
+		os.Exit(4)
+	}
+	defer windows.CloseHandle(handle)
+
+	// The server must disconnect this unauthorized client. Waiting for that
+	// disconnect ensures the test observes server-side PID rejection.
+	buffer := make([]byte, 1)
+	var read uint32
+	err = windows.ReadFile(handle, buffer, &read, nil)
+	if !errors.Is(err, windows.ERROR_BROKEN_PIPE) && !errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED) {
+		fmt.Fprintf(os.Stderr, "expected server-side rejection disconnect, ReadFile error = %v\\n", err)
+		os.Exit(5)
+	}
 	os.Exit(0)
 }
 
@@ -171,7 +205,6 @@ func TestWindowsPeerTransportRejectsUnexpectedClientPIDWithoutConsumingEndpoint(
 	helper.Env = append(os.Environ(),
 		"PRIDE_PIPE_DIAL_HELPER=1",
 		"PRIDE_PIPE_NAME="+name,
-		"PRIDE_PIPE_SERVER_PID="+strconv.FormatUint(uint64(windows.GetCurrentProcessId()), 10),
 	)
 	if output, err := helper.CombinedOutput(); err != nil {
 		t.Fatalf("unauthorized helper connection failed: %v: %s", err, output)
