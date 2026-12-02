@@ -20,7 +20,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 
 - M1 and M2 foundations are implemented.
 - M3 process, IPC, supervision, and persistence foundations are substantially implemented; final Host composition and recovery integration remain.
-- M4 handshake, session sequencing, and framed session transport are implemented and merged in [PR #159](https://github.com/Fatih918/Project-Pride/pull/159). The typed dispatcher and Host integration remain.
+- M4 handshake, session sequencing, and framed session transport are implemented and merged in [PR #159](https://github.com/Fatih918/Project-Pride/pull/159). The typed dispatcher and message/state compatibility checks are implemented in PR #161; Host integration remains.
 - M5 containment has architecture decisions, but platform enforcement implementations and adversarial verification remain.
 - M6 end-to-end integration and SDK-to-runtime verification remain.
 
@@ -133,8 +133,8 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - [x] Implement per-session inbound/outbound sequence tracking.
 - [x] Integrate established session sequencing.
 - [x] Complete framed session transport and pass CI — [PR #159](https://github.com/Fatih918/Project-Pride/pull/159).
-- [ ] Implement a typed message dispatcher over the established session transport.
-- [ ] Define and enforce message/state compatibility for status, activation, deactivation, heartbeat, and shutdown flows.
+- [x] Implement a typed message dispatcher over the established session transport.
+- [x] Define and enforce message/state compatibility for status, activation, deactivation, heartbeat, and shutdown flows.
 - [ ] Integrate Bootstrap v2 connection lifecycle into Host composition.
 - [ ] Add adversarial tests for malformed messages, invalid transitions, disconnects, replay, and concurrent operations.
 
@@ -154,7 +154,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - Message dispatch cannot bypass protocol validation or lifecycle state constraints.
 - No protocol path introduces arbitrary shell, path, environment, credential, or policy injection.
 
-**Status: In progress.** Framed session transport is merged; dispatcher, Host integration, and adversarial lifecycle tests remain.
+**Status: In progress.** Framed session transport and the typed dispatcher are implemented; Host integration and adversarial lifecycle tests remain. PR #161 adds the transport-independent dispatcher primitive; it does not compose the Host connection lifecycle or authorize payload activation.
 
 ## M5 — OS-enforced runtime and payload containment
 
