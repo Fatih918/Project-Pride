@@ -275,9 +275,11 @@ func (d *Dispatcher) CompleteOperation(operationID, result string, state State, 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.role != RoleBootstrap || d.pending == nil || d.pending.id != operationID ||
-		(d.pending.kind != "activate" && d.pending.kind != "deactivate") ||
-		!observationCompatible(state, observation) {
+		(d.pending.kind != "activate" && d.pending.kind != "deactivate") {
 		return ErrDispatcherCorrelation
+	}
+	if !observationCompatible(state, observation) {
+		return ErrDispatcherState
 	}
 	switch result {
 	case "accepted":

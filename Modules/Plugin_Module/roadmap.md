@@ -136,7 +136,8 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - [x] Implement a typed message dispatcher over the established session transport.
 - [x] Define and enforce message/state compatibility for status, activation, deactivation, heartbeat, and shutdown flows.
 - [ ] Integrate Bootstrap v2 connection lifecycle into Host composition.
-- [ ] Add adversarial tests for malformed messages, invalid transitions, disconnects, replay, and concurrent operations.
+- [x] Add dispatcher-level adversarial regression tests for connection identity binding, fatal errors, operation completion proof, and shutdown acknowledgement correlation.
+- [ ] Add end-to-end adversarial tests for malformed messages, invalid transitions, disconnects, replay, and concurrent operations.
 
 ### Boundary rules
 
