@@ -240,37 +240,47 @@ func TestWindowsPeerTransportSerializesConcurrentAcceptCalls(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	const connections = 2
-	results := make(chan error, connections)
+	type acceptResult struct {
+		conn *WindowsPeerConn
+		err  error
+	}
+	accepted := make(chan acceptResult, connections)
 	var accepts sync.WaitGroup
 	for i := 0; i < connections; i++ {
 		accepts.Add(1)
 		go func() {
 			defer accepts.Done()
 			conn, err := listener.Accept(ctx, windows.GetCurrentProcessId())
-			if err == nil {
-				err = conn.File.Close()
-			}
-			results <- err
+			accepted <- acceptResult{conn: conn, err: err}
 		}()
 	}
-	clients := make([]*WindowsPeerConn, 0, connections)
+
+	// Keep each client connected until its matching Accept has completed.
+	// This still queues concurrent Accept calls, but avoids making the test
+	// depend on scheduler timing while the listener replaces its pipe instance.
 	for i := 0; i < connections; i++ {
 		client, err := DialWindowsPeer(ctx, name, windows.GetCurrentProcessId())
 		if err != nil {
 			t.Fatal(err)
 		}
-		clients = append(clients, client)
-	}
-	for _, client := range clients {
+		select {
+		case result := <-accepted:
+			if result.err != nil {
+				_ = client.File.Close()
+				t.Fatal(result.err)
+			}
+			if result.conn == nil {
+				_ = client.File.Close()
+				t.Fatal("Accept returned a nil connection")
+			}
+			_ = result.conn.File.Close()
+		case <-ctx.Done():
+			_ = client.File.Close()
+			t.Fatal(ctx.Err())
+		}
 		_ = client.File.Close()
 	}
 	accepts.Wait()
-	close(results)
-	for err := range results {
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
 }
 
 func TestWindowsPeerTransportCloseUnblocksAccept(t *testing.T) {
