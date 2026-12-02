@@ -201,7 +201,6 @@ func TestBootstrapDispatcherRequiresPayloadAbsentBeforeShutdown(t *testing.T) {
 	}
 }
 
-
 func TestDispatcherRejectsConnectionBindingMismatches(t *testing.T) {
 	tests := []struct {
 		name   string
