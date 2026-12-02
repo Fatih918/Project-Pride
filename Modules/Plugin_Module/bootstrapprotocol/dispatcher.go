@@ -311,6 +311,30 @@ func (d *Dispatcher) CompleteOperation(operationID, result string, state State, 
 	return nil
 }
 
+// CompleteShutdown records the Bootstrap's bounded shutdown acknowledgement.
+// The Host must still verify and reap the exact Bootstrap process independently.
+func (d *Dispatcher) CompleteShutdown(operationID, result string) error {
+	if d == nil {
+		return ErrDispatcherState
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.role != RoleBootstrap || d.pending == nil || d.pending.kind != "shutdown" ||
+		d.pending.id != operationID {
+		return ErrDispatcherCorrelation
+	}
+	switch result {
+	case "accepted":
+		d.state = StateStopping
+	case "rejected":
+		d.state = StateDormant
+	default:
+		return ErrDispatcherState
+	}
+	d.pending = nil
+	return nil
+}
+
 func (d *Dispatcher) State() State {
 	if d == nil {
 		return StateUnknown
