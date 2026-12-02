@@ -52,7 +52,8 @@ type HostHandshake struct {
 	evidence  HandshakeEvidence
 	challenge string
 	sessionID string
-	state     hostHandshakeState
+	state          hostHandshakeState
+	sessionCreated bool
 }
 
 // NewHostHandshake creates a handshake after the caller has authenticated the
@@ -152,7 +153,8 @@ const (
 type BootstrapHandshake struct {
 	evidence  HandshakeEvidence
 	sessionID string
-	state     bootstrapHandshakeState
+	state          bootstrapHandshakeState
+	sessionCreated bool
 }
 
 func NewBootstrapHandshake(evidence HandshakeEvidence, initialState State, payloadPresent bool) (*BootstrapHandshake, error) {
