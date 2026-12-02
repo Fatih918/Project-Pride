@@ -29,6 +29,12 @@ func establishedSessionPair(t *testing.T) (*Session, *Session, HandshakeEvidence
 	if err != nil { t.Fatal(err) }
 	bootstrapSession, err := bootstrap.NewSession()
 	if err != nil { t.Fatal(err) }
+	if _, err := host.NewSession(); !errors.Is(err, ErrHandshakeState) {
+		t.Fatalf("second Host NewSession() error = %v, want ErrHandshakeState", err)
+	}
+	if _, err := bootstrap.NewSession(); !errors.Is(err, ErrHandshakeState) {
+		t.Fatalf("second Bootstrap NewSession() error = %v, want ErrHandshakeState", err)
+	}
 	return hostSession, bootstrapSession, evidence, sessionID
 }
 
@@ -45,21 +51,14 @@ func sessionMessage(evidence HandshakeEvidence, sessionID string, messageType Me
 	}
 }
 
-func TestSessionRequiresCompletedHandshakeAndAllowsOnlyOneInstance(t *testing.T) {
+func TestSessionRequiresCompletedHandshake(t *testing.T) {
 	evidence := handshakeTestEvidence()
 	host, err := NewHostHandshake(evidence, strings.Repeat("c", 64), strings.Repeat("a", 64))
 	if err != nil { t.Fatal(err) }
 	if _, err := host.NewSession(); !errors.Is(err, ErrHandshakeState) {
 		t.Fatalf("NewSession before handshake error = %v, want ErrHandshakeState", err)
 	}
-	_, bootstrapSession, _, _ := establishedSessionPair(t)
-	if bootstrapSession == nil { t.Fatal("expected established session") }
-
-	// The handshake helper has already consumed its one session instance.
-	_, bootstrap, _, _ := establishedSessionPair(t)
-	if _, err := bootstrap.NewSession(); !errors.Is(err, ErrHandshakeState) {
-		t.Fatalf("second NewSession error = %v, want ErrHandshakeState", err)
-	}
+	_, _, _, _ = establishedSessionPair(t)
 }
 
 func TestSessionTracksInboundAndOutboundIndependently(t *testing.T) {
