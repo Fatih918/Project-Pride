@@ -16,9 +16,9 @@ import (
 const defaultHandshakeTimeout = 5 * time.Second
 
 var (
-	ErrMissingDependency = errors.New("missing bootstrap transport dependency")
+	ErrMissingDependency  = errors.New("missing bootstrap transport dependency")
 	ErrPeerAuthentication = errors.New("bootstrap peer authentication failed")
-	ErrHandshake = errors.New("bootstrap v2 connection handshake failed")
+	ErrHandshake          = errors.New("bootstrap v2 connection handshake failed")
 )
 
 // PeerAuthenticator must authenticate the connected OS peer against the exact
