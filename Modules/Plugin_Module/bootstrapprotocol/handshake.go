@@ -49,10 +49,11 @@ const (
 // HostHandshake enforces the Host side of the v2 initial handshake.
 // A new instance must be created for every authenticated connection.
 type HostHandshake struct {
-	evidence  HandshakeEvidence
-	challenge string
-	sessionID string
-	state     hostHandshakeState
+	evidence       HandshakeEvidence
+	challenge      string
+	sessionID      string
+	state          hostHandshakeState
+	sessionCreated bool
 }
 
 // NewHostHandshake creates a handshake after the caller has authenticated the
@@ -150,9 +151,10 @@ const (
 // It must be instantiated per accepted connection so a session ID is never
 // reusable on a different connection.
 type BootstrapHandshake struct {
-	evidence  HandshakeEvidence
-	sessionID string
-	state     bootstrapHandshakeState
+	evidence       HandshakeEvidence
+	sessionID      string
+	state          bootstrapHandshakeState
+	sessionCreated bool
 }
 
 func NewBootstrapHandshake(evidence HandshakeEvidence, initialState State, payloadPresent bool) (*BootstrapHandshake, error) {
