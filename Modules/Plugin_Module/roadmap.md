@@ -20,7 +20,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 
 - M1 and M2 foundations are implemented.
 - M3 process, IPC, supervision, and persistence foundations are substantially implemented; final Host composition and recovery integration remain.
-- M4 handshake and session sequencing are implemented. Framed session transport is under review in [PR #159](https://github.com/Fatih918/Project-Pride/pull/159); its latest CI result must be checked before treating it as complete.
+- M4 handshake, session sequencing, and framed session transport are implemented and merged in [PR #159](https://github.com/Fatih918/Project-Pride/pull/159). The typed dispatcher and Host integration remain.
 - M5 containment has architecture decisions, but platform enforcement implementations and adversarial verification remain.
 - M6 end-to-end integration and SDK-to-runtime verification remain.
 
@@ -31,7 +31,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 | M1 | Plugin domain, registry, discovery, installation, trust, and recovery | Done |
 | M2 | Capability contracts, schemas, catalog, and dependency evaluation | Done |
 | M3 | Lifecycle persistence, worker process, IPC, supervision, and runtime attachment foundations | In progress — integration gaps remain |
-| M4 | Bootstrap Protocol v2 handshake, session, framing, and connection | In progress — PR #159 |
+| M4 | Bootstrap Protocol v2 handshake, session, framing, and connection | In progress — dispatcher and Host integration remain |
 | M5 | OS-enforced runtime and payload containment | Pending implementation |
 | M6 | Host composition, startup reattachment, end-to-end and SDK integration | Pending |
 
@@ -132,7 +132,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - [x] Bind fresh challenge and session identity to the authenticated connection.
 - [x] Implement per-session inbound/outbound sequence tracking.
 - [x] Integrate established session sequencing.
-- [ ] Complete framed session transport and pass CI — [PR #159](https://github.com/Fatih918/Project-Pride/pull/159).
+- [x] Complete framed session transport and pass CI — [PR #159](https://github.com/Fatih918/Project-Pride/pull/159).
 - [ ] Implement a typed message dispatcher over the established session transport.
 - [ ] Define and enforce message/state compatibility for status, activation, deactivation, heartbeat, and shutdown flows.
 - [ ] Integrate Bootstrap v2 connection lifecycle into Host composition.
@@ -154,7 +154,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - Message dispatch cannot bypass protocol validation or lifecycle state constraints.
 - No protocol path introduces arbitrary shell, path, environment, credential, or policy injection.
 
-**Status: In progress.** Do not mark complete until PR #159 and the remaining dispatcher/Host integration gates are verified.
+**Status: In progress.** Framed session transport is merged; dispatcher, Host integration, and adversarial lifecycle tests remain.
 
 ## M5 — OS-enforced runtime and payload containment
 
@@ -233,12 +233,11 @@ These items should be tracked after M1–M6 acceptance or as separate release-re
 
 ## Dependency order and working rules
 
-1. Finish PR #159 and merge it only after all required CI checks pass.
-2. Build the Bootstrap dispatcher on top of the merged framed session transport.
-3. Integrate dispatcher and lifecycle coordination into Host composition.
-4. Implement and prove platform containment before enabling payload activation.
-5. Complete startup reattachment and end-to-end lifecycle verification.
-6. Verify SDK integration against the final Module/Host contracts.
+1. Build the Bootstrap dispatcher on top of the merged framed session transport.
+2. Integrate dispatcher and lifecycle coordination into Host composition.
+3. Implement and prove platform containment before enabling payload activation.
+4. Complete startup reattachment and end-to-end lifecycle verification.
+5. Verify SDK integration against the final Module/Host contracts.
 
 Working rules:
 
