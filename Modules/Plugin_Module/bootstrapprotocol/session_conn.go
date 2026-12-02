@@ -13,13 +13,12 @@ var ErrSessionTransport = errors.New("bootstrap protocol session transport faile
 // A protocol, framing, or I/O failure permanently fails the session and closes
 // the underlying stream; callers must establish a fresh connection and session.
 type SessionConn struct {
-	stream io.ReadWriteCloser
-	session *Session
-
-	sendMu sync.Mutex
+	stream    io.ReadWriteCloser
+	session   *Session
+	sendMu    sync.Mutex
 	receiveMu sync.Mutex
 	closeOnce sync.Once
-	closeErr error
+	closeErr  error
 }
 
 // NewSessionConn creates the post-handshake transport boundary for one stream.
