@@ -140,3 +140,43 @@ func TestHostDispatcherSerializesStateChangingOperations(t *testing.T) {
 		t.Fatalf("concurrent operation error = %v, want ErrDispatcherState", err)
 	}
 }
+
+func TestBootstrapDispatcherCompletesOperationsBeforeNextTransition(t *testing.T) {
+	dispatcher, err := NewDispatcher(RoleBootstrap, dispatcherTestIdentity, 1, dispatcherTestSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activation := dispatcherEnvelope(t, Activate, operationID("activate-1"), ActivateBody{
+		ExpectedConfigurationDigest: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+		ExpectedPayloadSHA256:       "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+	})
+	if _, err := dispatcher.Dispatch(activation); err != nil {
+		t.Fatalf("Dispatch(activate): %v", err)
+	}
+	if err := dispatcher.CompleteOperation("activate-1", "succeeded", StateActive, PayloadPresent); err != nil {
+		t.Fatalf("CompleteOperation(activate): %v", err)
+	}
+	deactivation := dispatcherEnvelope(t, Deactivate, operationID("deactivate-1"), DeactivateBody{Reason: "host_request"})
+	if _, err := dispatcher.Dispatch(deactivation); err != nil {
+		t.Fatalf("Dispatch(deactivate): %v", err)
+	}
+	if err := dispatcher.CompleteOperation("deactivate-1", "succeeded", StateDormant, PayloadAbsent); err != nil {
+		t.Fatalf("CompleteOperation(deactivate): %v", err)
+	}
+	if dispatcher.State() != StateDormant {
+		t.Fatalf("final state = %q, want dormant", dispatcher.State())
+	}
+}
+
+func TestHostDispatcherRejectsUncommandedStateRegression(t *testing.T) {
+	dispatcher, err := NewDispatcher(RoleHost, dispatcherTestIdentity, 1, dispatcherTestSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := dispatcherEnvelope(t, Heartbeat, nil, HeartbeatBody{
+		State: StateActive, PayloadObservation: PayloadPresent,
+	})
+	if _, err := dispatcher.Dispatch(message); !errors.Is(err, ErrDispatcherState) {
+		t.Fatalf("uncommanded active heartbeat error = %v, want ErrDispatcherState", err)
+	}
+}
