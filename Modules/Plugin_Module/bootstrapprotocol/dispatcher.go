@@ -130,6 +130,9 @@ func (d *Dispatcher) dispatchHost(message Envelope, event DispatchEvent) (Dispat
 		if err := decodeBody(message.Body, &body); err != nil || !observationCompatible(body.State, body.PayloadObservation) {
 			return DispatchEvent{}, ErrDispatcherState
 		}
+		if !remoteStateTransitionAllowed(d.state, body.State, d.pending) {
+			return DispatchEvent{}, ErrDispatcherState
+		}
 		d.state = body.State
 		event.StatusResponse = &body
 	case OperationAck:
@@ -180,11 +183,10 @@ func (d *Dispatcher) dispatchHost(message Envelope, event DispatchEvent) (Dispat
 		if err := decodeBody(message.Body, &body); err != nil || !observationCompatible(body.State, body.PayloadObservation) {
 			return DispatchEvent{}, ErrDispatcherState
 		}
-		if d.pending == nil && d.state != StateUnknown && body.State == StateUnknown {
-			d.state = StateUnknown
-		} else if d.pending == nil && d.state != StateUnknown {
-			d.state = body.State
+		if !remoteStateTransitionAllowed(d.state, body.State, d.pending) {
+			return DispatchEvent{}, ErrDispatcherState
 		}
+		d.state = body.State
 		event.Heartbeat = &body
 	case ShutdownAck:
 		var body ShutdownAckBody
@@ -263,6 +265,52 @@ func (d *Dispatcher) dispatchBootstrap(message Envelope, event DispatchEvent) (D
 	return event, nil
 }
 
+// CompleteOperation records the Bootstrap-side outcome after its payload
+// supervisor has completed the requested operation. A successful result is
+// accepted only with the state and payload observation required by the contract.
+func (d *Dispatcher) CompleteOperation(operationID, result string, state State, observation PayloadObservation) error {
+	if d == nil {
+		return ErrDispatcherState
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.role != RoleBootstrap || d.pending == nil || d.pending.id != operationID ||
+		(d.pending.kind != "activate" && d.pending.kind != "deactivate") ||
+		!observationCompatible(state, observation) {
+		return ErrDispatcherCorrelation
+	}
+	switch result {
+	case "accepted":
+		if (d.pending.kind == "activate" && state != StateActivating) ||
+			(d.pending.kind == "deactivate" && state != StateDeactivating) {
+			return ErrDispatcherState
+		}
+	case "succeeded":
+		if (d.pending.kind == "activate" && (state != StateActive || observation != PayloadPresent)) ||
+			(d.pending.kind == "deactivate" && (state != StateDormant || observation != PayloadAbsent)) {
+			return ErrDispatcherState
+		}
+		d.pending = nil
+	case "failed":
+		if observation == PayloadAbsent && state != StateDormant {
+			return ErrDispatcherState
+		}
+		if observation != PayloadAbsent && state != StateUnknown {
+			return ErrDispatcherState
+		}
+		d.pending = nil
+	case "unknown":
+		if state != StateUnknown || observation != PayloadUnknown {
+			return ErrDispatcherState
+		}
+		d.pending = nil
+	default:
+		return ErrDispatcherState
+	}
+	d.state = state
+	return nil
+}
+
 func (d *Dispatcher) State() State {
 	if d == nil {
 		return StateUnknown
@@ -280,8 +328,39 @@ func observationCompatible(state State, observation PayloadObservation) bool {
 		return observation == PayloadPresent
 	case StateUnknown:
 		return observation == PayloadUnknown
-	case StateStarting, StateActivating, StateDeactivating, StateStopping:
+	case StateActivating, StateDeactivating, StateStopping:
 		return observation == PayloadAbsent || observation == PayloadPresent || observation == PayloadUnknown
+	default:
+		return false
+	}
+}
+
+func remoteStateTransitionAllowed(current, next State, pending *pendingOperation) bool {
+	if current == next || next == StateUnknown {
+		return true
+	}
+	if pending != nil {
+		switch pending.kind {
+		case "activate":
+			return current == StateActivating &&
+				(next == StateActive || next == StateDormant || next == StateActivating)
+		case "deactivate":
+			return current == StateDeactivating && (next == StateDormant || next == StateDeactivating)
+		case "shutdown":
+			return current == StateStopping && (next == StateStopped || next == StateStopping)
+		}
+	}
+	switch current {
+	case StateDormant:
+		return next == StateDormant
+	case StateActive:
+		return next == StateDeactivating
+	case StateDeactivating:
+		return next == StateDormant
+	case StateStopping:
+		return next == StateStopped
+	case StateStopped, StateUnknown:
+		return false
 	default:
 		return false
 	}
