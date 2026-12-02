@@ -180,3 +180,23 @@ func TestHostDispatcherRejectsUncommandedStateRegression(t *testing.T) {
 		t.Fatalf("uncommanded active heartbeat error = %v, want ErrDispatcherState", err)
 	}
 }
+
+func TestBootstrapDispatcherRequiresPayloadAbsentBeforeShutdown(t *testing.T) {
+	dispatcher, err := NewDispatcher(RoleBootstrap, dispatcherTestIdentity, 1, dispatcherTestSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shutdown := dispatcherEnvelope(t, Shutdown, operationID("shutdown-1"), ShutdownBody{})
+	if _, err := dispatcher.Dispatch(shutdown); err != nil {
+		t.Fatalf("Dispatch(shutdown): %v", err)
+	}
+	if err := dispatcher.CompleteShutdown("shutdown-1", "accepted"); err != nil {
+		t.Fatalf("CompleteShutdown(): %v", err)
+	}
+	if dispatcher.State() != StateStopping {
+		t.Fatalf("state after shutdown acknowledgement = %q, want stopping", dispatcher.State())
+	}
+	if _, err := dispatcher.Dispatch(shutdown); !errors.Is(err, ErrDispatcherState) {
+		t.Fatalf("duplicate shutdown error = %v, want ErrDispatcherState", err)
+	}
+}
