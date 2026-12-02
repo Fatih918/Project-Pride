@@ -49,9 +49,9 @@ const (
 // HostHandshake enforces the Host side of the v2 initial handshake.
 // A new instance must be created for every authenticated connection.
 type HostHandshake struct {
-	evidence  HandshakeEvidence
-	challenge string
-	sessionID string
+	evidence       HandshakeEvidence
+	challenge      string
+	sessionID      string
 	state          hostHandshakeState
 	sessionCreated bool
 }
@@ -151,8 +151,8 @@ const (
 // It must be instantiated per accepted connection so a session ID is never
 // reusable on a different connection.
 type BootstrapHandshake struct {
-	evidence  HandshakeEvidence
-	sessionID string
+	evidence       HandshakeEvidence
+	sessionID      string
 	state          bootstrapHandshakeState
 	sessionCreated bool
 }
