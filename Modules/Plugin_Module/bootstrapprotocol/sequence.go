@@ -22,6 +22,7 @@ type SessionSequenceTracker struct {
 	sessionID string
 	next      uint64
 	failed    bool
+	exhausted bool
 }
 
 // NewSessionSequenceTracker creates a tracker for an established session.
@@ -44,7 +45,7 @@ func NewSessionSequenceTracker(evidence HandshakeEvidence, sessionID string) (*S
 // violation permanently fails this tracker; callers must terminate the
 // connection rather than attempt to resynchronize.
 func (t *SessionSequenceTracker) Accept(message Envelope) error {
-	if t == nil || t.failed || t.next < 3 {
+	if t == nil || t.failed || t.exhausted || t.next < 3 {
 		return ErrSequenceState
 	}
 	if err := message.Validate(); err != nil {
@@ -59,8 +60,8 @@ func (t *SessionSequenceTracker) Accept(message Envelope) error {
 		return ErrSequenceViolation
 	}
 	if t.next == ^uint64(0) {
-		t.failed = true
-		return ErrSequenceViolation
+		t.exhausted = true
+		return nil
 	}
 	t.next++
 	return nil
