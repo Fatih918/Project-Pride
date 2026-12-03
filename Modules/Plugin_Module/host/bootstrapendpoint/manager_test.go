@@ -6,6 +6,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"strconv"
 
 	"pride-plugin-module/host/runtimeattachment"
 )
@@ -252,7 +253,15 @@ func TestManagerInFlightCreationReservesCapacity(t *testing.T) {
 	<-factory.started
 
 	manager.mu.Lock()
-	manager.creating[testRequest(2).Identity] = endpointCreation{generation: 2}
+	for i := 0; i < MaxEndpoints-1; i++ {
+		identity := runtimeattachment.RuntimeIdentity{
+			InstanceID: "reserved-" + strconv.Itoa(i),
+			PluginID: "reserved.plugin-" + strconv.Itoa(i),
+			PluginVersion: "1.0.0",
+			ArtifactSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		}
+		manager.creating[identity] = endpointCreation{generation: 1}
+	}
 	manager.mu.Unlock()
 	if _, err := manager.Create(context.Background(), Request{
 		Identity: runtimeattachment.RuntimeIdentity{
