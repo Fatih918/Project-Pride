@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"net"
+	"strconv"
 	"sync"
 	"testing"
-	"strconv"
 
 	"pride-plugin-module/host/runtimeattachment"
 )
