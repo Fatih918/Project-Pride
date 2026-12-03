@@ -114,6 +114,7 @@ func (f *LinuxFactory) Create(ctx context.Context, request Request) (Endpoint, e
 			WorkspaceLocator: workspace,
 			EndpointLocator:  socketPath,
 		},
+		connections: make(map[*trackedConn]struct{}),
 	}, nil
 }
 
@@ -122,6 +123,9 @@ type linuxEndpoint struct {
 	workspace     string
 	workspaceInfo os.FileInfo
 	descriptor    Descriptor
+	mu            sync.Mutex
+	closed        bool
+	connections   map[*trackedConn]struct{}
 	closeOnce     sync.Once
 	closeErr      error
 }
@@ -147,8 +151,27 @@ func (e *linuxEndpoint) AcceptPeer(ctx context.Context) (PeerConnection, error) 
 		}
 		return PeerConnection{}, ErrEndpointUnavailable
 	}
-	return PeerConnection{
+
+	var connection *trackedConn
+	connection = &trackedConn{
 		Conn: accepted.Conn,
+		onClose: func() {
+			e.mu.Lock()
+			delete(e.connections, connection)
+			e.mu.Unlock()
+		},
+	}
+	e.mu.Lock()
+	if e.closed {
+		e.mu.Unlock()
+		_ = connection.Close()
+		return PeerConnection{}, ErrEndpointUnavailable
+	}
+	e.connections[connection] = struct{}{}
+	e.mu.Unlock()
+
+	return PeerConnection{
+		Conn: connection,
 		Peer: PeerIdentity{
 			PID: int64(accepted.Peer.PID),
 			UID: accepted.Peer.UID,
@@ -162,19 +185,30 @@ func (e *linuxEndpoint) Close() error {
 		return nil
 	}
 	e.closeOnce.Do(func() {
-		var closeErr error
+		e.mu.Lock()
+		e.closed = true
+		connections := make([]*trackedConn, 0, len(e.connections))
+		for connection := range e.connections {
+			connections = append(connections, connection)
+		}
+		e.mu.Unlock()
+
 		if e.listener != nil {
-			closeErr = e.listener.Close()
+			e.closeErr = e.listener.Close()
+		}
+		for _, connection := range connections {
+			if err := connection.Close(); e.closeErr == nil {
+				e.closeErr = err
+			}
 		}
 		current, statErr := os.Lstat(e.workspace)
 		if statErr == nil && os.SameFile(current, e.workspaceInfo) {
-			if removeErr := os.Remove(e.workspace); closeErr == nil {
-				closeErr = removeErr
+			if removeErr := os.Remove(e.workspace); e.closeErr == nil {
+				e.closeErr = removeErr
 			}
-		} else if statErr != nil && !os.IsNotExist(statErr) && closeErr == nil {
-			closeErr = statErr
+		} else if statErr != nil && !os.IsNotExist(statErr) && e.closeErr == nil {
+			e.closeErr = statErr
 		}
-		e.closeErr = closeErr
 	})
 	return e.closeErr
 }
