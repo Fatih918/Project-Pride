@@ -100,8 +100,8 @@ func (l *WindowsPeerListener) createInstance() (windows.Handle, error) {
 // kernel-reported PID is disconnected and does not consume the stable endpoint.
 // Accept calls are serialized so exactly one instance is being handed off at a
 // time; a replacement instance is created before a successful return.
-func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*WindowsPeerConn, error) {
-	if l == nil || ctx == nil || expectedPID == 0 {
+func (l *WindowsPeerListener) AcceptPeer(ctx context.Context) (*WindowsPeerConn, error) {
+	if l == nil || ctx == nil {
 		return nil, ErrInvalidMessage
 	}
 	l.acceptMu.Lock()
@@ -147,7 +147,7 @@ func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*
 		}
 
 		var peerPID uint32
-		if err := windows.GetNamedPipeClientProcessId(handle, &peerPID); err != nil || peerPID == 0 || peerPID != expectedPID {
+		if err := windows.GetNamedPipeClientProcessId(handle, &peerPID); err != nil || peerPID == 0 {
 			if disconnectErr := windows.DisconnectNamedPipe(handle); disconnectErr != nil &&
 				!errors.Is(disconnectErr, windows.ERROR_PIPE_NOT_CONNECTED) &&
 				!errors.Is(disconnectErr, windows.ERROR_NO_DATA) {
@@ -187,6 +187,25 @@ func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*
 			return nil, errors.New("wrap authenticated named-pipe handle")
 		}
 		return &WindowsPeerConn{File: file, PeerPID: peerPID}, nil
+	}
+}
+
+// Accept preserves the legacy PID-pinned API. Host reattachment code
+// should use AcceptPeer and verify the kernel-reported PID against durable
+// process-generation evidence rather than a persisted PID alone.
+func (l *WindowsPeerListener) Accept(ctx context.Context, expectedPID uint32) (*WindowsPeerConn, error) {
+	if l == nil || ctx == nil || expectedPID == 0 {
+		return nil, ErrInvalidMessage
+	}
+	for {
+		connection, err := l.AcceptPeer(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if connection.PeerPID == expectedPID {
+			return connection, nil
+		}
+		_ = connection.File.Close()
 	}
 }
 
