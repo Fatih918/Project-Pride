@@ -139,3 +139,84 @@ func TestEstablishHostConnectionRejectsPeerBeforeProtocolExchange(t *testing.T) 
 		t.Fatal("protocol bytes were exchanged before peer authentication succeeded")
 	}
 }
+
+func TestEstablishHostConnectionClosesOnMalformedBootstrapHello(t *testing.T) {
+	hostStream, bootstrapStream := net.Pipe()
+	authenticator := &testPeerAuthenticator{}
+	bootstrapDone := make(chan error, 1)
+
+	go func() {
+		defer bootstrapStream.Close()
+		if _, err := bootstrapprotocol.ReadMessage(bootstrapStream); err != nil {
+			bootstrapDone <- err
+			return
+		}
+		bootstrapDone <- bootstrapprotocol.WriteFrame(bootstrapStream, []byte("{"))
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	connection, err := EstablishHostConnection(ctx, hostStream, testProcessLocator(), testEvidence(), authenticator)
+	if err == nil || connection != nil {
+		t.Fatalf("EstablishHostConnection() = (%v, %v), want handshake failure", connection, err)
+	}
+	if !errors.Is(err, ErrHandshake) {
+		t.Fatalf("error = %v, want ErrHandshake", err)
+	}
+	if writeErr := <-bootstrapDone; writeErr != nil {
+		t.Fatalf("write malformed frame: %v", writeErr)
+	}
+}
+
+func TestEstablishHostConnectionClosesOnBootstrapDisconnect(t *testing.T) {
+	hostStream, bootstrapStream := net.Pipe()
+	authenticator := &testPeerAuthenticator{}
+	bootstrapDone := make(chan error, 1)
+
+	go func() {
+		if _, err := bootstrapprotocol.ReadMessage(bootstrapStream); err != nil {
+			bootstrapDone <- err
+			_ = bootstrapStream.Close()
+			return
+		}
+		bootstrapDone <- bootstrapStream.Close()
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	connection, err := EstablishHostConnection(ctx, hostStream, testProcessLocator(), testEvidence(), authenticator)
+	if err == nil || connection != nil {
+		t.Fatalf("EstablishHostConnection() = (%v, %v), want disconnect failure", connection, err)
+	}
+	if !errors.Is(err, ErrHandshake) {
+		t.Fatalf("error = %v, want ErrHandshake", err)
+	}
+	if closeErr := <-bootstrapDone; closeErr != nil {
+		t.Fatalf("close Bootstrap stream: %v", closeErr)
+	}
+}
+
+func TestEstablishHostConnectionHonorsHandshakeDeadline(t *testing.T) {
+	hostStream, bootstrapStream := net.Pipe()
+	authenticator := &testPeerAuthenticator{}
+	bootstrapRead := make(chan error, 1)
+
+	go func() {
+		defer bootstrapStream.Close()
+		_, err := bootstrapprotocol.ReadMessage(bootstrapStream)
+		bootstrapRead <- err
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	connection, err := EstablishHostConnection(ctx, hostStream, testProcessLocator(), testEvidence(), authenticator)
+	if err == nil || connection != nil {
+		t.Fatalf("EstablishHostConnection() = (%v, %v), want deadline failure", connection, err)
+	}
+	if !errors.Is(err, ErrHandshake) && !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want handshake deadline failure", err)
+	}
+	if readErr := <-bootstrapRead; readErr == nil {
+		t.Fatal("Bootstrap stream remained open after handshake deadline")
+	}
+}
