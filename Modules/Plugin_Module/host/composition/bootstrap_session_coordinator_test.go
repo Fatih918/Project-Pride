@@ -71,7 +71,7 @@ func coordinatorConnection(t *testing.T) (*bootstraptransport.Connection, *boots
 	}
 	return &bootstraptransport.Connection{
 		SessionConn: sessionConn,
-		Dispatcher: &bootstrapprotocol.Dispatcher{},
+		Dispatcher:  &bootstrapprotocol.Dispatcher{},
 	}, session, peer
 }
 
@@ -146,9 +146,9 @@ func TestBootstrapSessionCoordinatorStaleSameGenerationDisconnectIsNoop(t *testi
 
 func TestBootstrapSessionCoordinatorRejectsMismatchedOrUnauthenticatedAttachment(t *testing.T) {
 	tests := []struct {
-		name string
+		name   string
 		mutate func(*runtimeattachment.Record)
-		want error
+		want   error
 	}{
 		{"identity", func(r *runtimeattachment.Record) { r.Identity.InstanceID = "other" }, ErrAttachmentIdentityMismatch},
 		{"generation", func(r *runtimeattachment.Record) { r.AttachmentGeneration++ }, ErrAttachmentGenerationMismatch},
