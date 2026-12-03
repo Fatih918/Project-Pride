@@ -49,6 +49,7 @@ type preparationEndpoint struct {
 	mu         sync.Mutex
 	closed     bool
 }
+
 func (e *preparationEndpoint) Descriptor() bootstrapendpoint.Descriptor { return e.descriptor }
 func (e *preparationEndpoint) AcceptPeer(context.Context) (bootstrapendpoint.PeerConnection, error) {
 	return bootstrapendpoint.PeerConnection{}, errors.New("not implemented")
@@ -65,7 +66,7 @@ func (e *preparationEndpoint) isClosed() bool {
 	return e.closed
 }
 
-type preparationFactory struct { endpoint bootstrapendpoint.Endpoint }
+type preparationFactory struct{ endpoint bootstrapendpoint.Endpoint }
 func (f *preparationFactory) Create(context.Context, bootstrapendpoint.Request) (bootstrapendpoint.Endpoint, error) {
 	return f.endpoint, nil
 }
@@ -90,9 +91,13 @@ func preparationRecord() runtimeattachment.Record {
 func newPreparationCoordinator(t *testing.T, repository *attachmentPreparationRepository, endpoint *preparationEndpoint) (*BootstrapAttachmentCoordinator, *bootstrapendpoint.Manager) {
 	t.Helper()
 	manager, err := bootstrapendpoint.NewManager(&preparationFactory{endpoint: endpoint})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	coordinator, err := NewBootstrapAttachmentCoordinator(repository, manager)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	coordinator.now = func() time.Time { return time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC) }
 	return coordinator, manager
 }
@@ -100,14 +105,18 @@ func newPreparationCoordinator(t *testing.T, repository *attachmentPreparationRe
 func TestBootstrapAttachmentCoordinatorPersistsEndpointBeforeReturning(t *testing.T) {
 	endpoint := &preparationEndpoint{descriptor: bootstrapendpoint.Descriptor{
 		WorkspaceLocator: "/private/runtime/runtime-prepare-1",
-		EndpointLocator: "/private/runtime/runtime-prepare-1/bootstrap.sock",
+		EndpointLocator:  "/private/runtime/runtime-prepare-1/bootstrap.sock",
 	}}
 	repository := &attachmentPreparationRepository{}
 	coordinator, manager := newPreparationCoordinator(t, repository, endpoint)
 
 	got, err := coordinator.Prepare(context.Background(), preparationRecord())
-	if err != nil { t.Fatalf("Prepare() error = %v", err) }
-	if err := got.Validate(); err != nil { t.Fatalf("prepared record invalid: %v", err) }
+	if err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+	if err := got.Validate(); err != nil {
+		t.Fatalf("prepared record invalid: %v", err)
+	}
 	if got.WorkspaceLocator != endpoint.descriptor.WorkspaceLocator || got.EndpointLocator != endpoint.descriptor.EndpointLocator {
 		t.Fatalf("persisted locators = (%q, %q)", got.WorkspaceLocator, got.EndpointLocator)
 	}
@@ -119,13 +128,15 @@ func TestBootstrapAttachmentCoordinatorPersistsEndpointBeforeReturning(t *testin
 	if !ok || owned != endpoint || descriptor != endpoint.descriptor {
 		t.Fatal("endpoint is not owned for the persisted attachment generation")
 	}
-	if endpoint.isClosed() { t.Fatal("endpoint was closed after successful preparation") }
+	if endpoint.isClosed() {
+		t.Fatal("endpoint was closed after successful preparation")
+	}
 }
 
 func TestBootstrapAttachmentCoordinatorRollsBackEndpointWhenPersistenceFails(t *testing.T) {
 	endpoint := &preparationEndpoint{descriptor: bootstrapendpoint.Descriptor{
 		WorkspaceLocator: "/private/runtime/runtime-prepare-1",
-		EndpointLocator: "/private/runtime/runtime-prepare-1/bootstrap.sock",
+		EndpointLocator:  "/private/runtime/runtime-prepare-1/bootstrap.sock",
 	}}
 	repository := &attachmentPreparationRepository{createErr: runtimeattachment.ErrConflict}
 	coordinator, manager := newPreparationCoordinator(t, repository, endpoint)
@@ -141,7 +152,7 @@ func TestBootstrapAttachmentCoordinatorRollsBackEndpointWhenPersistenceFails(t *
 func TestBootstrapAttachmentCoordinatorRejectsExistingRecordWithoutCreatingEndpoint(t *testing.T) {
 	endpoint := &preparationEndpoint{descriptor: bootstrapendpoint.Descriptor{
 		WorkspaceLocator: "/private/runtime/runtime-prepare-1",
-		EndpointLocator: "/private/runtime/runtime-prepare-1/bootstrap.sock",
+		EndpointLocator:  "/private/runtime/runtime-prepare-1/bootstrap.sock",
 	}}
 	repository := &attachmentPreparationRepository{record: preparationRecord()}
 	coordinator, manager := newPreparationCoordinator(t, repository, endpoint)
@@ -157,7 +168,7 @@ func TestBootstrapAttachmentCoordinatorRejectsExistingRecordWithoutCreatingEndpo
 func TestBootstrapAttachmentCoordinatorRejectsCanceledContext(t *testing.T) {
 	endpoint := &preparationEndpoint{descriptor: bootstrapendpoint.Descriptor{
 		WorkspaceLocator: "/private/runtime/runtime-prepare-1",
-		EndpointLocator: "/private/runtime/runtime-prepare-1/bootstrap.sock",
+		EndpointLocator:  "/private/runtime/runtime-prepare-1/bootstrap.sock",
 	}}
 	repository := &attachmentPreparationRepository{}
 	coordinator, manager := newPreparationCoordinator(t, repository, endpoint)
