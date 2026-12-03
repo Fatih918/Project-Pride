@@ -133,6 +133,31 @@ func (o *BootstrapConnectionOwner) Remove(
 	return true
 }
 
+
+// RemoveConnection closes the exact session supplied by the caller only when
+// it is still the current connection for the identity and attachment generation.
+// This prevents a delayed disconnect callback from removing a same-generation
+// replacement session.
+func (o *BootstrapConnectionOwner) RemoveConnection(
+	identity runtimeattachment.RuntimeIdentity,
+	attachmentGeneration int64,
+	expected *bootstraptransport.Connection,
+) bool {
+	if o == nil || identity.Validate() != nil || attachmentGeneration < 1 || expected == nil {
+		return false
+	}
+	o.mu.Lock()
+	current, exists := o.connections[identity]
+	if !exists || current.attachmentGeneration != attachmentGeneration || current.connection != expected {
+		o.mu.Unlock()
+		return false
+	}
+	delete(o.connections, identity)
+	o.mu.Unlock()
+	_ = current.connection.Close()
+	return true
+}
+
 // CloseAll permanently closes this owner and every session it owns. It is
 // idempotent and prevents later connections from being adopted.
 func (o *BootstrapConnectionOwner) CloseAll() {
