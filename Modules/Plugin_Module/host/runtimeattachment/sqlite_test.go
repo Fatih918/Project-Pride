@@ -83,7 +83,7 @@ func TestSQLiteRepositoryRejectsSecondActiveRuntimeForPlugin(t *testing.T) {
 	if err := repo.Create(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	second := testRecord(StatePreparing, 1)
+	second := testRecord(StatePreparing, 2)
 	second.Identity.InstanceID = "instance-02"
 	second.LaunchOperationID = "operation-02"
 	if err := repo.Create(ctx, second); err == nil {
