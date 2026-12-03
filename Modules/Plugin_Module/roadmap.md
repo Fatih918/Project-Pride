@@ -2,7 +2,7 @@
 
 > **Purpose:** Track the work required to complete the PRIDE Plugin Module foundation, from trusted installation through managed and isolated Plugin runtime execution.
 >
-> **Last reviewed:** 2026-12-02  
+> **Last reviewed:** 2026-12-03  
 > **Scope:** Plugin Module, its Host Runtime boundary, Bootstrap Protocol, and the integration points required by the Plugin SDK and PRIDE Core.
 
 This is an execution roadmap, not a claim that the Plugin Module is production-ready. Update the checkboxes and status whenever a milestone or acceptance gate changes. A design/ADR being complete does not mean its implementation is complete.
@@ -20,7 +20,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 
 - M1 and M2 foundations are implemented.
 - M3 process, IPC, supervision, and persistence foundations are substantially implemented; final Host composition and recovery integration remain.
-- M4 handshake, session sequencing, and framed session transport are implemented and merged in [PR #159](https://github.com/Fatih918/Project-Pride/pull/159). The typed dispatcher and message/state compatibility checks are implemented in PR #161; Host integration remains.
+- M4 handshake, session sequencing, framed transport, typed dispatcher, and connection failure-path tests are merged. PR #165 adds a generation-safe Host Bootstrap connection owner; full attachment/connection composition remains.
 - M5 containment has architecture decisions, but platform enforcement implementations and adversarial verification remain.
 - M6 end-to-end integration and SDK-to-runtime verification remain.
 
@@ -105,8 +105,8 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - [x] Implement persistent runtime attachment records.
 - [x] Implement process-generation identity verification for Linux, macOS, and Windows.
 - [x] Implement reusable Unix peer listener and Windows named-pipe listener.
-- [ ] Add a Host-owned Bootstrap connection owner with generation-safe replacement and shutdown cleanup.
-- [ ] Complete Host composition that binds attachment persistence, supervisor, IPC listener, and Bootstrap connection lifecycle.
+- [x] Add a Host-owned Bootstrap connection owner with generation-safe replacement and shutdown cleanup — [PR #165](https://github.com/Fatih918/Project-Pride/pull/165).
+- [ ] Complete Host composition that binds attachment persistence, supervisor, IPC listener, and Bootstrap connection lifecycle. This depends on separating immutable AttachmentGeneration from mutable repository Revision (PLR-ADR-0009).
 - [ ] Complete startup reattachment/reconciliation integration tests across supported platforms.
 - [ ] Verify crash/restart behavior against the architecture decisions, including stale attachment and uncertain runtime states.
 
@@ -136,7 +136,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - [x] Complete framed session transport and pass CI — [PR #159](https://github.com/Fatih918/Project-Pride/pull/159).
 - [x] Implement a typed message dispatcher over the established session transport.
 - [x] Define and enforce message/state compatibility for status, activation, deactivation, heartbeat, and shutdown flows.
-- [ ] Integrate Bootstrap v2 connection lifecycle into Host composition.
+- [ ] Integrate Bootstrap v2 connection lifecycle into Host composition. The owner primitive exists in [PR #165](https://github.com/Fatih918/Project-Pride/pull/165); persistence integration must use the stable AttachmentGeneration defined by PLR-ADR-0009.
 - [x] Add dispatcher-level adversarial regression tests for connection identity binding, fatal errors, operation completion proof, and shutdown acknowledgement correlation.
 - [ ] Add end-to-end adversarial tests for malformed messages, invalid transitions, disconnects, replay, and concurrent operations.
 
@@ -156,7 +156,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - Message dispatch cannot bypass protocol validation or lifecycle state constraints.
 - No protocol path introduces arbitrary shell, path, environment, credential, or policy injection.
 
-**Status: In progress.** Framed session transport and the typed dispatcher are implemented; Host integration and adversarial lifecycle tests remain. PR #161 adds the transport-independent dispatcher primitive; it does not compose the Host connection lifecycle or authorize payload activation.
+**Status: In progress.** Framed transport, typed dispatch, connection adapter, failure-path tests, and a generation-safe connection owner are merged. Persisted attachment integration, Host lifecycle coordination, and end-to-end adversarial tests remain.
 
 ## M5 — OS-enforced runtime and payload containment
 
