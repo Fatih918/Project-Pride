@@ -93,26 +93,26 @@ func TestDarwinFactoryCreatesPrivateAuthenticatedEndpoint(t *testing.T) {
 	}
 }
 
-func TestLinuxFactoryRejectsInsecureWorkspaceRoot(t *testing.T) {
+func TestDarwinFactoryRejectsInsecureWorkspaceRoot(t *testing.T) {
 	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewLinuxFactory(root); !errors.Is(err, ErrInvalidWorkspaceRoot) {
-		t.Fatalf("NewLinuxFactory() error = %v, want ErrInvalidWorkspaceRoot", err)
+	if _, err := NewDarwinFactory(root); !errors.Is(err, ErrInvalidWorkspaceRoot) {
+		t.Fatalf("NewDarwinFactory() error = %v, want ErrInvalidWorkspaceRoot", err)
 	}
 }
 
-func TestLinuxFactoryRejectsExistingGenerationWorkspace(t *testing.T) {
+func TestDarwinFactoryRejectsExistingGenerationWorkspace(t *testing.T) {
 	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	factory, err := NewLinuxFactory(root)
+	factory, err := NewDarwinFactory(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := linuxTestRequest(3)
+	request := darwinTestRequest(3)
 	first, err := factory.Create(context.Background(), request)
 	if err != nil {
 		t.Fatalf("first Create() error = %v", err)
@@ -127,18 +127,18 @@ func TestLinuxFactoryRejectsExistingGenerationWorkspace(t *testing.T) {
 	}
 }
 
-func TestLinuxFactoryRejectsCanceledContext(t *testing.T) {
+func TestDarwinFactoryRejectsCanceledContext(t *testing.T) {
 	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	factory, err := NewLinuxFactory(root)
+	factory, err := NewDarwinFactory(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := factory.Create(ctx, linuxTestRequest(4)); !errors.Is(err, context.Canceled) {
+	if _, err := factory.Create(ctx, darwinTestRequest(4)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Create() error = %v, want context.Canceled", err)
 	}
 	entries, err := os.ReadDir(root)
@@ -150,7 +150,7 @@ func TestLinuxFactoryRejectsCanceledContext(t *testing.T) {
 	}
 }
 
-func linuxTestRequest(generation int64) Request {
+func darwinTestRequest(generation int64) Request {
 	return Request{
 		Identity: runtimeattachment.RuntimeIdentity{
 			InstanceID:     "darwin-factory-instance",
@@ -163,16 +163,16 @@ func linuxTestRequest(generation int64) Request {
 	}
 }
 
-func TestLinuxFactoryWorkspaceLocatorIsContained(t *testing.T) {
+func TestDarwinFactoryWorkspaceLocatorIsContained(t *testing.T) {
 	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	factory, err := NewLinuxFactory(root)
+	factory, err := NewDarwinFactory(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	endpoint, err := factory.Create(context.Background(), linuxTestRequest(5))
+	endpoint, err := factory.Create(context.Background(), darwinTestRequest(5))
 	if err != nil {
 		t.Fatal(err)
 	}
