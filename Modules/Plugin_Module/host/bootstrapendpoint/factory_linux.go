@@ -71,7 +71,7 @@ func (f *LinuxFactory) Create(ctx context.Context, request Request) (Endpoint, e
 		request.AttachmentGeneration,
 	)
 	digest := sha256.Sum256([]byte(identity))
-	workspace := filepath.Join(f.root, "runtime-"+hex.EncodeToString(digest[:16]))
+	workspace := filepath.Join(f.root, "r-"+hex.EncodeToString(digest[:8]))
 	if err := os.Mkdir(workspace, 0700); err != nil {
 		return nil, fmt.Errorf("%w: create private workspace: %v", ErrWorkspaceUnavailable, err)
 	}
@@ -91,7 +91,7 @@ func (f *LinuxFactory) Create(ctx context.Context, request Request) (Endpoint, e
 		return nil, ErrWorkspaceUnavailable
 	}
 
-	socketPath := filepath.Join(workspace, "bootstrap.sock")
+	socketPath := filepath.Join(workspace, "b.sock")
 	if len(socketPath) > 100 || strings.IndexByte(socketPath, 0) >= 0 {
 		_ = os.Remove(workspace)
 		return nil, ErrWorkspaceUnavailable
