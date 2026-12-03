@@ -75,13 +75,13 @@ jobs:
 
       - name: Check formatting
         shell: bash
-        run: test -z "$(gofmt -l startup runtimeipc runtimeprocess host/runtimeattachment)"
+        run: test -z "$(gofmt -l startup runtimeipc runtimeprocess host/runtimeattachment host/bootstrapendpoint)"
 
       - name: Run startup, cross-process lock, runtime IPC, process supervisor, and runtime attachment tests
-        run: go test -count=1 ./startup ./runtimeipc ./runtimeprocess ./host/runtimeattachment
+        run: go test -count=1 ./startup ./runtimeipc ./runtimeprocess ./host/runtimeattachment ./host/bootstrapendpoint
 
       - name: Run startup, runtime IPC, process supervisor, and runtime attachment vet
-        run: go vet ./startup ./runtimeipc ./runtimeprocess ./host/runtimeattachment
+        run: go vet ./startup ./runtimeipc ./runtimeprocess ./host/runtimeattachment ./host/bootstrapendpoint
 
   verify-sdk-adapter:
     runs-on: ubuntu-latest
