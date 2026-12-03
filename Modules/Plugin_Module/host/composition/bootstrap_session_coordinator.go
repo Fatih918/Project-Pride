@@ -24,7 +24,7 @@ type BootstrapSessionCoordinator struct {
 	mu         sync.Mutex
 	repository runtimeattachment.Repository
 	owner      *BootstrapConnectionOwner
-	now func() time.Time
+	now        func() time.Time
 }
 
 func NewBootstrapSessionCoordinator(repository runtimeattachment.Repository) (*BootstrapSessionCoordinator, error) {
@@ -33,8 +33,8 @@ func NewBootstrapSessionCoordinator(repository runtimeattachment.Repository) (*B
 	}
 	return &BootstrapSessionCoordinator{
 		repository: repository,
-		owner: NewBootstrapConnectionOwner(),
-		now: time.Now,
+		owner:      NewBootstrapConnectionOwner(),
+		now:        time.Now,
 	}, nil
 }
 
