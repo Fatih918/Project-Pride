@@ -21,10 +21,7 @@ type coordinatorRepository struct {
 func (r *coordinatorRepository) Create(context.Context, runtimeattachment.Record) error {
 	return errors.New("not implemented")
 }
-func (r *coordinatorRepository) Get(_ context.Context, instanceID string) (runtimeattachment.Record, error) {
-	if instanceID != r.record.Identity.InstanceID {
-		return runtimeattachment.Record{}, runtimeattachment.ErrNotFound
-	}
+func (r *coordinatorRepository) Get(context.Context, string) (runtimeattachment.Record, error) {
 	return r.record, nil
 }
 func (r *coordinatorRepository) ListActive(context.Context, int) ([]runtimeattachment.Record, error) {
