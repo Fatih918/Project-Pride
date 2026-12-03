@@ -199,3 +199,55 @@ func shortDarwinWorkspaceRoot(t *testing.T) string {
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
 	return root
 }
+
+
+func TestDarwinEndpointCloseClosesAcceptedStreams(t *testing.T) {
+	root := shortDarwinWorkspaceRoot(t)
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	factory, err := NewDarwinFactory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint, err := factory.Create(context.Background(), darwinTestRequest(99))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client, err := net.Dial("unix", endpoint.Descriptor().EndpointLocator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+
+	accepted := make(chan PeerConnection, 1)
+	acceptErr := make(chan error, 1)
+	go func() {
+		peer, err := endpoint.AcceptPeer(ctx)
+		if err != nil {
+			acceptErr <- err
+			return
+		}
+		accepted <- peer
+	}()
+
+	var peer PeerConnection
+	select {
+	case peer = <-accepted:
+	case err := <-acceptErr:
+		t.Fatalf("AcceptPeer() error = %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := endpoint.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if _, err := peer.Conn.Read(make([]byte, 1)); err == nil {
+		t.Fatal("accepted stream remained open after endpoint Close")
+	}
+	if err := peer.Conn.Close(); err != nil {
+		t.Fatalf("peer connection Close() error = %v", err)
+	}
+}
