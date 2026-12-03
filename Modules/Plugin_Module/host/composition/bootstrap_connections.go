@@ -94,9 +94,9 @@ func (o *BootstrapConnectionOwner) Adopt(
 // the owner remains responsible for closing it.
 func (o *BootstrapConnectionOwner) Get(
 	identity runtimeattachment.RuntimeIdentity,
-	generation int64,
+	attachmentGeneration int64,
 ) (*bootstraptransport.Connection, bool) {
-	if o == nil || identity.Validate() != nil || generation < 1 {
+	if o == nil || identity.Validate() != nil || attachmentGeneration < 1 {
 		return nil, false
 	}
 	o.mu.RLock()
@@ -116,14 +116,14 @@ func (o *BootstrapConnectionOwner) Get(
 // replacement connection.
 func (o *BootstrapConnectionOwner) Remove(
 	identity runtimeattachment.RuntimeIdentity,
-	generation int64,
+	attachmentGeneration int64,
 ) bool {
 	if o == nil || identity.Validate() != nil || generation < 1 {
 		return false
 	}
 	o.mu.Lock()
 	current, exists := o.connections[identity]
-	if !exists || current.attachmentGeneration != generation {
+	if !exists || current.attachmentGeneration != attachmentGeneration {
 		o.mu.Unlock()
 		return false
 	}
