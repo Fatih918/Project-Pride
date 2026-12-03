@@ -147,10 +147,11 @@ func TestSQLiteRepositoryRejectsNewerSchema(t *testing.T) {
 	}
 }
 
-
 func TestSQLiteRepositoryMigratesV1PreservingAttachmentEvidence(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	ctx := context.Background()
@@ -173,12 +174,18 @@ func TestSQLiteRepositoryMigratesV1PreservingAttachmentEvidence(t *testing.T) {
 		)`,
 	}
 	for _, statement := range statements {
-		if _, err := db.ExecContext(ctx, statement); err != nil { t.Fatal(err) }
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
 	}
 	repo, err := NewSQLiteRepository(ctx, db)
-	if err != nil { t.Fatalf("migrate v1: %v", err) }
+	if err != nil {
+		t.Fatalf("migrate v1: %v", err)
+	}
 	got, err := repo.Get(ctx, "instance-01")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.AttachmentGeneration != 7 || got.Revision != 1 ||
 		got.Identity.PluginID != "io.example.worker" || got.WorkspaceLocator != "/private/runtime/instance-01" ||
 		got.EndpointLocator != "/private/runtime/instance-01/control.sock" || got.LaunchOperationID != "operation-01" ||
@@ -186,8 +193,12 @@ func TestSQLiteRepositoryMigratesV1PreservingAttachmentEvidence(t *testing.T) {
 		t.Fatalf("migration did not preserve attachment evidence: %#v", got)
 	}
 	var version int
-	if err := db.QueryRowContext(ctx, "SELECT version FROM host_runtime_attachment_schema WHERE singleton=1").Scan(&version); err != nil { t.Fatal(err) }
-	if version != 2 { t.Fatalf("schema version = %d, want 2", version) }
+	if err := db.QueryRowContext(ctx, "SELECT version FROM host_runtime_attachment_schema WHERE singleton=1")).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 2 {
+		t.Fatalf("schema version = %d, want 2", version)
+	}
 }
 
 func TestSQLiteRepositoryAllocatesMonotonicAttachmentGenerations(t *testing.T) {
@@ -195,18 +206,24 @@ func TestSQLiteRepositoryAllocatesMonotonicAttachmentGenerations(t *testing.T) {
 	defer db.Close()
 	ctx := context.Background()
 	first := testRecord(StatePreparing, 1)
-	if err := repo.Create(ctx, first); err != nil { t.Fatal(err) }
+	if err := repo.Create(ctx, first); err != nil {
+		t.Fatal(err)
+	}
 	released := testRecord(StateReleased, 1)
 	released.Revision = 2
 	released.UpdatedAt = first.UpdatedAt.Add(time.Second)
-	if err := repo.CompareAndSwap(ctx, released, 1); err != nil { t.Fatal(err) }
+	if err := repo.CompareAndSwap(ctx, released, 1); err != nil {
+		t.Fatal(err)
+	}
 
 	second := testRecord(StatePreparing, 2)
 	second.Identity.InstanceID = "instance-02"
 	second.LaunchOperationID = "operation-02"
 	if err := repo.Create(ctx, second); err != nil { t.Fatalf("create next logical attachment: %v", err) }
 	got, err := repo.Get(ctx, "instance-02")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.AttachmentGeneration != 2 || got.Revision != 1 {
 		t.Fatalf("new attachment = generation %d revision %d, want 2/1", got.AttachmentGeneration, got.Revision)
 	}
