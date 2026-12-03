@@ -33,7 +33,7 @@ func testRecord(state string, generation int64) Record {
 			PluginVersion:  "1.2.3",
 			ArtifactSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
-		State: state, Generation: generation, Platform: "linux",
+		State: state, AttachmentGeneration: generation, Revision: 1, Platform: "linux",
 		HostSessionID:     "host-session-01",
 		WorkspaceLocator:  "/private/runtime/instance-01",
 		EndpointLocator:   "/private/runtime/instance-01/control.sock",
@@ -52,7 +52,8 @@ func TestSQLiteRepositoryCreateAndCompareAndSwap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	spawned := testRecord(StateSpawned, 2)
+	spawned := testRecord(StateSpawned, 1)
+	spawned.Revision = 2
 	spawned.Process = ProcessLocator{
 		PID: 4321, ProcessGeneration: "start-seq-77",
 		OSIdentity: "uid:1000", ExecutableIdentity: "sha256:bbbbbbbbbbbbbbbb",
@@ -66,11 +67,11 @@ func TestSQLiteRepositoryCreateAndCompareAndSwap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != StateSpawned || got.Generation != 2 || got.Process.PID != 4321 {
+	if got.State != StateSpawned || got.AttachmentGeneration != 1 || got.Revision != 2 || got.Process.PID != 4321 {
 		t.Fatalf("unexpected persisted attachment: %#v", got)
 	}
 	if err := repo.CompareAndSwap(ctx, spawned, 1); !errors.Is(err, ErrConflict) {
-		t.Fatalf("expected generation conflict, got %v", err)
+		t.Fatalf("expected revision conflict, got %v", err)
 	}
 }
 
@@ -118,7 +119,8 @@ func TestSQLiteRepositoryUnknownStateMayHaveNoProcessLocator(t *testing.T) {
 	if err := repo.Create(ctx, preparing); err != nil {
 		t.Fatal(err)
 	}
-	unknown := testRecord(StateUnknown, 2)
+	unknown := testRecord(StateUnknown, 1)
+	unknown.Revision = 2
 	unknown.UpdatedAt = preparing.UpdatedAt.Add(time.Second)
 	if err := repo.CompareAndSwap(ctx, unknown, 1); err != nil {
 		t.Fatal(err)
