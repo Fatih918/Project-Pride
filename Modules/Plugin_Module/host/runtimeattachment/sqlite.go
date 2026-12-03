@@ -115,9 +115,9 @@ func (r *SQLiteRepository) Create(ctx context.Context, record Record) error {
 		platform, host_session_id, process_pid, process_generation, os_identity,
 		executable_identity, workspace_locator, endpoint_locator, launch_operation_id,
 		created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.Identity.InstanceID, record.Identity.PluginID, record.Identity.PluginVersion,
-		record.Identity.ArtifactSHA256, record.State, record.Generation, record.Platform,
+		record.Identity.ArtifactSHA256, record.State, record.AttachmentGeneration, record.Revision, record.Platform,
 		record.HostSessionID, nullablePID(record.Process.PID), nullableString(record.Process.ProcessGeneration),
 		nullableString(record.Process.OSIdentity), nullableString(record.Process.ExecutableIdentity),
 		record.WorkspaceLocator, record.EndpointLocator, record.LaunchOperationID,
