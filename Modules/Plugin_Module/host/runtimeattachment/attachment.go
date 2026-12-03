@@ -73,18 +73,18 @@ func (p ProcessLocator) Validate(required bool) error {
 }
 
 type Record struct {
-	Identity          RuntimeIdentity
-	State             string
+	Identity             RuntimeIdentity
+	State                string
 	AttachmentGeneration int64
-	Revision              int64
-	Platform          string
-	HostSessionID     string
-	Process           ProcessLocator
-	WorkspaceLocator  string
-	EndpointLocator   string
-	LaunchOperationID string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	Revision             int64
+	Platform             string
+	HostSessionID        string
+	Process              ProcessLocator
+	WorkspaceLocator     string
+	EndpointLocator      string
+	LaunchOperationID    string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 func (r Record) Validate() error {
