@@ -30,7 +30,7 @@ type BootstrapConnectionOwner struct {
 }
 
 type ownedBootstrapConnection struct {
-	generation int64
+	attachmentGeneration int64
 	connection *bootstraptransport.Connection
 }
 
@@ -47,10 +47,10 @@ func NewBootstrapConnectionOwner() *BootstrapConnectionOwner {
 // replacement is committed. Older generations are always rejected.
 func (o *BootstrapConnectionOwner) Adopt(
 	identity runtimeattachment.RuntimeIdentity,
-	generation int64,
+	attachmentGeneration int64,
 	connection *bootstraptransport.Connection,
 ) error {
-	if o == nil || identity.Validate() != nil || generation < 1 ||
+	if o == nil || identity.Validate() != nil || attachmentGeneration < 1 ||
 		connection == nil || connection.SessionConn == nil || connection.Dispatcher == nil {
 		if connection != nil {
 			_ = connection.Close()
@@ -66,7 +66,7 @@ func (o *BootstrapConnectionOwner) Adopt(
 	}
 
 	current, exists := o.connections[identity]
-	if exists && generation < current.generation {
+	if exists && attachmentGeneration < current.attachmentGeneration {
 		o.mu.Unlock()
 		_ = connection.Close()
 		return ErrStaleAttachmentGeneration
@@ -78,7 +78,7 @@ func (o *BootstrapConnectionOwner) Adopt(
 	}
 
 	o.connections[identity] = ownedBootstrapConnection{
-		generation: generation,
+		attachmentGeneration: attachmentGeneration,
 		connection: connection,
 	}
 	o.mu.Unlock()
@@ -105,7 +105,7 @@ func (o *BootstrapConnectionOwner) Get(
 		return nil, false
 	}
 	current, exists := o.connections[identity]
-	if !exists || current.generation != generation {
+	if !exists || current.attachmentGeneration != attachmentGeneration {
 		return nil, false
 	}
 	return current.connection, true
@@ -123,7 +123,7 @@ func (o *BootstrapConnectionOwner) Remove(
 	}
 	o.mu.Lock()
 	current, exists := o.connections[identity]
-	if !exists || current.generation != generation {
+	if !exists || current.attachmentGeneration != generation {
 		o.mu.Unlock()
 		return false
 	}
