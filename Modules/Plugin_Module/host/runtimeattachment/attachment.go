@@ -158,6 +158,8 @@ type Repository interface {
 	Create(context.Context, Record) error
 	Get(context.Context, string) (Record, error)
 	ListActive(context.Context, int) ([]Record, error)
+	// CompareAndSwap requires the expected mutable repository Revision; it must not
+	// use AttachmentGeneration as a concurrency token.
 	CompareAndSwap(context.Context, Record, int64) error
 }
 
