@@ -1,0 +1,183 @@
+//go:build linux
+
+package bootstrapendpoint
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"golang.org/x/sys/unix"
+	"pride-plugin-module/runtimeipc"
+)
+
+var (
+	ErrInvalidWorkspaceRoot = errors.New("invalid bootstrap workspace root")
+	ErrWorkspaceUnavailable = errors.New("bootstrap workspace is unavailable")
+)
+
+// LinuxFactory creates private Unix-domain Bootstrap v2 endpoints beneath a
+// pre-provisioned, host-owned workspace root. It does not launch processes or
+// authorize Plugin execution.
+type LinuxFactory struct {
+	root string
+}
+
+// NewLinuxFactory accepts only an existing canonical private directory owned
+// by the current user. The caller remains responsible for the root lifetime.
+func NewLinuxFactory(root string) (*LinuxFactory, error) {
+	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return nil, ErrInvalidWorkspaceRoot
+	}
+	info, err := os.Lstat(root)
+	if err != nil {
+		return nil, fmt.Errorf("%w: inspect root: %v", ErrInvalidWorkspaceRoot, err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+		return nil, ErrInvalidWorkspaceRoot
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	if err != nil || resolved != root {
+		return nil, ErrInvalidWorkspaceRoot
+	}
+	var stat unix.Stat_t
+	if err := unix.Stat(root, &stat); err != nil || stat.Uid != uint32(os.Getuid()) {
+		return nil, ErrInvalidWorkspaceRoot
+	}
+	return &LinuxFactory{root: root}, nil
+}
+
+// Create allocates a generation-specific workspace and a private Unix socket.
+// Existing paths are never adopted or removed.
+func (f *LinuxFactory) Create(ctx context.Context, request Request) (Endpoint, error) {
+	if f == nil || ctx == nil || request.Validate() != nil || request.Platform != PlatformLinux {
+		return nil, ErrInvalidRequest
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	identity := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d",
+		request.Identity.InstanceID,
+		request.Identity.PluginID,
+		request.Identity.PluginVersion,
+		request.Identity.ArtifactSHA256,
+		request.AttachmentGeneration,
+	)
+	digest := sha256.Sum256([]byte(identity))
+	workspace := filepath.Join(f.root, "runtime-"+hex.EncodeToString(digest[:16]))
+	if err := os.Mkdir(workspace, 0700); err != nil {
+		return nil, fmt.Errorf("%w: create private workspace: %v", ErrWorkspaceUnavailable, err)
+	}
+	workspaceInfo, err := os.Lstat(workspace)
+	if err != nil {
+		_ = os.Remove(workspace)
+		return nil, fmt.Errorf("%w: inspect private workspace: %v", ErrWorkspaceUnavailable, err)
+	}
+	if !workspaceInfo.IsDir() || workspaceInfo.Mode()&os.ModeSymlink != 0 ||
+		workspaceInfo.Mode().Perm()&0077 != 0 {
+		_ = os.Remove(workspace)
+		return nil, ErrWorkspaceUnavailable
+	}
+	var workspaceStat unix.Stat_t
+	if err := unix.Stat(workspace, &workspaceStat); err != nil || workspaceStat.Uid != uint32(os.Getuid()) {
+		_ = os.Remove(workspace)
+		return nil, ErrWorkspaceUnavailable
+	}
+
+	socketPath := filepath.Join(workspace, "bootstrap.sock")
+	if len(socketPath) > 100 || strings.IndexByte(socketPath, 0) >= 0 {
+		_ = os.Remove(workspace)
+		return nil, ErrWorkspaceUnavailable
+	}
+	listener, err := runtimeipc.ListenUnixPeer(socketPath)
+	if err != nil {
+		_ = os.Remove(workspace)
+		return nil, fmt.Errorf("%w: create Unix endpoint: %v", ErrWorkspaceUnavailable, err)
+	}
+	if err := ctx.Err(); err != nil {
+		_ = listener.Close()
+		_ = os.Remove(workspace)
+		return nil, err
+	}
+	return &linuxEndpoint{
+		listener:      listener,
+		workspace:     workspace,
+		workspaceInfo: workspaceInfo,
+		descriptor: Descriptor{
+			WorkspaceLocator: workspace,
+			EndpointLocator:  socketPath,
+		},
+	}, nil
+}
+
+type linuxEndpoint struct {
+	listener      *runtimeipc.UnixPeerListener
+	workspace     string
+	workspaceInfo os.FileInfo
+	descriptor    Descriptor
+	closeOnce     sync.Once
+	closeErr      error
+}
+
+func (e *linuxEndpoint) Descriptor() Descriptor {
+	if e == nil {
+		return Descriptor{}
+	}
+	return e.descriptor
+}
+
+func (e *linuxEndpoint) AcceptPeer(ctx context.Context) (PeerConnection, error) {
+	if e == nil || e.listener == nil || ctx == nil {
+		return PeerConnection{}, ErrEndpointUnavailable
+	}
+	accepted, err := e.listener.AcceptPeer(ctx)
+	if err != nil {
+		return PeerConnection{}, err
+	}
+	if accepted == nil || accepted.Conn == nil || accepted.Peer.PID <= 0 {
+		if accepted != nil && accepted.Conn != nil {
+			_ = accepted.Conn.Close()
+		}
+		return PeerConnection{}, ErrEndpointUnavailable
+	}
+	return PeerConnection{
+		Conn: accepted.Conn,
+		Peer: PeerIdentity{
+			PID: int64(accepted.Peer.PID),
+			UID: accepted.Peer.UID,
+			GID: accepted.Peer.GID,
+		},
+	}, nil
+}
+
+func (e *linuxEndpoint) Close() error {
+	if e == nil {
+		return nil
+	}
+	e.closeOnce.Do(func() {
+		var closeErr error
+		if e.listener != nil {
+			closeErr = e.listener.Close()
+		}
+		current, statErr := os.Lstat(e.workspace)
+		if statErr == nil && os.SameFile(current, e.workspaceInfo) {
+			if removeErr := os.Remove(e.workspace); closeErr == nil {
+				closeErr = removeErr
+			}
+		} else if statErr != nil && !os.IsNotExist(statErr) && closeErr == nil {
+			closeErr = statErr
+		}
+		e.closeErr = closeErr
+	})
+	return e.closeErr
+}
+
+var _ Endpoint = (*linuxEndpoint)(nil)
+var _ Factory = (*LinuxFactory)(nil)
