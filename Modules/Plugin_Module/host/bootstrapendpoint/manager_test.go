@@ -184,3 +184,88 @@ func TestPeerConnectionCarriesNetConnAndKernelIdentity(t *testing.T) {
 		t.Fatal("peer connection did not preserve transport and peer identity")
 	}
 }
+
+
+type blockingFactory struct {
+	started  chan struct{}
+	release  chan struct{}
+	endpoint Endpoint
+}
+
+func (f *blockingFactory) Create(ctx context.Context, _ Request) (Endpoint, error) {
+	close(f.started)
+	select {
+	case <-f.release:
+		return f.endpoint, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestManagerFactoryRunsOutsideOwnershipLock(t *testing.T) {
+	endpoint := testEndpoint()
+	factory := &blockingFactory{
+		started:  make(chan struct{}),
+		release:  make(chan struct{}),
+		endpoint: endpoint,
+	}
+	manager, _ := NewManager(factory)
+	result := make(chan error, 1)
+	go func() {
+		_, err := manager.Create(context.Background(), testRequest(1))
+		result <- err
+	}()
+	<-factory.started
+
+	// A duplicate must be rejected from the in-flight reservation without
+	// waiting for the platform factory to finish.
+	if _, err := manager.Create(context.Background(), testRequest(1)); !errors.Is(err, ErrEndpointExists) {
+		t.Fatalf("concurrent duplicate Create() error = %v", err)
+	}
+
+	// Shutdown must not wait for an untrusted or blocked platform factory.
+	manager.CloseAll()
+	close(factory.release)
+	if err := <-result; !errors.Is(err, ErrManagerClosed) {
+		t.Fatalf("in-flight Create() after shutdown error = %v", err)
+	}
+	if !endpoint.isClosed() {
+		t.Fatal("endpoint returned after shutdown was not closed")
+	}
+	if manager.Len() != 0 {
+		t.Fatalf("Len() after shutdown = %d, want 0", manager.Len())
+	}
+}
+
+func TestManagerInFlightCreationReservesCapacity(t *testing.T) {
+	factory := &blockingFactory{
+		started:  make(chan struct{}),
+		release:  make(chan struct{}),
+		endpoint: testEndpoint(),
+	}
+	manager, _ := NewManager(factory)
+	result := make(chan error, 1)
+	go func() {
+		_, err := manager.Create(context.Background(), testRequest(1))
+		result <- err
+	}()
+	<-factory.started
+
+	manager.mu.Lock()
+	manager.creating[testRequest(2).Identity] = endpointCreation{generation: 2}
+	manager.mu.Unlock()
+	if _, err := manager.Create(context.Background(), Request{
+		Identity: runtimeattachment.RuntimeIdentity{
+			InstanceID: "instance-3", PluginID: "example.plugin-3",
+			PluginVersion: "1.0.0",
+			ArtifactSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		},
+		AttachmentGeneration: 1,
+		Platform: PlatformLinux,
+	}); !errors.Is(err, ErrEndpointLimit) {
+		t.Fatalf("Create() at reserved capacity error = %v", err)
+	}
+	manager.CloseAll()
+	close(factory.release)
+	<-result
+}
