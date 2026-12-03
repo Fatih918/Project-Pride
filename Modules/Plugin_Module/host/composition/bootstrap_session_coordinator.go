@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	ErrAttachmentNotAuthenticated = errors.New("runtime attachment is not authenticated")
-	ErrAttachmentIdentityMismatch = errors.New("runtime attachment identity mismatch")
+	ErrAttachmentNotAuthenticated   = errors.New("runtime attachment is not authenticated")
+	ErrAttachmentIdentityMismatch   = errors.New("runtime attachment identity mismatch")
 	ErrAttachmentGenerationMismatch = errors.New("runtime attachment generation mismatch")
 )
 
@@ -21,9 +21,9 @@ var (
 // The owner is intentionally private so all session mutations pass this
 // coordinator's ordering boundary.
 type BootstrapSessionCoordinator struct {
-	mu sync.Mutex
+	mu         sync.Mutex
 	repository runtimeattachment.Repository
-	owner *BootstrapConnectionOwner
+	owner      *BootstrapConnectionOwner
 	now func() time.Time
 }
 
