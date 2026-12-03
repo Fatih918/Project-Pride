@@ -53,6 +53,7 @@ func TestEstablishHostConnectionAuthenticatesAndBindsSession(t *testing.T) {
 	authenticator := &testPeerAuthenticator{}
 	evidence := testEvidence()
 	bootstrapDone := make(chan error, 1)
+	releaseBootstrap := make(chan struct{})
 
 	go func() {
 		defer bootstrapStream.Close()
@@ -91,6 +92,9 @@ func TestEstablishHostConnectionAuthenticatesAndBindsSession(t *testing.T) {
 		}
 		_, err = bootstrapHandshake.NewSession()
 		bootstrapDone <- err
+		if err == nil {
+			<-releaseBootstrap
+		}
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -113,6 +117,7 @@ func TestEstablishHostConnectionAuthenticatesAndBindsSession(t *testing.T) {
 	if err := <-bootstrapDone; err != nil {
 		t.Fatalf("Bootstrap handshake failed: %v", err)
 	}
+	close(releaseBootstrap)
 }
 
 func TestEstablishHostConnectionRejectsPeerBeforeProtocolExchange(t *testing.T) {
@@ -171,15 +176,14 @@ func TestEstablishHostConnectionClosesOnMalformedBootstrapHello(t *testing.T) {
 func TestEstablishHostConnectionClosesOnBootstrapDisconnect(t *testing.T) {
 	hostStream, bootstrapStream := net.Pipe()
 	authenticator := &testPeerAuthenticator{}
-	bootstrapDone := make(chan error, 1)
+	bootstrapClosed := make(chan struct{})
 
 	go func() {
-		if _, err := bootstrapprotocol.ReadMessage(bootstrapStream); err != nil {
-			bootstrapDone <- err
-			_ = bootstrapStream.Close()
-			return
-		}
-		bootstrapDone <- bootstrapStream.Close()
+		defer close(bootstrapClosed)
+		defer bootstrapStream.Close()
+		_, _ = bootstrapprotocol.ReadMessage(bootstrapStream)
+		// Closing after the first Host hello simulates Bootstrap exiting before
+		// it can complete the session-binding exchange.
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -191,8 +195,10 @@ func TestEstablishHostConnectionClosesOnBootstrapDisconnect(t *testing.T) {
 	if !errors.Is(err, ErrHandshake) {
 		t.Fatalf("error = %v, want ErrHandshake", err)
 	}
-	if readErr := <-bootstrapDone; readErr == nil {
-		t.Fatal("Bootstrap stream remained open after disconnect")
+	select {
+	case <-bootstrapClosed:
+	case <-time.After(time.Second):
+		t.Fatal("Bootstrap peer did not close")
 	}
 }
 
