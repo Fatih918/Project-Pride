@@ -95,7 +95,8 @@ func (e *windowsEndpoint) AcceptPeer(ctx context.Context) (PeerConnection, error
 		return PeerConnection{}, ErrEndpointUnavailable
 	}
 
-	connection := &windowsPipeConn{
+	var connection *windowsPipeConn
+	connection = &windowsPipeConn{
 		file: accepted.File,
 		addr: windowsPipeAddr(e.descriptor.EndpointLocator),
 		onClose: func() {
