@@ -146,17 +146,17 @@ func (e *windowsEndpoint) Close() error {
 }
 
 type windowsPipeConn struct {
-	file     *os.File
-	addr     net.Addr
+	file      *os.File
+	addr      net.Addr
 	closeOnce sync.Once
-	closeErr error
-	onClose  func()
+	closeErr  error
+	onClose   func()
 }
 
 func (c *windowsPipeConn) Read(p []byte) (int, error)  { return c.file.Read(p) }
 func (c *windowsPipeConn) Write(p []byte) (int, error) { return c.file.Write(p) }
-func (c *windowsPipeConn) LocalAddr() net.Addr        { return c.addr }
-func (c *windowsPipeConn) RemoteAddr() net.Addr       { return c.addr }
+func (c *windowsPipeConn) LocalAddr() net.Addr         { return c.addr }
+func (c *windowsPipeConn) RemoteAddr() net.Addr        { return c.addr }
 func (c *windowsPipeConn) SetDeadline(t time.Time) error {
 	return c.file.SetDeadline(t)
 }
