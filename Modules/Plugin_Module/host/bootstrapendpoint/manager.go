@@ -16,11 +16,11 @@ import (
 const MaxEndpoints = 256
 
 var (
-	ErrInvalidRequest = errors.New("invalid bootstrap endpoint request")
-	ErrEndpointLimit = errors.New("bootstrap endpoint capacity reached")
-	ErrEndpointExists = errors.New("bootstrap endpoint already exists for runtime identity")
-	ErrStaleGeneration = errors.New("stale bootstrap endpoint attachment generation")
-	ErrManagerClosed = errors.New("bootstrap endpoint manager is closed")
+	ErrInvalidRequest      = errors.New("invalid bootstrap endpoint request")
+	ErrEndpointLimit       = errors.New("bootstrap endpoint capacity reached")
+	ErrEndpointExists      = errors.New("bootstrap endpoint already exists for runtime identity")
+	ErrStaleGeneration     = errors.New("stale bootstrap endpoint attachment generation")
+	ErrManagerClosed       = errors.New("bootstrap endpoint manager is closed")
 	ErrEndpointUnavailable = errors.New("bootstrap endpoint is unavailable")
 )
 
