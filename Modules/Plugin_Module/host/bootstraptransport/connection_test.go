@@ -174,12 +174,13 @@ func TestEstablishHostConnectionClosesOnBootstrapDisconnect(t *testing.T) {
 	bootstrapDone := make(chan error, 1)
 
 	go func() {
+		defer bootstrapStream.Close()
 		if _, err := bootstrapprotocol.ReadMessage(bootstrapStream); err != nil {
 			bootstrapDone <- err
-			_ = bootstrapStream.Close()
 			return
 		}
-		bootstrapDone <- bootstrapStream.Close()
+		_, err := bootstrapprotocol.ReadMessage(bootstrapStream)
+		bootstrapDone <- err
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -191,8 +192,8 @@ func TestEstablishHostConnectionClosesOnBootstrapDisconnect(t *testing.T) {
 	if !errors.Is(err, ErrHandshake) {
 		t.Fatalf("error = %v, want ErrHandshake", err)
 	}
-	if closeErr := <-bootstrapDone; closeErr != nil {
-		t.Fatalf("close Bootstrap stream: %v", closeErr)
+	if readErr := <-bootstrapDone; readErr == nil {
+		t.Fatal("Bootstrap stream remained open after disconnect")
 	}
 }
 
@@ -203,6 +204,10 @@ func TestEstablishHostConnectionHonorsHandshakeDeadline(t *testing.T) {
 
 	go func() {
 		defer bootstrapStream.Close()
+		if _, err := bootstrapprotocol.ReadMessage(bootstrapStream); err != nil {
+			bootstrapRead <- err
+			return
+		}
 		_, err := bootstrapprotocol.ReadMessage(bootstrapStream)
 		bootstrapRead <- err
 	}()
