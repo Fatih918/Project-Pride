@@ -67,6 +67,7 @@ func (e *preparationEndpoint) isClosed() bool {
 }
 
 type preparationFactory struct{ endpoint bootstrapendpoint.Endpoint }
+
 func (f *preparationFactory) Create(context.Context, bootstrapendpoint.Request) (bootstrapendpoint.Endpoint, error) {
 	return f.endpoint, nil
 }
