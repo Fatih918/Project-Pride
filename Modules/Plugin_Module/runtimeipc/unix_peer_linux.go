@@ -92,8 +92,8 @@ func ListenUnixPeer(path string) (*UnixPeerListener, error) {
 	return &UnixPeerListener{listener: listener, path: path, socketInfo: socketInfo}, nil
 }
 
-func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPeerConn, error) {
-	if l == nil || ctx == nil || expectedPID <= 0 {
+func (l *UnixPeerListener) AcceptPeer(ctx context.Context) (*UnixPeerConn, error) {
+	if l == nil || ctx == nil {
 		return nil, ErrInvalidMessage
 	}
 	// net.UnixListener deadlines are shared by all Accept calls. Serialize
@@ -131,12 +131,31 @@ func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPe
 			return nil, fmt.Errorf("accept runtime IPC peer: %w", err)
 		}
 		credentials, err := unixPeerCredentials(conn)
-		if err != nil || credentials.PID != expectedPID || credentials.UID != uint32(os.Getuid()) {
+		if err != nil || credentials.UID != uint32(os.Getuid()) {
 			// A rejected local client must not consume the persistent endpoint.
 			_ = conn.Close()
 			continue
 		}
 		return &UnixPeerConn{Conn: conn, Peer: credentials}, nil
+	}
+}
+
+// Accept preserves the legacy PID-pinned API. New host reattachment code
+// should use AcceptPeer and verify the returned PID against durable process-
+// generation evidence instead of treating a persisted PID as identity.
+func (l *UnixPeerListener) Accept(ctx context.Context, expectedPID int) (*UnixPeerConn, error) {
+	if l == nil || ctx == nil || expectedPID <= 0 {
+		return nil, ErrInvalidMessage
+	}
+	for {
+		connection, err := l.AcceptPeer(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if connection.Peer.PID == expectedPID {
+			return connection, nil
+		}
+		_ = connection.Conn.Close()
 	}
 }
 

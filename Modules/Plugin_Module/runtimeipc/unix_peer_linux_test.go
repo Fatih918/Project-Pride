@@ -254,3 +254,47 @@ func TestListenUnixPeerRejectsExistingPath(t *testing.T) {
 		t.Fatalf("expected authentication error, got %v", err)
 	}
 }
+
+func TestUnixPeerListenerAcceptPeerReturnsKernelIdentity(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(directory, "peer.sock")
+	listener, err := ListenUnixPeer(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	accepted := make(chan *UnixPeerConn, 1)
+	acceptErr := make(chan error, 1)
+	go func() {
+		conn, err := listener.AcceptPeer(ctx)
+		if err != nil {
+			acceptErr <- err
+			return
+		}
+		accepted <- conn
+	}()
+
+	client, err := DialUnixPeer(ctx, path, os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Conn.Close()
+
+	select {
+	case peer := <-accepted:
+		defer peer.Conn.Close()
+		if peer.Peer.PID != os.Getpid() || peer.Peer.UID != uint32(os.Getuid()) {
+			t.Fatalf("unexpected peer credentials: %+v", peer.Peer)
+		}
+	case err := <-acceptErr:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
