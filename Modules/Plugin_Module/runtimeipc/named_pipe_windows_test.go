@@ -332,3 +332,25 @@ func TestWindowsPeerTransportRejectsInvalidPipeName(t *testing.T) {
 		t.Fatalf("expected invalid pipe name error, got %v", err)
 	}
 }
+
+func TestWindowsPeerListenerAcceptPeerReturnsKernelIdentity(t *testing.T) {
+	name := testPipeName(t)
+	listener, err := ListenWindowsPeer(name)
+	if err != nil { t.Fatal(err) }
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	accepted := make(chan *WindowsPeerConn, 1)
+	acceptErr := make(chan error, 1)
+	go func() { conn, err := listener.AcceptPeer(ctx); if err != nil { acceptErr <- err; return }; accepted <- conn }()
+	client, err := DialWindowsPeer(ctx, name, windows.GetCurrentProcessId())
+	if err != nil { t.Fatal(err) }
+	defer client.File.Close()
+	select {
+	case peer := <-accepted:
+		defer peer.File.Close()
+		if peer.PeerPID != windows.GetCurrentProcessId() { t.Fatalf("peer PID = %d, want %d", peer.PeerPID, windows.GetCurrentProcessId()) }
+	case err := <-acceptErr: t.Fatal(err)
+	case <-ctx.Done(): t.Fatal(ctx.Err())
+	}
+}
