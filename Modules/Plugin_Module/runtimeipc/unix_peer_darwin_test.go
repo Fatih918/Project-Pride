@@ -5,6 +5,7 @@ package runtimeipc
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,11 +76,11 @@ func TestUnixPeerTransportRejectsUnexpectedPID(t *testing.T) {
 		_, err := listener.Accept(ctx, os.Getpid()+1)
 		result <- err
 	}()
-	client, err := DialUnixPeer(ctx, path, os.Getpid())
+	client, err := (&net.Dialer{}).DialContext(ctx, "unix", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = client.Conn.Close()
+	_ = client.Close()
 	err = <-result
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected listener to keep waiting after rejecting peer, got %v", err)
@@ -150,12 +151,12 @@ func TestUnixPeerListenerRejectsPeerWithoutConsumingEndpoint(t *testing.T) {
 		_, err := listener.Accept(badCtx, os.Getpid()+1)
 		badResult <- err
 	}()
-	badClient, err := DialUnixPeer(badCtx, path, os.Getpid())
+	badClient, err := (&net.Dialer{}).DialContext(badCtx, "unix", path)
 	if err != nil {
 		cancelBad()
 		t.Fatal(err)
 	}
-	_ = badClient.Conn.Close()
+	_ = badClient.Close()
 	// Wait for Accept itself to return before starting the next Accept call.
 	// Observing ctx.Done() alone is insufficient: the listener goroutine may
 	// still hold acceptMu while unwinding its deadline-driven AcceptUnix call.
