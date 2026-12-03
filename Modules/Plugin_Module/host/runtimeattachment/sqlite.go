@@ -49,10 +49,18 @@ func (r *SQLiteRepository) migrate(ctx context.Context) error {
 		return fmt.Errorf("%w: found %d, supported %d", ErrSchemaVersion, version, attachmentSchemaVersion)
 	}
 	if version == 1 {
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE host_runtime_attachments ADD COLUMN attachment_generation INTEGER NOT NULL DEFAULT 1 CHECK(attachment_generation > 0)`); err != nil { return fmt.Errorf("add attachment generation: %w", err) }
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE host_runtime_attachments ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0)`); err != nil { return fmt.Errorf("add repository revision: %w", err) }
-		if _, err := tx.ExecContext(ctx, `UPDATE host_runtime_attachments SET attachment_generation=generation, revision=1`); err != nil { return fmt.Errorf("initialize attachment generation and revision: %w", err) }
-		if _, err := tx.ExecContext(ctx, "UPDATE host_runtime_attachment_schema SET version=? WHERE singleton=1", attachmentSchemaVersion); err != nil { return fmt.Errorf("record runtime attachment schema version: %w", err) }
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE host_runtime_attachments ADD COLUMN attachment_generation INTEGER NOT NULL DEFAULT 1 CHECK(attachment_generation > 0)`); err != nil {
+			return fmt.Errorf("add attachment generation: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE host_runtime_attachments ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0)`); err != nil {
+			return fmt.Errorf("add repository revision: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE host_runtime_attachments SET attachment_generation=generation, revision=1`); err != nil {
+			return fmt.Errorf("initialize attachment generation and revision: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE host_runtime_attachment_schema SET version=? WHERE singleton=1", attachmentSchemaVersion); err != nil {
+			return fmt.Errorf("record runtime attachment schema version: %w", err)
+		}
 		version = attachmentSchemaVersion
 	}
 	if version == 0 {
@@ -108,8 +116,12 @@ func (r *SQLiteRepository) Create(ctx context.Context, record Record) error {
 	if err != nil { return fmt.Errorf("begin runtime attachment creation: %w", err) }
 	defer func() { _ = tx.Rollback() }()
 	var previousGeneration int64
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(attachment_generation), 0) FROM host_runtime_attachments WHERE plugin_id=?", record.Identity.PluginID).Scan(&previousGeneration); err != nil { return fmt.Errorf("read previous attachment generation: %w", err) }
-	if record.AttachmentGeneration != previousGeneration+1 { return ErrConflict }
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(attachment_generation), 0) FROM host_runtime_attachments WHERE plugin_id=?", record.Identity.PluginID)).Scan(&previousGeneration); err != nil {
+		return fmt.Errorf("read previous attachment generation: %w", err)
+	}
+	if record.AttachmentGeneration != previousGeneration+1 {
+		return ErrConflict
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO host_runtime_attachments (
 		instance_id, plugin_id, plugin_version, artifact_sha256, state, attachment_generation, revision,
 		platform, host_session_id, process_pid, process_generation, os_identity,
@@ -125,7 +137,9 @@ func (r *SQLiteRepository) Create(ctx context.Context, record Record) error {
 	if err != nil {
 		return fmt.Errorf("create runtime attachment: %w", err)
 	}
-	if err := tx.Commit(); err != nil { return fmt.Errorf("commit runtime attachment creation: %w", err) }
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit runtime attachment creation: %w", err)
+	}
 	return nil
 }
 
