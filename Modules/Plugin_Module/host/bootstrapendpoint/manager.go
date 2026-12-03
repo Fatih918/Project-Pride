@@ -116,13 +116,18 @@ type managedEndpoint struct {
 	descriptor Descriptor
 }
 
-// Manager serializes endpoint creation and ownership. A newer generation does
-// not silently replace an existing endpoint: callers must first remove the
-// old generation after its lifecycle has been reconciled.
+type endpointCreation struct {
+	generation int64
+}
+
+// Manager serializes endpoint ownership while never holding its mutex across
+// platform factory work. In-flight creations reserve their identity and
+// capacity; CloseAll prevents their eventual adoption.
 type Manager struct {
 	mu        sync.RWMutex
 	factory   Factory
 	endpoints map[runtimeattachment.RuntimeIdentity]managedEndpoint
+	creating  map[runtimeattachment.RuntimeIdentity]endpointCreation
 	closed    bool
 }
 
@@ -133,6 +138,7 @@ func NewManager(factory Factory) (*Manager, error) {
 	return &Manager{
 		factory:   factory,
 		endpoints: make(map[runtimeattachment.RuntimeIdentity]managedEndpoint),
+		creating:  make(map[runtimeattachment.RuntimeIdentity]endpointCreation),
 	}, nil
 }
 
@@ -148,43 +154,85 @@ func (m *Manager) Create(ctx context.Context, request Request) (Descriptor, erro
 	}
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.closed {
+		m.mu.Unlock()
 		return Descriptor{}, ErrManagerClosed
 	}
 	if current, exists := m.endpoints[request.Identity]; exists {
+		m.mu.Unlock()
 		if request.AttachmentGeneration < current.generation {
 			return Descriptor{}, ErrStaleGeneration
 		}
 		return Descriptor{}, ErrEndpointExists
 	}
-	if len(m.endpoints) >= MaxEndpoints {
+	if current, exists := m.creating[request.Identity]; exists {
+		m.mu.Unlock()
+		if request.AttachmentGeneration < current.generation {
+			return Descriptor{}, ErrStaleGeneration
+		}
+		return Descriptor{}, ErrEndpointExists
+	}
+	if len(m.endpoints)+len(m.creating) >= MaxEndpoints {
+		m.mu.Unlock()
 		return Descriptor{}, ErrEndpointLimit
 	}
+	m.creating[request.Identity] = endpointCreation{generation: request.AttachmentGeneration}
+	m.mu.Unlock()
 
 	endpoint, err := m.factory.Create(ctx, request)
 	if err != nil {
+		m.finishCreation(request)
+		if endpoint != nil {
+			_ = endpoint.Close()
+		}
 		return Descriptor{}, err
 	}
 	if endpoint == nil {
+		m.finishCreation(request)
 		return Descriptor{}, ErrEndpointUnavailable
 	}
+
 	descriptor := endpoint.Descriptor()
 	if descriptor.Validate() != nil {
+		m.finishCreation(request)
 		_ = endpoint.Close()
 		return Descriptor{}, ErrEndpointUnavailable
 	}
 	if err := ctx.Err(); err != nil {
+		m.finishCreation(request)
 		_ = endpoint.Close()
 		return Descriptor{}, err
 	}
 
+	m.mu.Lock()
+	reservation, reserved := m.creating[request.Identity]
+	if reserved && reservation.generation == request.AttachmentGeneration {
+		delete(m.creating, request.Identity)
+	}
+	if m.closed || !reserved || reservation.generation != request.AttachmentGeneration {
+		m.mu.Unlock()
+		_ = endpoint.Close()
+		if m.closed {
+			return Descriptor{}, ErrManagerClosed
+		}
+		return Descriptor{}, ErrEndpointUnavailable
+	}
 	m.endpoints[request.Identity] = managedEndpoint{
 		generation: request.AttachmentGeneration,
 		endpoint:   endpoint,
 		descriptor: descriptor,
 	}
+	m.mu.Unlock()
 	return descriptor, nil
+}
+
+func (m *Manager) finishCreation(request Request) {
+	m.mu.Lock()
+	if current, exists := m.creating[request.Identity]; exists &&
+		current.generation == request.AttachmentGeneration {
+		delete(m.creating, request.Identity)
+	}
+	m.mu.Unlock()
 }
 
 // Get returns the endpoint only for the exact immutable identity and
@@ -224,7 +272,8 @@ func (m *Manager) Remove(identity runtimeattachment.RuntimeIdentity, generation 
 }
 
 // CloseAll permanently stops endpoint creation and closes every owned
-// endpoint. It is intended for Host shutdown after new launches are stopped.
+// endpoint. In-flight factory calls are not waited on; they close their
+// endpoint instead of adopting it when they return.
 func (m *Manager) CloseAll() {
 	if m == nil {
 		return
@@ -240,6 +289,7 @@ func (m *Manager) CloseAll() {
 		endpoints = append(endpoints, current.endpoint)
 	}
 	clear(m.endpoints)
+	clear(m.creating)
 	m.mu.Unlock()
 
 	for _, endpoint := range endpoints {
