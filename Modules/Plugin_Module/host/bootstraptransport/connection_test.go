@@ -174,13 +174,12 @@ func TestEstablishHostConnectionClosesOnBootstrapDisconnect(t *testing.T) {
 	bootstrapDone := make(chan error, 1)
 
 	go func() {
-		defer bootstrapStream.Close()
 		if _, err := bootstrapprotocol.ReadMessage(bootstrapStream); err != nil {
 			bootstrapDone <- err
+			_ = bootstrapStream.Close()
 			return
 		}
-		_, err := bootstrapprotocol.ReadMessage(bootstrapStream)
-		bootstrapDone <- err
+		bootstrapDone <- bootstrapStream.Close()
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
