@@ -3,7 +3,6 @@ package composition
 import (
 	"context"
 	"errors"
-	"net"
 	"sync"
 	"testing"
 	"time"
@@ -156,9 +155,6 @@ func TestBootstrapAttachmentCoordinatorRejectsExistingRecordWithoutCreatingEndpo
 }
 
 func TestBootstrapAttachmentCoordinatorRejectsCanceledContext(t *testing.T) {
-	client, server := net.Pipe()
-	_ = client.Close()
-	_ = server.Close()
 	endpoint := &preparationEndpoint{descriptor: bootstrapendpoint.Descriptor{
 		WorkspaceLocator: "/private/runtime/runtime-prepare-1",
 		EndpointLocator: "/private/runtime/runtime-prepare-1/bootstrap.sock",
