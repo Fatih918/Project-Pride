@@ -186,7 +186,6 @@ func TestLinuxFactoryWorkspaceLocatorIsContained(t *testing.T) {
 	}
 }
 
-
 func TestLinuxEndpointCloseClosesAcceptedStreams(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Chmod(root, 0700); err != nil {
