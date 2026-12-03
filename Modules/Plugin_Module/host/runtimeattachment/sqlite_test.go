@@ -193,7 +193,7 @@ func TestSQLiteRepositoryMigratesV1PreservingAttachmentEvidence(t *testing.T) {
 		t.Fatalf("migration did not preserve attachment evidence: %#v", got)
 	}
 	var version int
-	if err := db.QueryRowContext(ctx, "SELECT version FROM host_runtime_attachment_schema WHERE singleton=1")).Scan(&version); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT version FROM host_runtime_attachment_schema WHERE singleton=1").Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	if version != 2 {
@@ -219,7 +219,9 @@ func TestSQLiteRepositoryAllocatesMonotonicAttachmentGenerations(t *testing.T) {
 	second := testRecord(StatePreparing, 2)
 	second.Identity.InstanceID = "instance-02"
 	second.LaunchOperationID = "operation-02"
-	if err := repo.Create(ctx, second); err != nil { t.Fatalf("create next logical attachment: %v", err) }
+	if err := repo.Create(ctx, second); err != nil {
+		t.Fatalf("create next logical attachment: %v", err)
+	}
 	got, err := repo.Get(ctx, "instance-02")
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +236,9 @@ func TestSQLiteRepositoryRejectsAttachmentGenerationMutation(t *testing.T) {
 	defer db.Close()
 	ctx := context.Background()
 	initial := testRecord(StatePreparing, 1)
-	if err := repo.Create(ctx, initial); err != nil { t.Fatal(err) }
+	if err := repo.Create(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
 	next := testRecord(StateUnknown, 2)
 	next.Revision = 2
 	next.UpdatedAt = initial.UpdatedAt.Add(time.Second)
