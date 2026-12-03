@@ -31,7 +31,7 @@ type DarwinFactory struct {
 
 // NewDarwinFactory accepts only an existing canonical private directory owned
 // by the current user. The caller remains responsible for the root lifetime.
-func NewLinuxFactory(root string) (*LinuxFactory, error) {
+func NewDarwinFactory(root string) (*DarwinFactory, error) {
 	if root == "" || !filepath.IsAbs(root) || filepath.Clean(root) != root {
 		return nil, ErrInvalidWorkspaceRoot
 	}
@@ -50,12 +50,12 @@ func NewLinuxFactory(root string) (*LinuxFactory, error) {
 	if err := unix.Stat(root, &stat); err != nil || stat.Uid != uint32(os.Getuid()) {
 		return nil, ErrInvalidWorkspaceRoot
 	}
-	return &LinuxFactory{root: root}, nil
+	return &DarwinFactory{root: root}, nil
 }
 
 // Create allocates a generation-specific workspace and a private Unix socket.
 // Existing paths are never adopted or removed.
-func (f *LinuxFactory) Create(ctx context.Context, request Request) (Endpoint, error) {
+func (f *DarwinFactory) Create(ctx context.Context, request Request) (Endpoint, error) {
 	if f == nil || ctx == nil || request.Validate() != nil || request.Platform != PlatformDarwin {
 		return nil, ErrInvalidRequest
 	}
@@ -117,7 +117,7 @@ func (f *LinuxFactory) Create(ctx context.Context, request Request) (Endpoint, e
 	}, nil
 }
 
-type linuxEndpoint struct {
+type darwinEndpoint struct {
 	listener      *runtimeipc.UnixPeerListener
 	workspace     string
 	workspaceInfo os.FileInfo
@@ -126,14 +126,14 @@ type linuxEndpoint struct {
 	closeErr      error
 }
 
-func (e *linuxEndpoint) Descriptor() Descriptor {
+func (e *darwinEndpoint) Descriptor() Descriptor {
 	if e == nil {
 		return Descriptor{}
 	}
 	return e.descriptor
 }
 
-func (e *linuxEndpoint) AcceptPeer(ctx context.Context) (PeerConnection, error) {
+func (e *darwinEndpoint) AcceptPeer(ctx context.Context) (PeerConnection, error) {
 	if e == nil || e.listener == nil || ctx == nil {
 		return PeerConnection{}, ErrEndpointUnavailable
 	}
@@ -157,7 +157,7 @@ func (e *linuxEndpoint) AcceptPeer(ctx context.Context) (PeerConnection, error) 
 	}, nil
 }
 
-func (e *linuxEndpoint) Close() error {
+func (e *darwinEndpoint) Close() error {
 	if e == nil {
 		return nil
 	}
@@ -179,5 +179,5 @@ func (e *linuxEndpoint) Close() error {
 	return e.closeErr
 }
 
-var _ Endpoint = (*linuxEndpoint)(nil)
-var _ Factory = (*LinuxFactory)(nil)
+var _ Endpoint = (*darwinEndpoint)(nil)
+var _ Factory = (*DarwinFactory)(nil)
