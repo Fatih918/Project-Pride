@@ -31,7 +31,7 @@ type BootstrapConnectionOwner struct {
 
 type ownedBootstrapConnection struct {
 	attachmentGeneration int64
-	connection *bootstraptransport.Connection
+	connection           *bootstraptransport.Connection
 }
 
 func NewBootstrapConnectionOwner() *BootstrapConnectionOwner {
@@ -79,7 +79,7 @@ func (o *BootstrapConnectionOwner) Adopt(
 
 	o.connections[identity] = ownedBootstrapConnection{
 		attachmentGeneration: attachmentGeneration,
-		connection: connection,
+		connection:           connection,
 	}
 	o.mu.Unlock()
 
