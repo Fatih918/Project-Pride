@@ -118,7 +118,7 @@ func (o *BootstrapConnectionOwner) Remove(
 	identity runtimeattachment.RuntimeIdentity,
 	attachmentGeneration int64,
 ) bool {
-	if o == nil || identity.Validate() != nil || generation < 1 {
+	if o == nil || identity.Validate() != nil || attachmentGeneration < 1 {
 		return false
 	}
 	o.mu.Lock()
