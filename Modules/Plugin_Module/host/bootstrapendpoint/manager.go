@@ -209,10 +209,11 @@ func (m *Manager) Create(ctx context.Context, request Request) (Descriptor, erro
 	if reserved && reservation.generation == request.AttachmentGeneration {
 		delete(m.creating, request.Identity)
 	}
-	if m.closed || !reserved || reservation.generation != request.AttachmentGeneration {
+	closed := m.closed
+	if closed || !reserved || reservation.generation != request.AttachmentGeneration {
 		m.mu.Unlock()
 		_ = endpoint.Close()
-		if m.closed {
+		if closed {
 			return Descriptor{}, ErrManagerClosed
 		}
 		return Descriptor{}, ErrEndpointUnavailable
