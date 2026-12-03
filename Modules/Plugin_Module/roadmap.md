@@ -105,6 +105,7 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 - [x] Implement persistent runtime attachment records.
 - [x] Implement process-generation identity verification for Linux, macOS, and Windows.
 - [x] Implement reusable Unix peer listener and Windows named-pipe listener.
+- [ ] Add a Host-owned Bootstrap connection owner with generation-safe replacement and shutdown cleanup.
 - [ ] Complete Host composition that binds attachment persistence, supervisor, IPC listener, and Bootstrap connection lifecycle.
 - [ ] Complete startup reattachment/reconciliation integration tests across supported platforms.
 - [ ] Verify crash/restart behavior against the architecture decisions, including stale attachment and uncertain runtime states.
