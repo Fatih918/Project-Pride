@@ -163,3 +163,32 @@ func TestBootstrapConnectionOwnerRejectsInvalidConnection(t *testing.T) {
 		t.Fatalf("Adopt(invalid generation) error = %v, want ErrInvalidBootstrapConnection", err)
 	}
 }
+
+func TestBootstrapConnectionOwnerStaleSameGenerationDisconnectCannotRemoveReplacement(t *testing.T) {
+	owner := NewBootstrapConnectionOwner()
+	identity := testRuntimeIdentity()
+	previous, previousSession, previousPeer := testBootstrapConnection(t)
+	defer previousPeer.Close()
+	replacement, _, replacementPeer := testBootstrapConnection(t)
+	defer replacementPeer.Close()
+
+	if err := owner.Adopt(identity, 11, previous); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Adopt(identity, 11, replacement); err != nil {
+		t.Fatal(err)
+	}
+	if owner.RemoveConnection(identity, 11, previous) {
+		t.Fatal("stale disconnect removed the same-generation replacement")
+	}
+	if previousSession.Failed() == false {
+		t.Fatal("replaced session was not closed")
+	}
+	got, ok := owner.Get(identity, 11)
+	if !ok || got != replacement {
+		t.Fatal("stale disconnect removed or changed the replacement session")
+	}
+	if !owner.RemoveConnection(identity, 11, replacement) {
+		t.Fatal("current disconnect did not remove the exact session")
+	}
+}
