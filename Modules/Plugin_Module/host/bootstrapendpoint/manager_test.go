@@ -255,9 +255,9 @@ func TestManagerInFlightCreationReservesCapacity(t *testing.T) {
 	manager.mu.Lock()
 	for i := 0; i < MaxEndpoints-1; i++ {
 		identity := runtimeattachment.RuntimeIdentity{
-			InstanceID: "reserved-" + strconv.Itoa(i),
-			PluginID: "reserved.plugin-" + strconv.Itoa(i),
-			PluginVersion: "1.0.0",
+			InstanceID:     "reserved-" + strconv.Itoa(i),
+			PluginID:       "reserved.plugin-" + strconv.Itoa(i),
+			PluginVersion:  "1.0.0",
 			ArtifactSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		}
 		manager.creating[identity] = endpointCreation{generation: 1}
@@ -266,11 +266,11 @@ func TestManagerInFlightCreationReservesCapacity(t *testing.T) {
 	if _, err := manager.Create(context.Background(), Request{
 		Identity: runtimeattachment.RuntimeIdentity{
 			InstanceID: "instance-3", PluginID: "example.plugin-3",
-			PluginVersion: "1.0.0",
+			PluginVersion:  "1.0.0",
 			ArtifactSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		},
 		AttachmentGeneration: 1,
-		Platform: PlatformLinux,
+		Platform:             PlatformLinux,
 	}); !errors.Is(err, ErrEndpointLimit) {
 		t.Fatalf("Create() at reserved capacity error = %v", err)
 	}
