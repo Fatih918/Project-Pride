@@ -133,7 +133,6 @@ func (o *BootstrapConnectionOwner) Remove(
 	return true
 }
 
-
 // RemoveConnection closes the exact session supplied by the caller only when
 // it is still the current connection for the identity and attachment generation.
 // This prevents a delayed disconnect callback from removing a same-generation
