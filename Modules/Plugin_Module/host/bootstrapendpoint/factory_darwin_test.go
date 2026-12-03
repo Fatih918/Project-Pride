@@ -15,7 +15,7 @@ import (
 )
 
 func TestDarwinFactoryCreatesPrivateAuthenticatedEndpoint(t *testing.T) {
-	root := t.TempDir()
+	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestDarwinFactoryCreatesPrivateAuthenticatedEndpoint(t *testing.T) {
 }
 
 func TestLinuxFactoryRejectsInsecureWorkspaceRoot(t *testing.T) {
-	root := t.TempDir()
+	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestLinuxFactoryRejectsInsecureWorkspaceRoot(t *testing.T) {
 }
 
 func TestLinuxFactoryRejectsExistingGenerationWorkspace(t *testing.T) {
-	root := t.TempDir()
+	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestLinuxFactoryRejectsExistingGenerationWorkspace(t *testing.T) {
 }
 
 func TestLinuxFactoryRejectsCanceledContext(t *testing.T) {
-	root := t.TempDir()
+	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func linuxTestRequest(generation int64) Request {
 }
 
 func TestLinuxFactoryWorkspaceLocatorIsContained(t *testing.T) {
-	root := t.TempDir()
+	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -184,4 +184,18 @@ func TestLinuxFactoryWorkspaceLocatorIsContained(t *testing.T) {
 	if relative == "." || relative == ".." || filepath.IsAbs(relative) {
 		t.Fatalf("workspace escaped root: %q", relative)
 	}
+}
+
+func shortDarwinWorkspaceRoot(t *testing.T) string {
+	t.Helper()
+	root, err := os.MkdirTemp("/private/tmp", "pbe-")
+	if err != nil {
+		t.Fatalf("MkdirTemp() error = %v", err)
+	}
+	if err := os.Chmod(root, 0700); err != nil {
+		_ = os.RemoveAll(root)
+		t.Fatalf("Chmod() error = %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	return root
 }
