@@ -113,7 +113,9 @@ func (r *SQLiteRepository) Create(ctx context.Context, record Record) error {
 		return ErrInvalidRecord
 	}
 	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil { return fmt.Errorf("begin runtime attachment creation: %w", err) }
+	if err != nil {
+		return fmt.Errorf("begin runtime attachment creation: %w", err)
+	}
 	defer func() { _ = tx.Rollback() }()
 	var previousGeneration int64
 	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(attachment_generation), 0) FROM host_runtime_attachments WHERE plugin_id=?", record.Identity.PluginID).Scan(&previousGeneration); err != nil {
