@@ -82,10 +82,10 @@ func preparationRecord() runtimeattachment.Record {
 		},
 		State:                runtimeattachment.StatePreparing,
 		AttachmentGeneration: 1,
-		Revision:              1,
-		Platform:              "linux",
-		HostSessionID:         "host-session-1",
-		LaunchOperationID:     "launch-operation-1",
+		Revision:             1,
+		Platform:             "linux",
+		HostSessionID:        "host-session-1",
+		LaunchOperationID:    "launch-operation-1",
 	}
 }
 
