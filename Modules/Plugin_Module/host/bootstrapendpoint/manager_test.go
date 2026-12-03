@@ -186,7 +186,6 @@ func TestPeerConnectionCarriesNetConnAndKernelIdentity(t *testing.T) {
 	}
 }
 
-
 type blockingFactory struct {
 	started  chan struct{}
 	release  chan struct{}
@@ -265,7 +264,7 @@ func TestManagerInFlightCreationReservesCapacity(t *testing.T) {
 	manager.mu.Unlock()
 	if _, err := manager.Create(context.Background(), Request{
 		Identity: runtimeattachment.RuntimeIdentity{
-			InstanceID: "instance-3", PluginID: "example.plugin-3",
+			InstanceID:     "instance-3", PluginID:       "example.plugin-3",
 			PluginVersion:  "1.0.0",
 			ArtifactSHA256: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		},
