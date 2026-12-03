@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	ErrAttachmentPreparation = errors.New("runtime attachment preparation failed")
+	ErrAttachmentPreparation     = errors.New("runtime attachment preparation failed")
 	ErrAttachmentAlreadyPrepared = errors.New("runtime attachment is already prepared")
 )
 
