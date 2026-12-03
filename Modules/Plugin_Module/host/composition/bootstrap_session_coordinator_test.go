@@ -39,7 +39,7 @@ func (r *coordinatorRepository) CompareAndSwap(_ context.Context, next runtimeat
 	}
 	if next.Revision != expectedRevision+1 || next.Identity != r.record.Identity ||
 		next.AttachmentGeneration != r.record.AttachmentGeneration ||
-		!runtimeattachment.ValidTransitionForTest(r.record.State, next.State) {
+		next.State != runtimeattachment.StateUnknown {
 		return runtimeattachment.ErrInvalidTransition
 	}
 	r.record = next
