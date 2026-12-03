@@ -12,8 +12,8 @@ import (
 )
 
 type attachmentPreparationRepository struct {
-	mu     sync.Mutex
-	record runtimeattachment.Record
+	mu        sync.Mutex
+	record    runtimeattachment.Record
 	createErr error
 }
 
@@ -46,8 +46,8 @@ func (r *attachmentPreparationRepository) CompareAndSwap(context.Context, runtim
 
 type preparationEndpoint struct {
 	descriptor bootstrapendpoint.Descriptor
-	mu sync.Mutex
-	closed bool
+	mu         sync.Mutex
+	closed     bool
 }
 func (e *preparationEndpoint) Descriptor() bootstrapendpoint.Descriptor { return e.descriptor }
 func (e *preparationEndpoint) AcceptPeer(context.Context) (bootstrapendpoint.PeerConnection, error) {
@@ -73,17 +73,17 @@ func (f *preparationFactory) Create(context.Context, bootstrapendpoint.Request) 
 func preparationRecord() runtimeattachment.Record {
 	return runtimeattachment.Record{
 		Identity: runtimeattachment.RuntimeIdentity{
-			InstanceID: "runtime-prepare-1",
-			PluginID: "org.example.prepare",
-			PluginVersion: "1.0.0",
+			InstanceID:     "runtime-prepare-1",
+			PluginID:       "org.example.prepare",
+			PluginVersion:  "1.0.0",
 			ArtifactSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
-		State: runtimeattachment.StatePreparing,
+		State:                runtimeattachment.StatePreparing,
 		AttachmentGeneration: 1,
-		Revision: 1,
-		Platform: "linux",
-		HostSessionID: "host-session-1",
-		LaunchOperationID: "launch-operation-1",
+		Revision:              1,
+		Platform:              "linux",
+		HostSessionID:         "host-session-1",
+		LaunchOperationID:     "launch-operation-1",
 	}
 }
 
