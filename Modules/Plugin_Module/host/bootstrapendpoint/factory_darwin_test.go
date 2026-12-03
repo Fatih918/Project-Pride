@@ -200,7 +200,6 @@ func shortDarwinWorkspaceRoot(t *testing.T) string {
 	return root
 }
 
-
 func TestDarwinEndpointCloseClosesAcceptedStreams(t *testing.T) {
 	root := shortDarwinWorkspaceRoot(t)
 	if err := os.Chmod(root, 0700); err != nil {
