@@ -11,7 +11,7 @@ import (
 var (
 	ErrInvalidRecord     = errors.New("invalid runtime attachment record")
 	ErrNotFound          = errors.New("runtime attachment not found")
-	ErrConflict          = errors.New("runtime attachment generation conflict")
+	ErrConflict          = errors.New("runtime attachment revision conflict")
 	ErrInvalidTransition = errors.New("invalid runtime attachment state transition")
 	ErrSchemaVersion     = errors.New("unsupported runtime attachment schema version")
 )
@@ -73,21 +73,22 @@ func (p ProcessLocator) Validate(required bool) error {
 }
 
 type Record struct {
-	Identity          RuntimeIdentity
-	State             string
-	Generation        int64
-	Platform          string
-	HostSessionID     string
-	Process           ProcessLocator
-	WorkspaceLocator  string
-	EndpointLocator   string
-	LaunchOperationID string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	Identity             RuntimeIdentity
+	State                string
+	AttachmentGeneration int64
+	Revision             int64
+	Platform             string
+	HostSessionID        string
+	Process              ProcessLocator
+	WorkspaceLocator     string
+	EndpointLocator      string
+	LaunchOperationID    string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 func (r Record) Validate() error {
-	if r.Identity.Validate() != nil || !validState(r.State) || r.Generation < 1 ||
+	if r.Identity.Validate() != nil || !validState(r.State) || r.AttachmentGeneration < 1 || r.Revision < 1 ||
 		(r.Platform != "linux" && r.Platform != "darwin" && r.Platform != "windows") ||
 		strings.TrimSpace(r.HostSessionID) == "" || len(r.HostSessionID) > 128 ||
 		strings.TrimSpace(r.WorkspaceLocator) == "" || len(r.WorkspaceLocator) > 1024 ||
@@ -157,6 +158,8 @@ type Repository interface {
 	Create(context.Context, Record) error
 	Get(context.Context, string) (Record, error)
 	ListActive(context.Context, int) ([]Record, error)
+	// CompareAndSwap requires the expected mutable repository Revision; it must not
+	// use AttachmentGeneration as a concurrency token.
 	CompareAndSwap(context.Context, Record, int64) error
 }
 

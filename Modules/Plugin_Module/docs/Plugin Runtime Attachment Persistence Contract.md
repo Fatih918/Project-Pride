@@ -18,7 +18,7 @@ The Plugin Module's `lifecycle.RuntimeIdentity` remains platform-neutral. The ho
 
 Each record binds:
 - runtime instance ID, Plugin ID, immutable Plugin version, and verified artifact SHA-256;
-- attachment state and monotonically increasing generation;
+- attachment state, immutable monotonically increasing `AttachmentGeneration`, and mutable `Revision`;
 - OS platform and host session ID;
 - process PID as a lookup hint, plus process-generation identity, effective OS identity, and executable identity;
 - private workspace and IPC endpoint locators;
@@ -32,7 +32,7 @@ A process locator is mandatory for `SPAWNED`, `AUTHENTICATED`, and `RELEASING`. 
 
 States are `PREPARING`, `SPAWNED`, `AUTHENTICATED`, `RELEASING`, `RELEASED`, and `UNKNOWN`.
 
-Every update uses compare-and-swap with an expected generation. The new generation must be exactly the previous generation plus one. Identity, platform, host session, workspace, endpoint, launch operation, and creation time are immutable after creation.
+Every update uses compare-and-swap with the expected `Revision`. A successful update increments `Revision` exactly once and preserves `AttachmentGeneration`. New attachments receive the next monotonically increasing generation for their Plugin ID and start at revision 1. Identity, platform, host session, workspace, endpoint, launch operation, and creation time are immutable after creation.
 
 The repository enforces:
 - one active attachment per Plugin ID;
@@ -48,7 +48,7 @@ The repository enforces:
 
 ## Migration and failure behavior
 
-The host-owned schema is initialized transactionally. A database with a newer attachment schema version is rejected. SQLite constraint violations, stale generations, and invalid transitions fail closed. Released records are retained as history; cleanup/retention policy is intentionally deferred.
+The host-owned schema is initialized transactionally. A database with a newer attachment schema version is rejected. SQLite constraint violations, stale attachment generations, stale revisions, and invalid transitions fail closed. Schema v1 migration initializes `AttachmentGeneration` from the former `generation` value and `Revision` to 1 in one transaction; all existing identity, process, locator, operation, and timestamp fields are preserved. Released records are retained as history; cleanup/retention policy is intentionally deferred.
 
 ## Not implemented by this increment
 

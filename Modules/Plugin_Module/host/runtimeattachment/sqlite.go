@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const attachmentSchemaVersion = 1
+const attachmentSchemaVersion = 2
 
 type SQLiteRepository struct {
 	db *sql.DB
@@ -48,6 +48,21 @@ func (r *SQLiteRepository) migrate(ctx context.Context) error {
 	if version > attachmentSchemaVersion {
 		return fmt.Errorf("%w: found %d, supported %d", ErrSchemaVersion, version, attachmentSchemaVersion)
 	}
+	if version == 1 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE host_runtime_attachments ADD COLUMN attachment_generation INTEGER NOT NULL DEFAULT 1 CHECK(attachment_generation > 0)`); err != nil {
+			return fmt.Errorf("add attachment generation: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE host_runtime_attachments ADD COLUMN revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0)`); err != nil {
+			return fmt.Errorf("add repository revision: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE host_runtime_attachments SET attachment_generation=generation, revision=1`); err != nil {
+			return fmt.Errorf("initialize attachment generation and revision: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE host_runtime_attachment_schema SET version=? WHERE singleton=1", attachmentSchemaVersion); err != nil {
+			return fmt.Errorf("record runtime attachment schema version: %w", err)
+		}
+		version = attachmentSchemaVersion
+	}
 	if version == 0 {
 		statements := []string{
 			`CREATE TABLE host_runtime_attachments (
@@ -56,7 +71,8 @@ func (r *SQLiteRepository) migrate(ctx context.Context) error {
 				plugin_version TEXT NOT NULL,
 				artifact_sha256 TEXT NOT NULL,
 				state TEXT NOT NULL CHECK(state IN ('PREPARING','SPAWNED','AUTHENTICATED','RELEASING','RELEASED','UNKNOWN')),
-				generation INTEGER NOT NULL CHECK(generation > 0),
+				attachment_generation INTEGER NOT NULL CHECK(attachment_generation > 0),
+				revision INTEGER NOT NULL CHECK(revision > 0),
 				platform TEXT NOT NULL CHECK(platform IN ('linux','darwin','windows')),
 				host_session_id TEXT NOT NULL,
 				process_pid INTEGER,
@@ -93,23 +109,38 @@ func (r *SQLiteRepository) migrate(ctx context.Context) error {
 }
 
 func (r *SQLiteRepository) Create(ctx context.Context, record Record) error {
-	if record.State != StatePreparing || record.Generation != 1 || record.Validate() != nil {
+	if record.State != StatePreparing || record.AttachmentGeneration < 1 || record.Revision != 1 || record.Validate() != nil {
 		return ErrInvalidRecord
 	}
-	_, err := r.db.ExecContext(ctx, `INSERT INTO host_runtime_attachments (
-		instance_id, plugin_id, plugin_version, artifact_sha256, state, generation,
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin runtime attachment creation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var previousGeneration int64
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(attachment_generation), 0) FROM host_runtime_attachments WHERE plugin_id=?", record.Identity.PluginID).Scan(&previousGeneration); err != nil {
+		return fmt.Errorf("read previous attachment generation: %w", err)
+	}
+	if record.AttachmentGeneration != previousGeneration+1 {
+		return ErrConflict
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO host_runtime_attachments (
+		instance_id, plugin_id, plugin_version, artifact_sha256, state, attachment_generation, revision,
 		platform, host_session_id, process_pid, process_generation, os_identity,
 		executable_identity, workspace_locator, endpoint_locator, launch_operation_id,
 		created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		record.Identity.InstanceID, record.Identity.PluginID, record.Identity.PluginVersion,
-		record.Identity.ArtifactSHA256, record.State, record.Generation, record.Platform,
+		record.Identity.ArtifactSHA256, record.State, record.AttachmentGeneration, record.Revision, record.Platform,
 		record.HostSessionID, nullablePID(record.Process.PID), nullableString(record.Process.ProcessGeneration),
 		nullableString(record.Process.OSIdentity), nullableString(record.Process.ExecutableIdentity),
 		record.WorkspaceLocator, record.EndpointLocator, record.LaunchOperationID,
 		formatTime(record.CreatedAt), formatTime(record.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("create runtime attachment: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit runtime attachment creation: %w", err)
 	}
 	return nil
 }
@@ -154,18 +185,18 @@ func (r *SQLiteRepository) ListActive(ctx context.Context, limit int) ([]Record,
 	return records, nil
 }
 
-func (r *SQLiteRepository) CompareAndSwap(ctx context.Context, next Record, expectedGeneration int64) error {
-	if expectedGeneration < 1 || next.Generation != expectedGeneration+1 || next.Validate() != nil {
+func (r *SQLiteRepository) CompareAndSwap(ctx context.Context, next Record, expectedRevision int64) error {
+	if expectedRevision < 1 || next.Revision != expectedRevision+1 || next.Validate() != nil {
 		return ErrInvalidRecord
 	}
 	current, err := r.Get(ctx, next.Identity.InstanceID)
 	if err != nil {
 		return err
 	}
-	if current.Generation != expectedGeneration {
+	if current.Revision != expectedRevision {
 		return ErrConflict
 	}
-	if current.Identity != next.Identity || !current.CreatedAt.Equal(next.CreatedAt) ||
+	if current.AttachmentGeneration != next.AttachmentGeneration || current.Identity != next.Identity || !current.CreatedAt.Equal(next.CreatedAt) ||
 		current.Platform != next.Platform || current.HostSessionID != next.HostSessionID ||
 		current.WorkspaceLocator != next.WorkspaceLocator || current.EndpointLocator != next.EndpointLocator ||
 		current.LaunchOperationID != next.LaunchOperationID || !validTransition(current.State, next.State) ||
@@ -173,12 +204,12 @@ func (r *SQLiteRepository) CompareAndSwap(ctx context.Context, next Record, expe
 		return ErrInvalidTransition
 	}
 	result, err := r.db.ExecContext(ctx, `UPDATE host_runtime_attachments SET
-		state=?, generation=?, process_pid=?, process_generation=?, os_identity=?,
+		state=?, revision=?, process_pid=?, process_generation=?, os_identity=?,
 		executable_identity=?, updated_at=?
-		WHERE instance_id=? AND generation=? AND state=?`,
-		next.State, next.Generation, nullablePID(next.Process.PID), nullableString(next.Process.ProcessGeneration),
+		WHERE instance_id=? AND revision=? AND state=?`,
+		next.State, next.Revision, nullablePID(next.Process.PID), nullableString(next.Process.ProcessGeneration),
 		nullableString(next.Process.OSIdentity), nullableString(next.Process.ExecutableIdentity),
-		formatTime(next.UpdatedAt), next.Identity.InstanceID, expectedGeneration, current.State)
+		formatTime(next.UpdatedAt), next.Identity.InstanceID, expectedRevision, current.State)
 	if err != nil {
 		return fmt.Errorf("update runtime attachment: %w", err)
 	}
@@ -193,7 +224,7 @@ func (r *SQLiteRepository) CompareAndSwap(ctx context.Context, next Record, expe
 }
 
 const selectRecord = `SELECT instance_id, plugin_id, plugin_version, artifact_sha256,
-	state, generation, platform, host_session_id, process_pid, process_generation,
+	state, attachment_generation, revision, platform, host_session_id, process_pid, process_generation,
 	os_identity, executable_identity, workspace_locator, endpoint_locator,
 	launch_operation_id, created_at, updated_at FROM host_runtime_attachments`
 
@@ -208,7 +239,7 @@ func scanRecord(row rowScanner) (Record, error) {
 	var createdAt, updatedAt string
 	err := row.Scan(
 		&record.Identity.InstanceID, &record.Identity.PluginID, &record.Identity.PluginVersion,
-		&record.Identity.ArtifactSHA256, &record.State, &record.Generation, &record.Platform,
+		&record.Identity.ArtifactSHA256, &record.State, &record.AttachmentGeneration, &record.Revision, &record.Platform,
 		&record.HostSessionID, &pid, &processGeneration, &osIdentity, &executableIdentity,
 		&record.WorkspaceLocator, &record.EndpointLocator, &record.LaunchOperationID,
 		&createdAt, &updatedAt,
