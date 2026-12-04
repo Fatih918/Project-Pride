@@ -45,8 +45,9 @@ func (r *AttachmentRecovery) Reconcile(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(recoveryErrors, err)...)
 		}
+		// Other active states are reconciled by the lifecycle journal and
+		// runtime-state recovery pipeline. This pass owns RELEASING only.
 		if record.State != StateReleasing {
-			recoveryErrors = append(recoveryErrors, fmt.Errorf("%w: instance %s is %s", ErrAttachmentRecoveryRequired, record.Identity.InstanceID, record.State))
 			continue
 		}
 		if err := record.Process.Validate(true); err != nil {
