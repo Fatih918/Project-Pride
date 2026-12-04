@@ -113,7 +113,7 @@ func TestAttachmentRecoveryLeavesAmbiguousProcessReleasing(t *testing.T) {
 	}
 }
 
-func TestAttachmentRecoveryFailsClosedForNonReleasingAttachment(t *testing.T) {
+func TestAttachmentRecoveryIgnoresOtherActiveStates(t *testing.T) {
 	repo, db := testRepository(t)
 	defer db.Close()
 	record := testRecord(StatePreparing, 1)
@@ -122,10 +122,17 @@ func TestAttachmentRecoveryFailsClosedForNonReleasingAttachment(t *testing.T) {
 	}
 	port := &recoveryIdentityPort{presence: ProcessAbsent}
 	recovery, _ := NewAttachmentRecovery(repo, port)
-	if err := recovery.Reconcile(context.Background()); !errors.Is(err, ErrAttachmentRecoveryRequired) {
-		t.Fatalf("Reconcile() error = %v, want recovery required", err)
+	if err := recovery.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile() error = %v, want nil for states owned by other recovery passes", err)
 	}
 	if port.calls != 0 {
 		t.Fatalf("process identity port called for non-releasing state %d times", port.calls)
+	}
+	got, err := repo.Get(context.Background(), record.Identity.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != StatePreparing || got.Revision != record.Revision {
+		t.Fatalf("non-releasing attachment was mutated: %#v", got)
 	}
 }
