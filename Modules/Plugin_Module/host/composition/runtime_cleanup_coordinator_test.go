@@ -3,10 +3,7 @@ package composition
 import (
 	"context"
 	"errors"
-	"net"
-	"strings"
 	"testing"
-	"time"
 
 	"pride-plugin-module/host/bootstrapendpoint"
 	"pride-plugin-module/host/bootstraptransport"
@@ -138,10 +135,7 @@ func TestRuntimeCleanupCoordinatorStaleDisconnectDoesNotTerminateReplacement(t *
 	coordinator, repository, endpoint, _, _, peer := newCleanupCoordinator(t, record, supervisor)
 	defer peer.Close()
 
-	stale, stalePeer := net.Pipe()
-	defer stalePeer.Close()
 	expected := &bootstraptransport.Connection{}
-	_ = stale
 	changed, err := coordinator.DisconnectAndCleanup(context.Background(), record.Identity,
 		record.AttachmentGeneration, expected, &runtimeprocess.Process{})
 	if err != nil || changed {
@@ -216,5 +210,3 @@ func TestRuntimeCleanupCoordinatorRejectsCanceledContext(t *testing.T) {
 	}
 }
 
-var _ = strings.Repeat
-var _ = time.Second
