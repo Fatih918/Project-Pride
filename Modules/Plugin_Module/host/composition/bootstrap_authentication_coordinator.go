@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	ErrAttachmentNotSpawned = errors.New("runtime attachment is not spawned")
+	ErrAttachmentNotSpawned      = errors.New("runtime attachment is not spawned")
 	ErrBootstrapEvidenceMismatch = errors.New("bootstrap handshake evidence does not match runtime attachment")
 )
 
@@ -66,9 +66,9 @@ func EstablishAuthenticatedBootstrapConnection(
 	}
 
 	expectedEvidenceIdentity := bootstrapprotocol.RuntimeIdentity{
-		InstanceID: identity.InstanceID,
-		PluginID: identity.PluginID,
-		PluginVersion: identity.PluginVersion,
+		InstanceID:     identity.InstanceID,
+		PluginID:       identity.PluginID,
+		PluginVersion:  identity.PluginVersion,
 		ArtifactSHA256: identity.ArtifactSHA256,
 	}
 	if evidence.RuntimeIdentity != expectedEvidenceIdentity ||
