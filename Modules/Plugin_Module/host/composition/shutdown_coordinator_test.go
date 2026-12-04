@@ -11,10 +11,11 @@ import (
 )
 
 type shutdownTestAdmission struct {
-	events *[]string
-	stopErr error
+	events   *[]string
+	stopErr  error
 	drainErr error
 }
+
 func (a shutdownTestAdmission) StopAccepting() error {
 	*a.events = append(*a.events, "stop-admission")
 	return a.stopErr
@@ -25,11 +26,12 @@ func (a shutdownTestAdmission) Drain(context.Context) error {
 }
 
 type shutdownTestSupervisor struct {
-	events *[]string
-	gracefulErr error
+	events       *[]string
+	gracefulErr  error
 	terminateErr error
-	requests []lifecycle.RuntimeStopRequest
+	requests     []lifecycle.RuntimeStopRequest
 }
+
 func (s *shutdownTestSupervisor) GracefulShutdown(_ context.Context, request lifecycle.RuntimeStopRequest) error {
 	*s.events = append(*s.events, "graceful:"+request.Identity.InstanceID)
 	s.requests = append(s.requests, request)
@@ -41,15 +43,18 @@ func (s *shutdownTestSupervisor) TerminateAll(context.Context) error {
 }
 
 type shutdownTestConnections struct{ events *[]string }
+
 func (c shutdownTestConnections) CloseAll() { *c.events = append(*c.events, "close-connections") }
 
 type shutdownTestEndpoints struct{ events *[]string }
+
 func (e shutdownTestEndpoints) CloseAll() { *e.events = append(*e.events, "close-endpoints") }
 
 type shutdownTestLock struct {
 	events *[]string
-	err error
+	err    error
 }
+
 func (l shutdownTestLock) Close() error {
 	*l.events = append(*l.events, "release-lock")
 	return l.err
@@ -61,9 +66,9 @@ func shutdownTestRequest(instanceID, operationID string) lifecycle.RuntimeStopRe
 		Identity: lifecycle.RuntimeIdentity{
 			InstanceID: instanceID,
 			Artifact: lifecycle.RuntimeArtifact{
-				PluginID: domain.PluginID("example.plugin"),
+				PluginID:      domain.PluginID("example.plugin"),
 				PluginVersion: "1.0.0",
-				SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			},
 		},
 	}

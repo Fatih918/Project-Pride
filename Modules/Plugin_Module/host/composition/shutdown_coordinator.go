@@ -38,7 +38,7 @@ type HostShutdownLock interface {
 }
 
 type HostShutdownReport struct {
-	GracefulFailures   []error
+	GracefulFailures  []error
 	ForcedTermination bool
 }
 
