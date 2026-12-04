@@ -160,6 +160,82 @@ func (c *BootstrapSessionCoordinator) reconcileFailedAdoption(
 	return c.repository.CompareAndSwap(ctx, next, record.Revision)
 }
 
+// BeginRelease atomically claims cleanup for an exact attachment generation.
+// The durable RELEASING transition and removal of the authenticated session are
+// serialized with Adopt, so a replacement cannot slip in between disconnect
+// detection and process cleanup.
+func (c *BootstrapSessionCoordinator) BeginRelease(
+	ctx context.Context,
+	identity runtimeattachment.RuntimeIdentity,
+	attachmentGeneration int64,
+	expected *bootstraptransport.Connection,
+) (bool, runtimeattachment.Record, error) {
+	if c == nil || c.repository == nil || c.owner == nil || ctx == nil ||
+		identity.Validate() != nil || attachmentGeneration < 1 {
+		return false, runtimeattachment.Record{}, ErrInvalidBootstrapConnection
+	}
+	if err := ctx.Err(); err != nil {
+		return false, runtimeattachment.Record{}, err
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	record, err := c.repository.Get(ctx, identity.InstanceID)
+	if err != nil {
+		return false, runtimeattachment.Record{}, err
+	}
+	if record.Identity != identity {
+		return false, runtimeattachment.Record{}, ErrAttachmentIdentityMismatch
+	}
+	if record.AttachmentGeneration != attachmentGeneration {
+		return false, runtimeattachment.Record{}, ErrAttachmentGenerationMismatch
+	}
+
+	switch record.State {
+	case runtimeattachment.StateReleased:
+		return true, record, nil
+	case runtimeattachment.StateReleasing:
+		if _, owned := c.owner.Get(identity, attachmentGeneration); owned {
+			return false, record, nil
+		}
+		return true, record, nil
+	case runtimeattachment.StateAuthenticated:
+		current, owned := c.owner.Get(identity, attachmentGeneration)
+		if !owned || expected == nil || current != expected {
+			return false, record, nil
+		}
+	case runtimeattachment.StateUnknown:
+		if _, owned := c.owner.Get(identity, attachmentGeneration); owned {
+			return false, record, nil
+		}
+	default:
+		return false, record, ErrRuntimeCleanupStateMismatch
+	}
+
+	if err := ctx.Err(); err != nil {
+		return false, record, err
+	}
+	next := record
+	next.State = runtimeattachment.StateReleasing
+	next.Revision++
+	next.UpdatedAt = c.now().UTC()
+	if next.UpdatedAt.Before(record.UpdatedAt) {
+		next.UpdatedAt = record.UpdatedAt
+	}
+	if err := next.Validate(); err != nil {
+		return false, record, err
+	}
+	if err := c.repository.CompareAndSwap(ctx, next, record.Revision); err != nil {
+		return false, record, err
+	}
+	if record.State == runtimeattachment.StateAuthenticated &&
+		!c.owner.RemoveConnection(identity, attachmentGeneration, expected) {
+		return false, next, ErrInvalidBootstrapConnection
+	}
+	return true, next, nil
+}
+
 // Disconnect records UNKNOWN before relinquishing the exact current session.
 // A stale callback for a replaced connection is a no-op and cannot mutate the
 // durable record. A persistence failure leaves ownership unchanged so the
