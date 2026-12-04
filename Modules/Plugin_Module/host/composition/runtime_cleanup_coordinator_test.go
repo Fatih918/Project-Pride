@@ -42,10 +42,10 @@ func (r *cleanupRepository) CompareAndSwap(_ context.Context, next runtimeattach
 }
 
 type cleanupSupervisor struct {
-	owned       bool
+	owned        bool
 	terminateErr error
-	terminates  int
-	forgets     int
+	terminates   int
+	forgets      int
 }
 
 func (s *cleanupSupervisor) OwnsProcess(*runtimeprocess.Process, lifecycle.RuntimeIdentity, string) bool {
@@ -62,15 +62,17 @@ func (s *cleanupSupervisor) Forget(lifecycle.RuntimeIdentity) error {
 
 type cleanupEndpoint struct {
 	descriptor bootstrapendpoint.Descriptor
-	closed bool
+	closed     bool
 }
+
 func (e *cleanupEndpoint) Descriptor() bootstrapendpoint.Descriptor { return e.descriptor }
 func (e *cleanupEndpoint) AcceptPeer(context.Context) (bootstrapendpoint.PeerConnection, error) {
 	return bootstrapendpoint.PeerConnection{}, errors.New("not implemented")
 }
 func (e *cleanupEndpoint) Close() error { e.closed = true; return nil }
 
-type cleanupFactory struct { endpoint bootstrapendpoint.Endpoint }
+type cleanupFactory struct{ endpoint bootstrapendpoint.Endpoint }
+
 func (f *cleanupFactory) Create(context.Context, bootstrapendpoint.Request) (bootstrapendpoint.Endpoint, error) {
 	return f.endpoint, nil
 }
@@ -91,22 +93,32 @@ func newCleanupCoordinator(t *testing.T, record runtimeattachment.Record, superv
 	t.Helper()
 	repository := &cleanupRepository{record: record}
 	sessions, err := NewBootstrapSessionCoordinator(repository)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	endpoint := &cleanupEndpoint{descriptor: bootstrapendpoint.Descriptor{
 		WorkspaceLocator: "/private/runtime/" + record.Identity.InstanceID,
-		EndpointLocator: "/private/runtime/" + record.Identity.InstanceID + "/bootstrap.sock",
+		EndpointLocator:  "/private/runtime/" + record.Identity.InstanceID + "/bootstrap.sock",
 	}}
 	endpoints, err := bootstrapendpoint.NewManager(&cleanupFactory{endpoint: endpoint})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := endpoints.Create(context.Background(), bootstrapendpoint.Request{
 		Identity: record.Identity, AttachmentGeneration: record.AttachmentGeneration,
 		Platform: bootstrapendpoint.PlatformLinux,
-	}); err != nil { t.Fatal(err) }
+	}); err != nil {
+		t.Fatal(err)
+	}
 	coordinator, err := NewRuntimeCleanupCoordinator(repository, sessions, supervisor, endpoints)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	handoff, _, peer := coordinatorConnection(t)
 	transport := handoff.connection
-	if err := sessions.Adopt(context.Background(), handoff); err != nil { t.Fatal(err) }
+	if err := sessions.Adopt(context.Background(), handoff); err != nil {
+		t.Fatal(err)
+	}
 	return coordinator, repository, endpoint, handoff, transport, peer
 }
 
@@ -210,4 +222,3 @@ func TestRuntimeCleanupCoordinatorRejectsCanceledContext(t *testing.T) {
 		t.Fatal("canceled cleanup changed runtime state")
 	}
 }
-
