@@ -27,9 +27,9 @@ func (c *RuntimeSpawnCoordinator) MarkSupervisorProcessSpawned(
 	lifecycleIdentity := lifecycle.RuntimeIdentity{
 		InstanceID: identity.InstanceID,
 		Artifact: lifecycle.RuntimeArtifact{
-			PluginID: domain.PluginID(identity.PluginID),
+			PluginID:      domain.PluginID(identity.PluginID),
 			PluginVersion: identity.PluginVersion,
-			SHA256: identity.ArtifactSHA256,
+			SHA256:        identity.ArtifactSHA256,
 		},
 	}
 	if lifecycleIdentity.Validate() != nil ||
