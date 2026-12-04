@@ -45,20 +45,17 @@ func (c *BootstrapSessionCoordinator) Adopt(
 	ctx context.Context,
 	authenticated *AuthenticatedBootstrapConnection,
 ) error {
-	if authenticated == nil {
-		return ErrInvalidBootstrapConnection
-	}
-	identity := authenticated.identity
-	attachmentGeneration := authenticated.attachmentGeneration
-	connection := authenticated.connection
+	identity, attachmentGeneration, connection := authenticated.take()
 	if c == nil || c.repository == nil || c.owner == nil ||
 		identity.Validate() != nil || attachmentGeneration < 1 ||
 		connection == nil || connection.SessionConn == nil || connection.Dispatcher == nil {
-		_ = authenticated.Close()
+		if connection != nil {
+			_ = connection.Close()
+		}
 		return ErrInvalidBootstrapConnection
 	}
 	if err := ctx.Err(); err != nil {
-		_ = authenticated.Close()
+		_ = connection.Close()
 		return err
 	}
 
