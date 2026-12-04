@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 
@@ -306,6 +307,76 @@ func terminateProcess(ctx context.Context, process *Process) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// TerminateAll force-terminates every process currently owned by this
+// supervisor and forgets only processes whose exit has been confirmed. Callers
+// should attempt lifecycle-level graceful Stop operations before using this as
+// the final Host-shutdown fallback. Failed or ambiguous processes remain
+// registered so a later recovery attempt cannot mistake them for absent.
+func (s *Supervisor) TerminateAll(ctx context.Context) error {
+	if s == nil || ctx == nil {
+		return ErrInvalidLaunchRequest
+	}
+
+	type ownedProcess struct {
+		identity    lifecycle.RuntimeIdentity
+		operationID string
+		process     *Process
+	}
+
+	s.mu.Lock()
+	owned := make([]ownedProcess, 0, len(s.processes))
+	for identity, record := range s.processes {
+		owned = append(owned, ownedProcess{
+			identity:    identity,
+			operationID: record.operationID,
+			process:     record.process,
+		})
+	}
+	s.mu.Unlock()
+
+	sort.Slice(owned, func(i, j int) bool {
+		left, right := owned[i].identity, owned[j].identity
+		if left.InstanceID != right.InstanceID {
+			return left.InstanceID < right.InstanceID
+		}
+		if left.Artifact.PluginID != right.Artifact.PluginID {
+			return left.Artifact.PluginID < right.Artifact.PluginID
+		}
+		if left.Artifact.PluginVersion != right.Artifact.PluginVersion {
+			return left.Artifact.PluginVersion < right.Artifact.PluginVersion
+		}
+		return left.Artifact.SHA256 < right.Artifact.SHA256
+	})
+
+	var failures []error
+	for _, record := range owned {
+		if record.process == nil {
+			failures = append(failures, fmt.Errorf("runtime %s has no owned process: %w", record.identity.InstanceID, ErrProcessStillRunning))
+			continue
+		}
+
+		select {
+		case <-record.process.Done():
+		default:
+			if err := s.TerminateOwned(ctx, record.process, record.identity, record.operationID); err != nil {
+				select {
+				case <-record.process.Done():
+					// Confirmed exit takes precedence over a simultaneous context
+					// cancellation returned while waiting for process reaping.
+				default:
+					failures = append(failures, fmt.Errorf("terminate runtime %s: %w", record.identity.InstanceID, err))
+					continue
+				}
+			}
+		}
+
+		if err := s.Forget(record.identity); err != nil {
+			failures = append(failures, fmt.Errorf("forget terminated runtime %s: %w", record.identity.InstanceID, err))
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // Forget releases a confirmed-exited process record. A live or ambiguous
