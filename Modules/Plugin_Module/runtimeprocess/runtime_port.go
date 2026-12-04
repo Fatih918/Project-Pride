@@ -24,14 +24,14 @@ type WorkerPreparationPort interface {
 // containment boundaries and all mandatory authority/resource restrictions
 // before allowing a Plugin runtime to start. Implementations must fail closed.
 type RuntimeActivationAuthorizer interface {
-	AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeIdentity) error
+	AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeStartRequest) error
 }
 
 var ErrRuntimeActivationNotAuthorized = errors.New("runtime activation is not authorized by the platform containment profile")
 
 type denyRuntimeActivation struct{}
 
-func (denyRuntimeActivation) AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeIdentity) error {
+func (denyRuntimeActivation) AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeStartRequest) error {
 	return ErrRuntimeActivationNotAuthorized
 }
 
@@ -82,7 +82,7 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	if err := ctx.Err(); err != nil {
 		return lifecycle.RuntimeInstance{}, err
 	}
-	if err := a.authorizer.AuthorizeRuntimeActivation(ctx, request.Identity); err != nil {
+	if err := a.authorizer.AuthorizeRuntimeActivation(ctx, request); err != nil {
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 
