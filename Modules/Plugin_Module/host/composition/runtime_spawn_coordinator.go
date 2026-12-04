@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	ErrAttachmentNotPreparing = errors.New("runtime attachment is not preparing")
+	ErrAttachmentNotPreparing  = errors.New("runtime attachment is not preparing")
 	ErrLaunchOperationMismatch = errors.New("runtime launch operation does not match attachment")
 )
 
