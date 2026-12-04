@@ -19,30 +19,71 @@ type WorkerPreparationPort interface {
 	ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error
 }
 
+// RuntimeActivationAuthorizer is a host-owned security gate. It must verify
+// that the selected platform profile can establish both required nested
+// containment boundaries and all mandatory authority/resource restrictions
+// before allowing a Plugin runtime to start. Implementations must fail closed.
+type RuntimeActivationAuthorizer interface {
+	AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeStartRequest) error
+}
+
+var ErrRuntimeActivationNotAuthorized = errors.New("runtime activation is not authorized by the platform containment profile")
+
+type denyRuntimeActivation struct{}
+
+func (denyRuntimeActivation) AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeStartRequest) error {
+	return ErrRuntimeActivationNotAuthorized
+}
+
 // RuntimePortAdapter composes the process supervisor with the Module's
-// SDK-neutral RuntimePort. Host-specific artifact preparation and sandbox
-// enforcement remain injected dependencies; this adapter does not claim that
-// a process boundary alone is a complete sandbox.
+// SDK-neutral RuntimePort. Runtime activation is denied unless a host-owned
+// containment authorizer is explicitly supplied.
 type RuntimePortAdapter struct {
 	supervisor  *Supervisor
 	preparation WorkerPreparationPort
+	authorizer  RuntimeActivationAuthorizer
 }
 
+// NewRuntimePortAdapter constructs a fail-closed adapter. It supports
+// observation and cleanup of already-owned processes, but cannot start new
+// Plugin runtimes until a reviewed platform containment authorizer is supplied.
 func NewRuntimePortAdapter(supervisor *Supervisor, preparation WorkerPreparationPort) (*RuntimePortAdapter, error) {
-	if supervisor == nil || preparation == nil {
+	return NewRuntimePortAdapterWithAuthorizer(supervisor, preparation, denyRuntimeActivation{})
+}
+
+// NewRuntimePortAdapterWithAuthorizer constructs an adapter with an explicit
+// host-owned activation policy. The authorizer is called before worker
+// preparation, process creation, or IPC listener creation.
+func NewRuntimePortAdapterWithAuthorizer(
+	supervisor *Supervisor,
+	preparation WorkerPreparationPort,
+	authorizer RuntimeActivationAuthorizer,
+) (*RuntimePortAdapter, error) {
+	if supervisor == nil || preparation == nil || authorizer == nil {
 		return nil, lifecycle.ErrRuntimeUnavailable
 	}
-	return &RuntimePortAdapter{supervisor: supervisor, preparation: preparation}, nil
+	return &RuntimePortAdapter{
+		supervisor:  supervisor,
+		preparation: preparation,
+		authorizer:  authorizer,
+	}, nil
 }
 
 func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.RuntimeStartRequest) (lifecycle.RuntimeInstance, error) {
-	if a == nil || a.supervisor == nil || a.preparation == nil || request.Validate() != nil {
+	if a == nil || a.supervisor == nil || a.preparation == nil || a.authorizer == nil ||
+		ctx == nil || request.Validate() != nil {
 		return lifecycle.RuntimeInstance{}, ErrInvalidLaunchRequest
 	}
 	if ready, err := a.supervisor.readyProcess(request.Identity, request.OperationID); err != nil {
 		return lifecycle.RuntimeInstance{}, err
 	} else if ready {
 		return lifecycle.RuntimeInstance{Identity: request.Identity, Observation: domain.RuntimeObservationRunning}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return lifecycle.RuntimeInstance{}, err
+	}
+	if err := a.authorizer.AuthorizeRuntimeActivation(ctx, request); err != nil {
+		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 
 	launch, listener, err := a.preparation.PrepareWorker(ctx, request)
