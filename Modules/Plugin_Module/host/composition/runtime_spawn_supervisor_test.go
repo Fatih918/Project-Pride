@@ -4,7 +4,9 @@ import (
 	"context"
 	"testing"
 
+	"pride-plugin-module/domain"
 	"pride-plugin-module/host/runtimeattachment"
+	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/runtimeprocess"
 )
 
@@ -38,13 +40,6 @@ func TestSupervisorOwnershipRejectsUnregisteredProcess(t *testing.T) {
 		t.Fatal("OwnsProcess() accepted a nil process")
 	}
 }
-
-package composition
-
-import (
-	"pride-plugin-module/domain"
-	"pride-plugin-module/lifecycle"
-)
 
 func runtimeprocessIdentityForTest() lifecycle.RuntimeIdentity {
 	return lifecycle.RuntimeIdentity{
