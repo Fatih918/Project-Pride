@@ -2,6 +2,7 @@ package runtimeprocess
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -103,5 +104,62 @@ func TestTerminateOwnedRejectsOperationMismatch(t *testing.T) {
 	}
 	if boundary.terminateCount() != 0 {
 		t.Fatal("operation mismatch terminated the process")
+	}
+}
+
+
+func TestTerminateAllTerminatesAndForgetsEveryOwnedProcess(t *testing.T) {
+	supervisor := NewSupervisor()
+	var boundaries []*terminationTestBoundary
+	for _, instanceID := range []string{"runtime-z", "runtime-a"} {
+		identity := terminationTestIdentity()
+		identity.InstanceID = instanceID
+		process, boundary := terminationTestProcess(identity)
+		boundaries = append(boundaries, boundary)
+		operationID := "operation-" + instanceID
+		supervisor.processes[identity] = processRecord{operationID: operationID, process: process}
+		supervisor.operations[operationID] = identity
+	}
+
+	if err := supervisor.TerminateAll(context.Background()); err != nil {
+		t.Fatalf("TerminateAll() error = %v", err)
+	}
+	for i, boundary := range boundaries {
+		if got := boundary.terminateCount(); got != 1 {
+			t.Fatalf("boundary %d Terminate() calls = %d, want 1", i, got)
+		}
+	}
+	if len(supervisor.processes) != 0 || len(supervisor.operations) != 0 {
+		t.Fatalf("supervisor retained records after confirmed shutdown: processes=%d operations=%d",
+			len(supervisor.processes), len(supervisor.operations))
+	}
+}
+
+type failingTerminationBoundary struct {
+	err error
+}
+
+func (b *failingTerminationBoundary) Terminate() error { return b.err }
+func (b *failingTerminationBoundary) Close() error     { return nil }
+
+func TestTerminateAllRetainsProcessWhenTerminationIsUnconfirmed(t *testing.T) {
+	identity := terminationTestIdentity()
+	supervisor := NewSupervisor()
+	expectedErr := errors.New("termination failed")
+	process := &Process{
+		identity: identity,
+		boundary: &failingTerminationBoundary{err: expectedErr},
+		done:     make(chan struct{}),
+	}
+	supervisor.processes[identity] = processRecord{operationID: "operation-failed", process: process}
+	supervisor.operations["operation-failed"] = identity
+
+	err := supervisor.TerminateAll(context.Background())
+	if !errors.Is(err, expectedErr) {
+		t.Fatalf("TerminateAll() error = %v, want wrapped termination failure", err)
+	}
+	if len(supervisor.processes) != 1 || len(supervisor.operations) != 1 {
+		t.Fatalf("unconfirmed process was forgotten: processes=%d operations=%d",
+			len(supervisor.processes), len(supervisor.operations))
 	}
 }
