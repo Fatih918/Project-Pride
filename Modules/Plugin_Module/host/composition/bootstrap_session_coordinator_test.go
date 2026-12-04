@@ -249,10 +249,10 @@ func TestBootstrapSessionCoordinatorCanceledReplacementPreservesOwnedSession(t *
 	record := repository.record
 	current, currentSession, currentPeer := coordinatorConnection(t)
 	defer currentPeer.Close()
+	currentTransport := current.connection
 	if err := coordinator.Adopt(context.Background(), current); err != nil {
 		t.Fatal(err)
 	}
-	currentTransport := current.connection
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
