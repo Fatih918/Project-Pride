@@ -10,6 +10,8 @@ import (
 	"pride-plugin-module/host/runtimeattachment"
 )
 
+const failedAdoptionReconciliationTimeout = 2 * time.Second
+
 var (
 	ErrAttachmentNotAuthenticated   = errors.New("runtime attachment is not authenticated")
 	ErrAttachmentIdentityMismatch   = errors.New("runtime attachment identity mismatch")
@@ -41,6 +43,11 @@ func NewBootstrapSessionCoordinator(repository runtimeattachment.Repository) (*B
 // Adopt accepts only the private handoff produced after OS peer
 // authentication, a fresh Bootstrap v2 handshake, and the durable
 // SPAWNED -> AUTHENTICATED transition have all succeeded.
+//
+// If adoption is abandoned after consuming the handoff, the transport is
+// closed and the exact still-authenticated durable attachment is reconciled
+// to UNKNOWN. Reconciliation uses a bounded context independent of caller
+// cancellation so cancellation cannot strand a dead session as AUTHENTICATED.
 func (c *BootstrapSessionCoordinator) Adopt(
 	ctx context.Context,
 	authenticated *AuthenticatedBootstrapConnection,
@@ -54,36 +61,103 @@ func (c *BootstrapSessionCoordinator) Adopt(
 		}
 		return ErrInvalidBootstrapConnection
 	}
-	if err := ctx.Err(); err != nil {
-		_ = connection.Close()
-		return err
-	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	fail := func(cause error, reconcile bool) error {
+		_ = connection.Close()
+		if !reconcile {
+			return cause
+		}
+		if err := c.reconcileFailedAdoption(ctx, identity, attachmentGeneration); err != nil {
+			return errors.Join(cause, err)
+		}
+		return cause
+	}
+
+	if ctx == nil {
+		return fail(ErrInvalidBootstrapConnection, true)
+	}
+	if err := ctx.Err(); err != nil {
+		return fail(err, true)
+	}
+
 	record, err := c.repository.Get(ctx, identity.InstanceID)
 	if err != nil {
-		_ = connection.Close()
+		return fail(err, true)
+	}
+	if record.Identity != identity {
+		return fail(ErrAttachmentIdentityMismatch, false)
+	}
+	if record.AttachmentGeneration != attachmentGeneration {
+		return fail(ErrAttachmentGenerationMismatch, false)
+	}
+	if record.State != runtimeattachment.StateAuthenticated {
+		return fail(ErrAttachmentNotAuthenticated, false)
+	}
+	if err := ctx.Err(); err != nil {
+		return fail(err, true)
+	}
+
+	if err := c.owner.Adopt(identity, attachmentGeneration, connection); err != nil {
+		reconcile := errors.Is(err, ErrConnectionOwnerClosed) ||
+			errors.Is(err, ErrBootstrapConnectionLimit)
+		if reconcile {
+			// The owner rejected the connection and therefore did not take
+			// ownership. Do not leave the durable record claiming a live session.
+			return fail(err, true)
+		}
+		return err
+	}
+	return nil
+}
+
+// reconcileFailedAdoption marks the exact AUTHENTICATED attachment UNKNOWN
+// after its unadopted transport has been closed. It never mutates a different
+// identity, generation, or lifecycle state.
+func (c *BootstrapSessionCoordinator) reconcileFailedAdoption(
+	parent context.Context,
+	identity runtimeattachment.RuntimeIdentity,
+	attachmentGeneration int64,
+) error {
+	base := context.Background()
+	if parent != nil {
+		base = context.WithoutCancel(parent)
+	}
+	ctx, cancel := context.WithTimeout(base, failedAdoptionReconciliationTimeout)
+	defer cancel()
+
+	record, err := c.repository.Get(ctx, identity.InstanceID)
+	if err != nil {
 		return err
 	}
 	if record.Identity != identity {
-		_ = connection.Close()
 		return ErrAttachmentIdentityMismatch
 	}
 	if record.AttachmentGeneration != attachmentGeneration {
-		_ = connection.Close()
 		return ErrAttachmentGenerationMismatch
 	}
 	if record.State != runtimeattachment.StateAuthenticated {
-		_ = connection.Close()
 		return ErrAttachmentNotAuthenticated
 	}
-	if err := ctx.Err(); err != nil {
-		_ = connection.Close()
+	if _, ok := c.owner.Get(identity, attachmentGeneration); ok {
+		// A previously adopted same-generation session remains authoritative;
+		// failure of a replacement handoff must not invalidate it.
+		return nil
+	}
+
+	next := record
+	next.State = runtimeattachment.StateUnknown
+	next.Revision++
+	next.UpdatedAt = c.now().UTC()
+	if next.UpdatedAt.Before(record.UpdatedAt) {
+		next.UpdatedAt = record.UpdatedAt
+	}
+	if err := next.Validate(); err != nil {
 		return err
 	}
-	return c.owner.Adopt(identity, attachmentGeneration, connection)
+	return c.repository.CompareAndSwap(ctx, next, record.Revision)
 }
 
 // Disconnect records UNKNOWN before relinquishing the exact current session.
