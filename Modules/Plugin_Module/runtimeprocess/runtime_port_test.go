@@ -70,12 +70,12 @@ func TestRuntimePortAdapterStartFailsClosedWithoutContainmentAuthorizer(t *testi
 func TestRuntimePortAdapterAuthorizesBeforeWorkerPreparation(t *testing.T) {
 	preparation := &recordingWorkerPreparation{}
 	authorized := false
-	authorizer := runtimeActivationAuthorizerFunc(func(_ context.Context, identity lifecycle.RuntimeIdentity) error {
-		if identity != validStartRequest().Identity {
-			t.Fatalf("authorizer identity = %+v, want requested identity", identity)
+	authorizer := runtimeActivationAuthorizerFunc(func(_ context.Context, request lifecycle.RuntimeStartRequest) {
+		want := validStartRequest()
+		if request != want {
+			t.Fatalf("authorizer request = %+v, want %+v", request, want)
 		}
 		authorized = true
-		return nil
 	})
 	adapter, err := NewRuntimePortAdapterWithAuthorizer(NewSupervisor(), preparation, authorizer)
 	if err != nil {
