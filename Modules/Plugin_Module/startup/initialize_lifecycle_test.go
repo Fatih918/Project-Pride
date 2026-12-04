@@ -109,7 +109,6 @@ func TestInitializeWithRuntimeFailsClosedWhenRuntimeIsAmbiguous(t *testing.T) {
 	}
 }
 
-
 func TestInitializeWithRuntimeAttachmentRecoveryUsesStrictRecoveryOrder(t *testing.T) {
 	var order []string
 	installation := recoveryFunc(func(context.Context) error { order = append(order, "installation"); return nil })
