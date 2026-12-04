@@ -80,15 +80,12 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	record, err := c.repository.Get(ctx, identity.InstanceID)
-	if err != nil {
-		return false, err
+	ready, record, err := c.sessions.BeginRelease(ctx, identity, attachmentGeneration, expected)
+	if err != nil || !ready {
+		return ready, err
 	}
-	if record.Identity != identity {
-		return false, ErrAttachmentIdentityMismatch
-	}
-	if record.AttachmentGeneration != attachmentGeneration {
-		return false, ErrAttachmentGenerationMismatch
+	if record.State == runtimeattachment.StateReleased {
+		return true, nil
 	}
 	if err := record.Process.Validate(true); err != nil {
 		return false, err
@@ -102,70 +99,26 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 			SHA256:        identity.ArtifactSHA256,
 		},
 	}
-	if processIdentity.Validate() != nil {
+	if processIdentity.Validate() != nil || record.LaunchOperationID == "" ||
+		record.Process.PID <= 0 {
 		return false, runtimeattachment.ErrInvalidRecord
 	}
-
-	changed := false
-	switch record.State {
-	case runtimeattachment.StateAuthenticated:
-		changed, err = c.sessions.Disconnect(ctx, identity, attachmentGeneration, expected)
-		if err != nil || !changed {
-			return changed, err
-		}
-		record, err = c.repository.Get(ctx, identity.InstanceID)
-		if err != nil {
-			return false, err
-		}
-		if record.Identity != identity || record.AttachmentGeneration != attachmentGeneration {
-			return false, ErrAttachmentGenerationMismatch
-		}
-	case runtimeattachment.StateUnknown, runtimeattachment.StateReleasing:
-		if _, owned := c.sessions.Get(identity, attachmentGeneration); owned {
-			// A live same-generation session supersedes any delayed disconnect.
-			return false, nil
-		}
-	case runtimeattachment.StateReleased:
-		return true, nil
-	default:
-		return false, ErrRuntimeCleanupStateMismatch
-	}
-
-	if record.LaunchOperationID == "" ||
-		record.Process.PID <= 0 ||
-		!c.supervisor.OwnsProcess(process, processIdentity, record.LaunchOperationID) {
+	if !c.supervisor.OwnsProcess(process, processIdentity, record.LaunchOperationID) {
 		if _, exited := process.WaitError(); !exited {
-			return changed, ErrRuntimeCleanupOwnershipMismatch
+			return false, ErrRuntimeCleanupOwnershipMismatch
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return changed, err
-	}
-
-	if record.State == runtimeattachment.StateUnknown {
-		next := record
-		next.State = runtimeattachment.StateReleasing
-		next.Revision++
-		next.UpdatedAt = c.now().UTC()
-		if next.UpdatedAt.Before(record.UpdatedAt) {
-			next.UpdatedAt = record.UpdatedAt
-		}
-		if err := next.Validate(); err != nil {
-			return changed, err
-		}
-		if err := c.repository.CompareAndSwap(ctx, next, record.Revision); err != nil {
-			return changed, err
-		}
-		record = next
+		return false, err
 	}
 
 	if _, exited := process.WaitError(); !exited {
 		if err := c.supervisor.TerminateOwned(ctx, process, processIdentity, record.LaunchOperationID); err != nil {
-			return changed, err
+			return false, err
 		}
 	}
 	if err := c.supervisor.Forget(processIdentity); err != nil {
-		return changed, err
+		return false, err
 	}
 
 	// Remove is generation-checked and idempotent. A newer endpoint is never
@@ -174,19 +127,19 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 
 	current, err := c.repository.Get(ctx, identity.InstanceID)
 	if err != nil {
-		return changed, err
+		return false, err
 	}
 	if current.Identity != identity {
-		return changed, ErrAttachmentIdentityMismatch
+		return false, ErrAttachmentIdentityMismatch
 	}
 	if current.AttachmentGeneration != attachmentGeneration {
-		return changed, ErrAttachmentGenerationMismatch
+		return false, ErrAttachmentGenerationMismatch
 	}
 	if current.State == runtimeattachment.StateReleased {
 		return true, nil
 	}
 	if current.State != runtimeattachment.StateReleasing {
-		return changed, ErrRuntimeCleanupStateMismatch
+		return false, ErrRuntimeCleanupStateMismatch
 	}
 
 	next := current
@@ -197,10 +150,10 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 		next.UpdatedAt = current.UpdatedAt
 	}
 	if err := next.Validate(); err != nil {
-		return changed, err
+		return false, err
 	}
 	if err := c.repository.CompareAndSwap(ctx, next, current.Revision); err != nil {
-		return changed, err
+		return false, err
 	}
 	return true, nil
 }
