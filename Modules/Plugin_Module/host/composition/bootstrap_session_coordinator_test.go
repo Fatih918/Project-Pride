@@ -93,6 +93,9 @@ func TestBootstrapSessionCoordinatorPersistsUnknownOnCurrentDisconnect(t *testin
 	if err := coordinator.Adopt(context.Background(), connection); err != nil {
 		t.Fatalf("Adopt() error = %v", err)
 	}
+	if err := coordinator.Adopt(context.Background(), connection); !errors.Is(err, ErrInvalidBootstrapConnection) {
+		t.Fatalf("second Adopt() error = %v, want ErrInvalidBootstrapConnection", err)
+	}
 	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, transport)
 	if err != nil {
 		t.Fatalf("Disconnect() error = %v", err)
