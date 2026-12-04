@@ -2,8 +2,8 @@ package composition
 
 import (
 	"context"
-	"net"
 	"errors"
+	"net"
 	"testing"
 
 	"pride-plugin-module/host/bootstrapendpoint"
@@ -123,7 +123,7 @@ func TestRuntimeCleanupCoordinatorReleasesExactDisconnectedRuntime(t *testing.T)
 	}
 	if repository.record.State != runtimeattachment.StateReleased || repository.record.Revision != record.Revision+2 {
 		t.Fatalf("record = state %s revision %d, want RELEASED revision %d",
-			repository.record.State, repository.record.Revision, record.Revision+3)
+			repository.record.State, repository.record.Revision, record.Revision+2)
 	}
 	if !endpoint.closed || supervisor.terminates != 1 || supervisor.forgets != 1 {
 		t.Fatal("cleanup did not terminate, forget, and close the exact runtime resources")
