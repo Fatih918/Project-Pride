@@ -38,25 +38,27 @@ func NewBootstrapSessionCoordinator(repository runtimeattachment.Repository) (*B
 	}, nil
 }
 
-// Adopt accepts only a connection whose exact attachment record is already
-// AUTHENTICATED. The caller must have completed OS peer authentication and
-// the fresh Bootstrap v2 handshake before calling Adopt.
+// Adopt accepts only the private handoff produced after OS peer
+// authentication, a fresh Bootstrap v2 handshake, and the durable
+// SPAWNED -> AUTHENTICATED transition have all succeeded.
 func (c *BootstrapSessionCoordinator) Adopt(
 	ctx context.Context,
-	identity runtimeattachment.RuntimeIdentity,
-	attachmentGeneration int64,
-	connection *bootstraptransport.Connection,
+	authenticated *AuthenticatedBootstrapConnection,
 ) error {
+	if authenticated == nil {
+		return ErrInvalidBootstrapConnection
+	}
+	identity := authenticated.identity
+	attachmentGeneration := authenticated.attachmentGeneration
+	connection := authenticated.connection
 	if c == nil || c.repository == nil || c.owner == nil ||
 		identity.Validate() != nil || attachmentGeneration < 1 ||
 		connection == nil || connection.SessionConn == nil || connection.Dispatcher == nil {
-		if connection != nil {
-			_ = connection.Close()
-		}
+		_ = authenticated.Close()
 		return ErrInvalidBootstrapConnection
 	}
 	if err := ctx.Err(); err != nil {
-		_ = connection.Close()
+		_ = authenticated.Close()
 		return err
 	}
 
