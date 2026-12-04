@@ -78,8 +78,8 @@ func CollectSystemdEvidence(
 
 	evidence := SystemdEvidence{
 		UnitIdentity: Evidence{
-			State: EvidenceAvailable,
-			Detail: "systemd manager returned the exact requested unit in state " + snapshot.ActiveState,
+			State: EvidenceUnknown,
+			Detail: "systemd unit identity is not fully verified against the discovered Host cgroup",
 		},
 		OuterBoundaryOwnership: Evidence{
 			State: EvidenceUnknown,
@@ -113,10 +113,28 @@ func CollectSystemdEvidence(
 			Detail: "requested systemd unit is not active; ActiveState=" + snapshot.ActiveState,
 		}
 	}
-	if !cgroupPathBelongsToUnit(discovery.CgroupPath.Detail, snapshot.ControlGroup) {
+	switch discovery.CgroupPath.State {
+	case EvidenceAvailable:
+		if cgroupPathBelongsToUnit(discovery.CgroupPath.Detail, snapshot.ControlGroup) {
+			evidence.UnitIdentity = Evidence{
+				State: EvidenceAvailable,
+				Detail: "systemd manager returned the exact requested active unit and the discovered Host cgroup is within its ControlGroup",
+			}
+		} else {
+			evidence.UnitIdentity = Evidence{
+				State: EvidenceUnavailable,
+				Detail: "discovered Host process cgroup is not the systemd unit cgroup or one of its descendants",
+			}
+		}
+	case EvidenceUnavailable:
 		evidence.UnitIdentity = Evidence{
 			State: EvidenceUnavailable,
-			Detail: "discovered Host process cgroup is not the systemd unit cgroup or one of its descendants",
+			Detail: "Host process cgroup discovery reports the cgroup path is unavailable",
+		}
+	default:
+		evidence.UnitIdentity = Evidence{
+			State: EvidenceUnknown,
+			Detail: "Host process cgroup path is not verified",
 		}
 	}
 	if snapshot.Delegate {
@@ -174,6 +192,10 @@ func cgroupPathBelongsToUnit(processPath, unitPath string) bool {
 	if !validAbsoluteCleanPath(processPath) || !validAbsoluteCleanPath(unitPath) {
 		return false
 	}
-	return processPath == unitPath ||
-		strings.HasSuffix(processPath, strings.TrimSuffix(unitPath, "/")+"/")
+	if processPath == unitPath {
+		return true
+	}
+	marker := strings.TrimSuffix(unitPath, "/") + "/"
+	index := strings.LastIndex(processPath, marker)
+	return index >= 0 && index+len(marker) < len(processPath)
 }
