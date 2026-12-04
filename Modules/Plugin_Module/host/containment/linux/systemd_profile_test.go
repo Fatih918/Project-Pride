@@ -32,7 +32,7 @@ func completeSystemdEvidence() SystemdEvidence {
 	return SystemdEvidence{
 		UnitIdentity:               availableEvidence("verified unit identity"),
 		DelegateEnabled:            availableEvidence("verified Delegate=yes"),
-		DelegatedControllers:        availableEvidence("verified controller delegation"),
+		DelegatedControllers:       availableEvidence("verified controller delegation"),
 		OuterBoundaryOwnership:     availableEvidence("verified Host ownership"),
 		InnerBoundaryDelegation:    availableEvidence("verified Bootstrap subtree delegation"),
 		PreExecutionPlacement:      availableEvidence("verified atomic placement"),
