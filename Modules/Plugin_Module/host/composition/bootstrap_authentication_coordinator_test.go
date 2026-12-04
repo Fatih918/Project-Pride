@@ -67,8 +67,8 @@ func authenticationRecord() runtimeattachment.Record {
 			PID: 42, ProcessGeneration: "generation-42",
 			OSIdentity: "user-1", ExecutableIdentity: "file-identity-42",
 		},
-		WorkspaceLocator: "/runtime/runtime-auth-1",
-		EndpointLocator: "/runtime/runtime-auth-1/bootstrap.sock",
+		WorkspaceLocator:  "/runtime/runtime-auth-1",
+		EndpointLocator:   "/runtime/runtime-auth-1/bootstrap.sock",
 		LaunchOperationID: "launch-auth-1", CreatedAt: now, UpdatedAt: now,
 	}
 }
@@ -76,16 +76,16 @@ func authenticationRecord() runtimeattachment.Record {
 func authenticationEvidence(record runtimeattachment.Record) bootstrapprotocol.HandshakeEvidence {
 	return bootstrapprotocol.HandshakeEvidence{
 		RuntimeIdentity: bootstrapprotocol.RuntimeIdentity{
-			PluginID: record.Identity.PluginID,
-			PluginVersion: record.Identity.PluginVersion,
-			InstanceID: record.Identity.InstanceID,
+			PluginID:       record.Identity.PluginID,
+			PluginVersion:  record.Identity.PluginVersion,
+			InstanceID:     record.Identity.InstanceID,
 			ArtifactSHA256: record.Identity.ArtifactSHA256,
 		},
-		AttachmentGeneration: uint64(record.AttachmentGeneration),
+		AttachmentGeneration:       uint64(record.AttachmentGeneration),
 		ConfigurationSchemaVersion: "1.0.0",
-		ConfigurationDigest: strings.Repeat("b", 64),
-		BootstrapVersion: "1.0.0",
-		BootstrapSHA256: strings.Repeat("c", 64),
+		ConfigurationDigest:        strings.Repeat("b", 64),
+		BootstrapVersion:           "1.0.0",
+		BootstrapSHA256:            strings.Repeat("c", 64),
 	}
 }
 
