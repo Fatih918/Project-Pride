@@ -45,9 +45,9 @@ func runtimeprocessIdentityForTest() lifecycle.RuntimeIdentity {
 	return lifecycle.RuntimeIdentity{
 		InstanceID: "instance-1",
 		Artifact: lifecycle.RuntimeArtifact{
-			PluginID: domain.PluginID("plugin-1"),
+			PluginID:      domain.PluginID("plugin-1"),
 			PluginVersion: "1.0.0",
-			SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 	}
 }
