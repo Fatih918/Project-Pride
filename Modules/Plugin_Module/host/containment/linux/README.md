@@ -1,0 +1,29 @@
+# Linux Host containment discovery
+
+This package performs **read-only, non-activating** discovery for Linux Host
+deployment profiles.
+
+The caller supplies the deployment mode from trusted Host composition:
+- `systemd-service`
+- `desktop`
+
+The mode is descriptive and is not proof of systemd delegation or containment.
+It must never be populated from Plugin metadata, a Plugin manifest, or a runtime
+start request.
+
+The probe reports cgroup v2 mount and process membership evidence, controller
+availability, and the presence of `cgroup.kill`. Missing evidence is reported
+as unavailable or unknown; unknown is never upgraded to supported.
+
+The probe deliberately cannot prove:
+- writable delegated controller ownership;
+- correct nested Host/Bootstrap cgroup boundaries;
+- race-free pre-execution process placement;
+- payload inability to migrate or access cgroup controls;
+- resource, filesystem, network, namespace, or syscall policy enforcement;
+- manager/broker cleanup after Host death.
+
+Consequently, this package never authorizes runtime activation. The existing
+deny-by-default RuntimeActivationAuthorizer remains mandatory. systemd and
+desktop activation profiles require separate feasibility and adversarial
+verification before an authorizer may approve either mode.
