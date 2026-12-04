@@ -18,26 +18,26 @@ func completeSystemdDiscovery() Report {
 		controllers[name] = availableEvidence("verified for test")
 	}
 	return Report{
-		DeploymentMode: DeploymentSystemdService,
-		CgroupV2: availableEvidence("verified for test"),
-		CgroupPath: availableEvidence("/sys/fs/cgroup/system.slice/pride-host.service"),
-		Controllers: controllers,
-		CgroupKill: availableEvidence("verified for test"),
-		DiscoveryOnly: true,
+		DeploymentMode:       DeploymentSystemdService,
+		CgroupV2:             availableEvidence("verified for test"),
+		CgroupPath:           availableEvidence("/sys/fs/cgroup/system.slice/pride-host.service"),
+		Controllers:          controllers,
+		CgroupKill:           availableEvidence("verified for test"),
+		DiscoveryOnly:        true,
 		ActivationAuthorized: false,
 	}
 }
 
 func completeSystemdEvidence() SystemdEvidence {
 	return SystemdEvidence{
-		UnitIdentity: availableEvidence("verified unit identity"),
-		DelegateEnabled: availableEvidence("verified Delegate=yes"),
-		DelegatedControllers: availableEvidence("verified controller delegation"),
-		OuterBoundaryOwnership: availableEvidence("verified Host ownership"),
-		InnerBoundaryDelegation: availableEvidence("verified Bootstrap subtree delegation"),
-		PreExecutionPlacement: availableEvidence("verified atomic placement"),
-		OwnerDeathCleanup: availableEvidence("verified manager cleanup"),
-		PayloadControlIsolation: availableEvidence("verified payload cannot modify controls"),
+		UnitIdentity:               availableEvidence("verified unit identity"),
+		DelegateEnabled:            availableEvidence("verified Delegate=yes"),
+		DelegatedControllers:        availableEvidence("verified controller delegation"),
+		OuterBoundaryOwnership:     availableEvidence("verified Host ownership"),
+		InnerBoundaryDelegation:    availableEvidence("verified Bootstrap subtree delegation"),
+		PreExecutionPlacement:      availableEvidence("verified atomic placement"),
+		OwnerDeathCleanup:          availableEvidence("verified manager cleanup"),
+		PayloadControlIsolation:    availableEvidence("verified payload cannot modify controls"),
 		ResourceAndAuthorityPolicy: availableEvidence("verified policy readback"),
 	}
 }
