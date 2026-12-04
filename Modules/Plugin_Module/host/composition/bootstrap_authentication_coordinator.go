@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"time"
 
 	"pride-plugin-module/bootstrapprotocol"
@@ -15,6 +16,41 @@ var (
 	ErrAttachmentNotSpawned      = errors.New("runtime attachment is not spawned")
 	ErrBootstrapEvidenceMismatch = errors.New("bootstrap handshake evidence does not match runtime attachment")
 )
+
+// AuthenticatedBootstrapConnection is an unforgeable (outside this package)
+// handoff from durable authentication to session ownership. Its fields remain
+// private so callers cannot pair an arbitrary transport with an authenticated
+// attachment identity or generation.
+type AuthenticatedBootstrapConnection struct {
+	mu                   sync.Mutex
+	identity             runtimeattachment.RuntimeIdentity
+	attachmentGeneration int64
+	connection           *bootstraptransport.Connection
+}
+
+func (a *AuthenticatedBootstrapConnection) take() (
+	runtimeattachment.RuntimeIdentity,
+	int64,
+	*bootstraptransport.Connection,
+) {
+	if a == nil {
+		return runtimeattachment.RuntimeIdentity{}, 0, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	connection := a.connection
+	a.connection = nil
+	return a.identity, a.attachmentGeneration, connection
+}
+
+// Close releases a handoff that the caller decides not to adopt.
+func (a *AuthenticatedBootstrapConnection) Close() error {
+	_, _, connection := a.take()
+	if connection == nil {
+		return nil
+	}
+	return connection.Close()
+}
 
 // EstablishAuthenticatedBootstrapConnection performs OS peer authentication
 // and the complete Bootstrap v2 handshake against the durable SPAWNED record.
@@ -29,7 +65,7 @@ func EstablishAuthenticatedBootstrapConnection(
 	attachmentGeneration int64,
 	evidence bootstrapprotocol.HandshakeEvidence,
 	authenticator bootstraptransport.PeerAuthenticator,
-) (_ *bootstraptransport.Connection, returnErr error) {
+) (_ *AuthenticatedBootstrapConnection, returnErr error) {
 	if ctx == nil || repository == nil || conn == nil ||
 		identity.Validate() != nil || attachmentGeneration < 1 ||
 		authenticator == nil {
@@ -113,5 +149,9 @@ func EstablishAuthenticatedBootstrapConnection(
 	}
 
 	established = true
-	return connection, nil
+	return &AuthenticatedBootstrapConnection{
+		identity:             identity,
+		attachmentGeneration: attachmentGeneration,
+		connection:           connection,
+	}, nil
 }

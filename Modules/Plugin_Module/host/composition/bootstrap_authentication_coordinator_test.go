@@ -92,7 +92,6 @@ func completeBootstrapHandshake(t *testing.T, stream net.Conn, evidence bootstra
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
-		defer stream.Close()
 		hello, err := bootstrapprotocol.ReadMessage(stream)
 		if err != nil {
 			done <- err
@@ -131,6 +130,7 @@ func TestEstablishAuthenticatedBootstrapConnectionPersistsStateAfterHandshake(t 
 	record := authenticationRecord()
 	repository := &authenticationRepository{record: record}
 	host, peer := net.Pipe()
+	defer peer.Close()
 	evidence := authenticationEvidence(record)
 	peerDone := completeBootstrapHandshake(t, peer, evidence)
 	authenticator := &authenticationPeer{}
@@ -182,6 +182,7 @@ func TestEstablishAuthenticatedBootstrapConnectionCASFailureClosesSession(t *tes
 	record := authenticationRecord()
 	repository := &authenticationRepository{record: record, casErr: runtimeattachment.ErrConflict}
 	host, peer := net.Pipe()
+	defer peer.Close()
 	peerDone := completeBootstrapHandshake(t, peer, authenticationEvidence(record))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

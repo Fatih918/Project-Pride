@@ -61,7 +61,7 @@ func authenticatedAttachment() runtimeattachment.Record {
 	}
 }
 
-func coordinatorConnection(t *testing.T) (*bootstraptransport.Connection, *bootstrapprotocol.Session, net.Conn) {
+func coordinatorConnection(t *testing.T) (*AuthenticatedBootstrapConnection, *bootstrapprotocol.Session, net.Conn) {
 	t.Helper()
 	stream, peer := net.Pipe()
 	session := &bootstrapprotocol.Session{}
@@ -69,9 +69,13 @@ func coordinatorConnection(t *testing.T) (*bootstraptransport.Connection, *boots
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &bootstraptransport.Connection{
-		SessionConn: sessionConn,
-		Dispatcher:  &bootstrapprotocol.Dispatcher{},
+	return &AuthenticatedBootstrapConnection{
+		identity:             authenticatedAttachment().Identity,
+		attachmentGeneration: authenticatedAttachment().AttachmentGeneration,
+		connection: &bootstraptransport.Connection{
+			SessionConn: sessionConn,
+			Dispatcher:  &bootstrapprotocol.Dispatcher{},
+		},
 	}, session, peer
 }
 
@@ -85,10 +89,14 @@ func TestBootstrapSessionCoordinatorPersistsUnknownOnCurrentDisconnect(t *testin
 	defer peer.Close()
 
 	record := repository.record
-	if err := coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, connection); err != nil {
+	transport := connection.connection
+	if err := coordinator.Adopt(context.Background(), connection); err != nil {
 		t.Fatalf("Adopt() error = %v", err)
 	}
-	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, connection)
+	if err := coordinator.Adopt(context.Background(), connection); !errors.Is(err, ErrInvalidBootstrapConnection) {
+		t.Fatalf("second Adopt() error = %v, want ErrInvalidBootstrapConnection", err)
+	}
+	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, transport)
 	if err != nil {
 		t.Fatalf("Disconnect() error = %v", err)
 	}
@@ -115,17 +123,19 @@ func TestBootstrapSessionCoordinatorStaleSameGenerationDisconnectIsNoop(t *testi
 	}
 	record := repository.record
 	old, oldSession, oldPeer := coordinatorConnection(t)
+	oldTransport := old.connection
 	defer oldPeer.Close()
 	replacement, _, replacementPeer := coordinatorConnection(t)
+	replacementTransport := replacement.connection
 	defer replacementPeer.Close()
 
-	if err := coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, old); err != nil {
+	if err := coordinator.Adopt(context.Background(), old); err != nil {
 		t.Fatal(err)
 	}
-	if err := coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, replacement); err != nil {
+	if err := coordinator.Adopt(context.Background(), replacement); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, old)
+	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, oldTransport)
 	if err != nil {
 		t.Fatalf("stale Disconnect() error = %v", err)
 	}
@@ -139,7 +149,7 @@ func TestBootstrapSessionCoordinatorStaleSameGenerationDisconnectIsNoop(t *testi
 		t.Fatal("replaced old session was not closed")
 	}
 	got, ok := coordinator.Get(record.Identity, record.AttachmentGeneration)
-	if !ok || got != replacement {
+	if !ok || got != replacementTransport {
 		t.Fatal("stale disconnect removed replacement session")
 	}
 }
@@ -165,7 +175,7 @@ func TestBootstrapSessionCoordinatorRejectsMismatchedOrUnauthenticatedAttachment
 			connection, session, peer := coordinatorConnection(t)
 			defer peer.Close()
 			tt.mutate(&repository.record)
-			err = coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, connection)
+			err = coordinator.Adopt(context.Background(), connection)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Adopt() error = %v, want %v", err, tt.want)
 			}
@@ -188,16 +198,17 @@ func TestBootstrapSessionCoordinatorCASFailureRetainsOwnedConnection(t *testing.
 	record := repository.record
 	connection, session, peer := coordinatorConnection(t)
 	defer peer.Close()
-	if err := coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, connection); err != nil {
+	transport := connection.connection
+	if err := coordinator.Adopt(context.Background(), connection); err != nil {
 		t.Fatal(err)
 	}
 
-	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, connection)
+	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, transport)
 	if !errors.Is(err, runtimeattachment.ErrConflict) || changed {
 		t.Fatalf("Disconnect() = (%v, %v), want (false, ErrConflict)", changed, err)
 	}
 	got, ok := coordinator.Get(record.Identity, record.AttachmentGeneration)
-	if !ok || got != connection || session.Failed() {
+	if !ok || got != transport || session.Failed() {
 		t.Fatal("CAS failure unexpectedly relinquished or closed owned connection")
 	}
 	if repository.record.State != runtimeattachment.StateAuthenticated {
@@ -215,7 +226,7 @@ func TestBootstrapSessionCoordinatorRejectsCanceledContext(t *testing.T) {
 	cancel()
 	connection, session, peer := coordinatorConnection(t)
 	defer peer.Close()
-	err = coordinator.Adopt(ctx, repository.record.Identity, repository.record.AttachmentGeneration, connection)
+	err = coordinator.Adopt(ctx, connection)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Adopt() error = %v, want context.Canceled", err)
 	}
