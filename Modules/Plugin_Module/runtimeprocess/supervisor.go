@@ -372,11 +372,34 @@ func (s *Supervisor) TerminateAll(ctx context.Context) error {
 			}
 		}
 
-		if err := s.Forget(record.identity); err != nil {
+		if err := s.forgetOwned(record.identity, record.process, record.operationID); err != nil {
 			failures = append(failures, fmt.Errorf("forget terminated runtime %s: %w", record.identity.InstanceID, err))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func (s *Supervisor) forgetOwned(identity lifecycle.RuntimeIdentity, process *Process, operationID string) error {
+	if s == nil || process == nil || operationID == "" {
+		return ErrInvalidLaunchRequest
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, exists := s.processes[identity]
+	if !exists {
+		return nil
+	}
+	if record.process != process || record.operationID != operationID {
+		return ErrProcessStillRunning
+	}
+	select {
+	case <-process.Done():
+		delete(s.processes, identity)
+		delete(s.operations, operationID)
+		return nil
+	default:
+		return ErrProcessNotRunning
+	}
 }
 
 // Forget releases a confirmed-exited process record. A live or ambiguous
