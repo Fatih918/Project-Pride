@@ -70,7 +70,7 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 ) (bool, error) {
 	if c == nil || c.repository == nil || c.sessions == nil || c.supervisor == nil ||
 		c.endpoints == nil || ctx == nil || identity.Validate() != nil ||
-		attachmentGeneration < 1 || expected == nil || process == nil {
+		attachmentGeneration < 1 || process == nil {
 		return false, ErrInvalidBootstrapConnection
 	}
 	if err := ctx.Err(); err != nil {
