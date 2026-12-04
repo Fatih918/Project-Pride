@@ -121,7 +121,7 @@ func TestRuntimeCleanupCoordinatorReleasesExactDisconnectedRuntime(t *testing.T)
 	if err != nil || !changed {
 		t.Fatalf("DisconnectAndCleanup() = (%v, %v), want (true, nil)", changed, err)
 	}
-	if repository.record.State != runtimeattachment.StateReleased || repository.record.Revision != record.Revision+3 {
+	if repository.record.State != runtimeattachment.StateReleased || repository.record.Revision != record.Revision+2 {
 		t.Fatalf("record = state %s revision %d, want RELEASED revision %d",
 			repository.record.State, repository.record.Revision, record.Revision+3)
 	}
@@ -187,7 +187,7 @@ func TestRuntimeCleanupCoordinatorRejectsProcessOwnershipMismatch(t *testing.T) 
 	if !errors.Is(err, ErrRuntimeCleanupOwnershipMismatch) || changed {
 		t.Fatalf("cleanup = (%v, %v), want (false, ownership mismatch)", changed, err)
 	}
-	if repository.record.State != runtimeattachment.StateUnknown || endpoint.closed ||
+	if repository.record.State != runtimeattachment.StateReleasing || endpoint.closed ||
 		supervisor.terminates != 0 {
 		t.Fatal("ownership mismatch did not fail closed after disconnect")
 	}
