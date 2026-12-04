@@ -52,7 +52,7 @@ func terminationTestProcess(identity lifecycle.RuntimeIdentity) (*Process, *term
 	return &Process{
 		identity: identity,
 		boundary: boundary,
-		done: make(chan struct{}),
+		done: boundary.done,
 	}, boundary
 }
 
