@@ -249,7 +249,37 @@ func (s *Supervisor) Terminate(ctx context.Context, identity lifecycle.RuntimeId
 	if !ok {
 		return ErrProcessStillRunning
 	}
-	process := record.process
+	return terminateProcess(ctx, record.process)
+}
+
+// TerminateOwned terminates only the exact process object and launch operation
+// currently registered with this supervisor. Binding cleanup to the process
+// pointer prevents a delayed caller from terminating a newer process that
+// happens to reuse the same runtime identity.
+func (s *Supervisor) TerminateOwned(
+	ctx context.Context,
+	process *Process,
+	identity lifecycle.RuntimeIdentity,
+	operationID string,
+) error {
+	if s == nil || ctx == nil || process == nil || identity.Validate() != nil || operationID == "" {
+		return ErrInvalidLaunchRequest
+	}
+	s.mu.Lock()
+	record, ok := s.processes[identity]
+	owned := ok && record.process == process && record.operationID == operationID &&
+		process.identity == identity
+	s.mu.Unlock()
+	if !owned {
+		return ErrProcessStillRunning
+	}
+	return terminateProcess(ctx, process)
+}
+
+func terminateProcess(ctx context.Context, process *Process) error {
+	if process == nil || ctx == nil {
+		return ErrInvalidLaunchRequest
+	}
 	process.handshakeMu.Lock()
 	defer process.handshakeMu.Unlock()
 	select {
