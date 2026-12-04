@@ -194,7 +194,7 @@ func readTrimmed(filesystem fs.FS, name string) (string, error) {
 }
 
 type cgroupMount struct {
-	root      string
+	root       string
 	mountPoint string
 }
 
