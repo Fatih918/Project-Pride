@@ -32,10 +32,10 @@ func (*recordingWorkerPreparation) ReleaseWorker(context.Context, lifecycle.Runt
 	return nil
 }
 
-type runtimeActivationAuthorizerFunc func(context.Context, lifecycle.RuntimeIdentity) error
+type runtimeActivationAuthorizerFunc func(context.Context, lifecycle.RuntimeStartRequest) error
 
 func (f runtimeActivationAuthorizerFunc) AuthorizeRuntimeActivation(ctx context.Context, request lifecycle.RuntimeStartRequest) error {
-	return f(ctx, request.Identity)
+	return f(ctx, request)
 }
 
 func TestRuntimePortAdapterRequiresDependencies(t *testing.T) {
@@ -70,12 +70,13 @@ func TestRuntimePortAdapterStartFailsClosedWithoutContainmentAuthorizer(t *testi
 func TestRuntimePortAdapterAuthorizesBeforeWorkerPreparation(t *testing.T) {
 	preparation := &recordingWorkerPreparation{}
 	authorized := false
-	authorizer := runtimeActivationAuthorizerFunc(func(_ context.Context, request lifecycle.RuntimeStartRequest) {
+	authorizer := runtimeActivationAuthorizerFunc(func(_ context.Context, request lifecycle.RuntimeStartRequest) error {
 		want := validStartRequest()
 		if request != want {
 			t.Fatalf("authorizer request = %+v, want %+v", request, want)
 		}
 		authorized = true
+		return nil
 	})
 	adapter, err := NewRuntimePortAdapterWithAuthorizer(NewSupervisor(), preparation, authorizer)
 	if err != nil {
