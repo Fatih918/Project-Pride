@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"time"
 
 	"pride-plugin-module/bootstrapprotocol"
@@ -21,17 +22,34 @@ var (
 // private so callers cannot pair an arbitrary transport with an authenticated
 // attachment identity or generation.
 type AuthenticatedBootstrapConnection struct {
+	mu                   sync.Mutex
 	identity             runtimeattachment.RuntimeIdentity
 	attachmentGeneration int64
 	connection           *bootstraptransport.Connection
 }
 
+func (a *AuthenticatedBootstrapConnection) take() (
+	runtimeattachment.RuntimeIdentity,
+	int64,
+	*bootstraptransport.Connection,
+) {
+	if a == nil {
+		return runtimeattachment.RuntimeIdentity{}, 0, nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	connection := a.connection
+	a.connection = nil
+	return a.identity, a.attachmentGeneration, connection
+}
+
 // Close releases a handoff that the caller decides not to adopt.
 func (a *AuthenticatedBootstrapConnection) Close() error {
-	if a == nil || a.connection == nil {
+	_, _, connection := a.take()
+	if connection == nil {
 		return nil
 	}
-	return a.connection.Close()
+	return connection.Close()
 }
 
 // EstablishAuthenticatedBootstrapConnection performs OS peer authentication
