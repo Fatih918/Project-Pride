@@ -240,6 +240,41 @@ func TestBootstrapSessionCoordinatorRejectsCanceledContext(t *testing.T) {
 	}
 }
 
+func TestBootstrapSessionCoordinatorCanceledReplacementPreservesOwnedSession(t *testing.T) {
+	repository := &coordinatorRepository{record: authenticatedAttachment()}
+	coordinator, err := NewBootstrapSessionCoordinator(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := repository.record
+	current, currentSession, currentPeer := coordinatorConnection(t)
+	defer currentPeer.Close()
+	if err := coordinator.Adopt(context.Background(), current); err != nil {
+		t.Fatal(err)
+	}
+	currentTransport := current.connection
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	replacement, replacementSession, replacementPeer := coordinatorConnection(t)
+	defer replacementPeer.Close()
+	if err := coordinator.Adopt(ctx, replacement); !errors.Is(err, context.Canceled) {
+		t.Fatalf("replacement Adopt() error = %v, want context.Canceled", err)
+	}
+
+	got, ok := coordinator.Get(record.Identity, record.AttachmentGeneration)
+	if !ok || got != currentTransport {
+		t.Fatal("failed replacement removed the existing owned session")
+	}
+	if currentSession.Failed() || !replacementSession.Failed() {
+		t.Fatal("failed replacement changed the wrong session lifecycle")
+	}
+	if repository.record.State != runtimeattachment.StateAuthenticated ||
+		repository.record.Revision != record.Revision {
+		t.Fatal("failed replacement changed the durable state of the existing session")
+	}
+}
+
 func TestBootstrapSessionCoordinatorReturnsReconciliationFailure(t *testing.T) {
 	repository := &coordinatorRepository{
 		record: authenticatedAttachment(),
