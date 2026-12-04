@@ -69,9 +69,13 @@ func coordinatorConnection(t *testing.T) (*bootstraptransport.Connection, *boots
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &bootstraptransport.Connection{
-		SessionConn: sessionConn,
-		Dispatcher:  &bootstrapprotocol.Dispatcher{},
+	return &AuthenticatedBootstrapConnection{
+		identity:             authenticatedAttachment().Identity,
+		attachmentGeneration: authenticatedAttachment().AttachmentGeneration,
+		connection: &bootstraptransport.Connection{
+			SessionConn: sessionConn,
+			Dispatcher:  &bootstrapprotocol.Dispatcher{},
+		},
 	}, session, peer
 }
 
@@ -85,7 +89,7 @@ func TestBootstrapSessionCoordinatorPersistsUnknownOnCurrentDisconnect(t *testin
 	defer peer.Close()
 
 	record := repository.record
-	if err := coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, connection); err != nil {
+	if err := coordinator.Adopt(context.Background(), connection); err != nil {
 		t.Fatalf("Adopt() error = %v", err)
 	}
 	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, connection)
@@ -119,10 +123,10 @@ func TestBootstrapSessionCoordinatorStaleSameGenerationDisconnectIsNoop(t *testi
 	replacement, _, replacementPeer := coordinatorConnection(t)
 	defer replacementPeer.Close()
 
-	if err := coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, old); err != nil {
+	if err := coordinator.Adopt(context.Background(), old); err != nil {
 		t.Fatal(err)
 	}
-	if err := coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, replacement); err != nil {
+	if err := coordinator.Adopt(context.Background(), replacement); err != nil {
 		t.Fatal(err)
 	}
 	changed, err := coordinator.Disconnect(context.Background(), record.Identity, record.AttachmentGeneration, old)
@@ -165,7 +169,7 @@ func TestBootstrapSessionCoordinatorRejectsMismatchedOrUnauthenticatedAttachment
 			connection, session, peer := coordinatorConnection(t)
 			defer peer.Close()
 			tt.mutate(&repository.record)
-			err = coordinator.Adopt(context.Background(), record.Identity, record.AttachmentGeneration, connection)
+			err = coordinator.Adopt(context.Background(), connection)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Adopt() error = %v, want %v", err, tt.want)
 			}
@@ -215,7 +219,7 @@ func TestBootstrapSessionCoordinatorRejectsCanceledContext(t *testing.T) {
 	cancel()
 	connection, session, peer := coordinatorConnection(t)
 	defer peer.Close()
-	err = coordinator.Adopt(ctx, repository.record.Identity, repository.record.AttachmentGeneration, connection)
+	err = coordinator.Adopt(ctx, connection)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("Adopt() error = %v, want context.Canceled", err)
 	}
