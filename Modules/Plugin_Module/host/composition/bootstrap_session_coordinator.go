@@ -101,14 +101,14 @@ func (c *BootstrapSessionCoordinator) Adopt(
 	}
 
 	if err := c.owner.Adopt(identity, attachmentGeneration, connection); err != nil {
-		reconcile := errors.Is(err, ErrConnectionOwnerClosed) ||
-			errors.Is(err, ErrBootstrapConnectionLimit)
-		if reconcile {
-			// The owner rejected the connection and therefore did not take
-			// ownership. Do not leave the durable record claiming a live session.
-			return fail(err, true)
+		// The owner closes every rejected connection. Reconcile the exact
+		// durable generation unless the input itself was invalid (already
+		// excluded above). A stale-generation rejection may coexist with a
+		// newer in-memory owner entry; the CAS below cannot mutate that entry.
+		if errors.Is(err, ErrInvalidBootstrapConnection) {
+			return err
 		}
-		return err
+		return fail(err, true)
 	}
 	return nil
 }
