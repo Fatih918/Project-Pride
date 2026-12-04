@@ -29,12 +29,14 @@ func (r *spawnTestRepository) CompareAndSwap(_ context.Context, next runtimeatta
 }
 
 type spawnTestHandle int64
+
 func (p spawnTestHandle) PID() int64 { return int64(p) }
 
 type spawnTestIdentityPort struct {
 	locator runtimeattachment.ProcessLocator
-	err error
+	err     error
 }
+
 func (p spawnTestIdentityPort) Capture(context.Context, runtimeattachment.ProcessHandle, string) (runtimeattachment.ProcessLocator, error) {
 	return p.locator, p.err
 }
@@ -66,11 +68,15 @@ func validSpawnLocator() runtimeattachment.ProcessLocator {
 func TestRuntimeSpawnCoordinatorPersistsVerifiedSpawn(t *testing.T) {
 	repository := &spawnTestRepository{record: validPreparingAttachment()}
 	coordinator, err := NewRuntimeSpawnCoordinator(repository, spawnTestIdentityPort{locator: validSpawnLocator()})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := coordinator.MarkSpawned(context.Background(), repository.record.Identity, 1, "launch-1", spawnTestHandle(1234),
 		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-	if err != nil { t.Fatalf("MarkSpawned() error = %v", err) }
+	if err != nil {
+		t.Fatalf("MarkSpawned() error = %v", err)
+	}
 	if got.State != runtimeattachment.StateSpawned || got.Revision != 2 || got.Process.PID != 1234 {
 		t.Fatalf("unexpected persisted attachment: %+v", got)
 	}
