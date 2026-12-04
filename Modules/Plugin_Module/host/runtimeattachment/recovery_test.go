@@ -9,9 +9,9 @@ import (
 
 type recoveryIdentityPort struct {
 	presence ProcessPresence
-	err error
-	calls int
-	locator ProcessLocator
+	err      error
+	calls    int
+	locator  ProcessLocator
 }
 
 func (p *recoveryIdentityPort) Capture(context.Context, ProcessHandle, string) (ProcessLocator, error) {
