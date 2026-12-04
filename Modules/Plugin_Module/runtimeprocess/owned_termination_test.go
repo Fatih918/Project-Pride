@@ -107,7 +107,6 @@ func TestTerminateOwnedRejectsOperationMismatch(t *testing.T) {
 	}
 }
 
-
 func TestTerminateAllTerminatesAndForgetsEveryOwnedProcess(t *testing.T) {
 	supervisor := NewSupervisor()
 	var boundaries []*terminationTestBoundary
@@ -161,5 +160,21 @@ func TestTerminateAllRetainsProcessWhenTerminationIsUnconfirmed(t *testing.T) {
 	if len(supervisor.processes) != 1 || len(supervisor.operations) != 1 {
 		t.Fatalf("unconfirmed process was forgotten: processes=%d operations=%d",
 			len(supervisor.processes), len(supervisor.operations))
+	}
+}
+
+
+func TestTerminateAllDoesNotForgetReplacementProcess(t *testing.T) {
+	identity := terminationTestIdentity()
+	supervisor := NewSupervisor()
+	oldProcess, _ := terminationTestProcess(identity)
+	replacement, _ := terminationTestProcess(identity)
+	supervisor.processes[identity] = processRecord{operationID: "operation-replacement", process: replacement}
+
+	if err := supervisor.forgetOwned(identity, oldProcess, "operation-old"); err != ErrProcessStillRunning {
+		t.Fatalf("forgetOwned() error = %v, want ErrProcessStillRunning", err)
+	}
+	if supervisor.processes[identity].process != replacement {
+		t.Fatal("shutdown cleanup removed or replaced the newer process record")
 	}
 }
