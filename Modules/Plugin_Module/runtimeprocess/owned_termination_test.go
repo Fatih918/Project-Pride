@@ -40,9 +40,9 @@ func terminationTestIdentity() lifecycle.RuntimeIdentity {
 	return lifecycle.RuntimeIdentity{
 		InstanceID: "runtime-termination-test",
 		Artifact: lifecycle.RuntimeArtifact{
-			PluginID: domain.PluginID("org.example.termination"),
+			PluginID:      domain.PluginID("org.example.termination"),
 			PluginVersion: "1.0.0",
-			SHA256: strings.Repeat("a", 64),
+			SHA256:        strings.Repeat("a", 64),
 		},
 	}
 }
@@ -52,7 +52,7 @@ func terminationTestProcess(identity lifecycle.RuntimeIdentity) (*Process, *term
 	return &Process{
 		identity: identity,
 		boundary: boundary,
-		done: boundary.done,
+		done:     boundary.done,
 	}, boundary
 }
 
