@@ -163,7 +163,6 @@ func TestTerminateAllRetainsProcessWhenTerminationIsUnconfirmed(t *testing.T) {
 	}
 }
 
-
 func TestTerminateAllDoesNotForgetReplacementProcess(t *testing.T) {
 	identity := terminationTestIdentity()
 	supervisor := NewSupervisor()
