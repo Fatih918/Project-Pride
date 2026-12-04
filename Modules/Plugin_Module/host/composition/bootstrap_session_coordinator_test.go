@@ -233,4 +233,35 @@ func TestBootstrapSessionCoordinatorRejectsCanceledContext(t *testing.T) {
 	if !session.Failed() {
 		t.Fatal("connection was not closed after canceled adoption")
 	}
+	if repository.record.State != runtimeattachment.StateUnknown ||
+		repository.record.Revision != authenticatedAttachment().Revision+1 {
+		t.Fatalf("failed adoption record = state %s revision %d, want UNKNOWN revision %d",
+			repository.record.State, repository.record.Revision, authenticatedAttachment().Revision+1)
+	}
+}
+
+func TestBootstrapSessionCoordinatorReturnsReconciliationFailure(t *testing.T) {
+	repository := &coordinatorRepository{
+		record: authenticatedAttachment(),
+		casErr: runtimeattachment.ErrConflict,
+	}
+	coordinator, err := NewBootstrapSessionCoordinator(repository)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	connection, session, peer := coordinatorConnection(t)
+	defer peer.Close()
+
+	err = coordinator.Adopt(ctx, connection)
+	if !errors.Is(err, context.Canceled) || !errors.Is(err, runtimeattachment.ErrConflict) {
+		t.Fatalf("Adopt() error = %v, want context.Canceled and ErrConflict", err)
+	}
+	if !session.Failed() {
+		t.Fatal("connection was not closed after failed reconciliation")
+	}
+	if repository.record.State != runtimeattachment.StateAuthenticated {
+		t.Fatal("failed reconciliation changed durable attachment")
+	}
 }
