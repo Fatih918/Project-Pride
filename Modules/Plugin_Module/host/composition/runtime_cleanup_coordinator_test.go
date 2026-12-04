@@ -2,6 +2,7 @@ package composition
 
 import (
 	"context"
+	"net"
 	"errors"
 	"testing"
 
