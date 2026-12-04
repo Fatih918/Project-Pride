@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"pride-plugin-module/bootstrapprotocol"
-	"pride-plugin-module/host/bootstraptransport"
 	"pride-plugin-module/host/runtimeattachment"
 )
 
