@@ -16,6 +16,24 @@ var (
 	ErrBootstrapEvidenceMismatch = errors.New("bootstrap handshake evidence does not match runtime attachment")
 )
 
+// AuthenticatedBootstrapConnection is an unforgeable (outside this package)
+// handoff from durable authentication to session ownership. Its fields remain
+// private so callers cannot pair an arbitrary transport with an authenticated
+// attachment identity or generation.
+type AuthenticatedBootstrapConnection struct {
+	identity             runtimeattachment.RuntimeIdentity
+	attachmentGeneration int64
+	connection           *bootstraptransport.Connection
+}
+
+// Close releases a handoff that the caller decides not to adopt.
+func (a *AuthenticatedBootstrapConnection) Close() error {
+	if a == nil || a.connection == nil {
+		return nil
+	}
+	return a.connection.Close()
+}
+
 // EstablishAuthenticatedBootstrapConnection performs OS peer authentication
 // and the complete Bootstrap v2 handshake against the durable SPAWNED record.
 // Only after both succeed does it commit SPAWNED -> AUTHENTICATED. The caller
@@ -29,7 +47,7 @@ func EstablishAuthenticatedBootstrapConnection(
 	attachmentGeneration int64,
 	evidence bootstrapprotocol.HandshakeEvidence,
 	authenticator bootstraptransport.PeerAuthenticator,
-) (_ *bootstraptransport.Connection, returnErr error) {
+) (_ *AuthenticatedBootstrapConnection, returnErr error) {
 	if ctx == nil || repository == nil || conn == nil ||
 		identity.Validate() != nil || attachmentGeneration < 1 ||
 		authenticator == nil {
@@ -113,5 +131,9 @@ func EstablishAuthenticatedBootstrapConnection(
 	}
 
 	established = true
-	return connection, nil
+	return &AuthenticatedBootstrapConnection{
+		identity:             identity,
+		attachmentGeneration: attachmentGeneration,
+		connection:           connection,
+	}, nil
 }
