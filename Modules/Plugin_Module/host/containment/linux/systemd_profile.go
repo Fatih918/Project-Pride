@@ -12,8 +12,8 @@ const SystemdDelegatedProfileV1 = "pride-linux-systemd-delegated-v1"
 type FeasibilityState string
 
 const (
-	FeasibilityReady       FeasibilityState = "ready-for-implementation"
-	FeasibilityBlocked     FeasibilityState = "blocked"
+	FeasibilityReady        FeasibilityState = "ready-for-implementation"
+	FeasibilityBlocked      FeasibilityState = "blocked"
 	FeasibilityInsufficient FeasibilityState = "insufficient-evidence"
 )
 
@@ -21,14 +21,14 @@ const (
 // These fields describe independently verified facts, not configuration intent.
 // Plugin metadata and runtime requests must never populate this structure.
 type SystemdEvidence struct {
-	UnitIdentity             Evidence
-	DelegateEnabled          Evidence
-	DelegatedControllers     Evidence
-	OuterBoundaryOwnership   Evidence
-	InnerBoundaryDelegation  Evidence
-	PreExecutionPlacement    Evidence
-	OwnerDeathCleanup        Evidence
-	PayloadControlIsolation  Evidence
+	UnitIdentity               Evidence
+	DelegateEnabled            Evidence
+	DelegatedControllers       Evidence
+	OuterBoundaryOwnership     Evidence
+	InnerBoundaryDelegation    Evidence
+	PreExecutionPlacement      Evidence
+	OwnerDeathCleanup          Evidence
+	PayloadControlIsolation    Evidence
 	ResourceAndAuthorityPolicy Evidence
 }
 
@@ -36,11 +36,11 @@ type SystemdEvidence struct {
 // has enough evidence to proceed to implementation and adversarial testing;
 // it is not a runtime activation authorization.
 type FeasibilityAssessment struct {
-	ProfileID             string
-	State                 FeasibilityState
-	BlockingRequirements  []string
+	ProfileID              string
+	State                  FeasibilityState
+	BlockingRequirements   []string
 	UnverifiedRequirements []string
-	ActivationAuthorized  bool
+	ActivationAuthorized   bool
 }
 
 var ErrInvalidSystemdEvidence = errors.New("invalid systemd containment evidence")
@@ -78,11 +78,11 @@ func EvaluateSystemdFeasibility(discovery Report, evidence SystemdEvidence) (Fea
 	}
 
 	assessment := FeasibilityAssessment{
-		ProfileID:            SystemdDelegatedProfileV1,
-		State:                FeasibilityReady,
-		BlockingRequirements: make([]string, 0),
+		ProfileID:              SystemdDelegatedProfileV1,
+		State:                  FeasibilityReady,
+		BlockingRequirements:   make([]string, 0),
 		UnverifiedRequirements: make([]string, 0),
-		ActivationAuthorized: false,
+		ActivationAuthorized:   false,
 	}
 
 	for _, requirement := range requirements {
