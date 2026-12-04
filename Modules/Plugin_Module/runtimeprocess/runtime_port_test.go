@@ -34,8 +34,8 @@ func (*recordingWorkerPreparation) ReleaseWorker(context.Context, lifecycle.Runt
 
 type runtimeActivationAuthorizerFunc func(context.Context, lifecycle.RuntimeIdentity) error
 
-func (f runtimeActivationAuthorizerFunc) AuthorizeRuntimeActivation(ctx context.Context, identity lifecycle.RuntimeIdentity) error {
-	return f(ctx, identity)
+func (f runtimeActivationAuthorizerFunc) AuthorizeRuntimeActivation(ctx context.Context, request lifecycle.RuntimeStartRequest) error {
+	return f(ctx, request.Identity)
 }
 
 func TestRuntimePortAdapterRequiresDependencies(t *testing.T) {
