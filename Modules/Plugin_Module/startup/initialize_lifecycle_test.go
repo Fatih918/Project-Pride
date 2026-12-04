@@ -108,3 +108,53 @@ func TestInitializeWithRuntimeFailsClosedWhenRuntimeIsAmbiguous(t *testing.T) {
 		t.Fatal("discovery must not be exposed while runtime state is ambiguous")
 	}
 }
+
+
+func TestInitializeWithRuntimeAttachmentRecoveryUsesStrictRecoveryOrder(t *testing.T) {
+	var order []string
+	installation := recoveryFunc(func(context.Context) error { order = append(order, "installation"); return nil })
+	lifecycle := lifecycleRecoveryFunc(func(context.Context) error { order = append(order, "lifecycle"); return nil })
+	attachments := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "attachments"); return nil })
+	runtime := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "runtime"); return nil })
+
+	service, err := InitializeWithRuntimeAttachmentRecovery(
+		context.Background(), installation, lifecycle, attachments, runtime, registry.NewMemoryRepository(),
+	)
+	if err != nil {
+		t.Fatalf("initialize with attachment recovery: %v", err)
+	}
+	if service == nil {
+		t.Fatal("expected discovery service")
+	}
+	want := []string{"installation", "lifecycle", "attachments", "runtime"}
+	if len(order) != len(want) {
+		t.Fatalf("recovery order = %#v, want %#v", order, want)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("recovery order = %#v, want %#v", order, want)
+		}
+	}
+}
+
+func TestInitializeWithRuntimeAttachmentRecoveryFailsClosedBeforeRuntime(t *testing.T) {
+	attachmentErr := errors.New("attachment process identity is ambiguous")
+	var runtimeCalled bool
+	service, err := InitializeWithRuntimeAttachmentRecovery(
+		context.Background(),
+		recoveryFunc(func(context.Context) error { return nil }),
+		lifecycleRecoveryFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return attachmentErr }),
+		runtimeReconcilerFunc(func(context.Context) error { runtimeCalled = true; return nil }),
+		registry.NewMemoryRepository(),
+	)
+	if !errors.Is(err, attachmentErr) {
+		t.Fatalf("expected attachment recovery error, got %v", err)
+	}
+	if runtimeCalled {
+		t.Fatal("runtime reconciliation must not run after attachment recovery failure")
+	}
+	if service != nil {
+		t.Fatal("discovery must remain unavailable after attachment recovery failure")
+	}
+}
