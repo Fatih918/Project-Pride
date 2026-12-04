@@ -15,7 +15,7 @@ The probe reports cgroup v2 mount and process membership evidence, controller
 availability, and the presence of `cgroup.kill`. Missing evidence is reported
 as unavailable or unknown; unknown is never upgraded to supported.
 
-The probe deliberately cannot prove:
+The probe does not attempt write-access checks and does not open cgroup control files for mutation. Presence of a controller in `cgroup.controllers` means it is advertised as available to descendants at the observed cgroup; it does not prove that the Host can delegate or configure it. Presence of `cgroup.kill` proves only that the control file exists at the observed path.\n\nThe probe deliberately cannot prove:
 - writable delegated controller ownership;
 - correct nested Host/Bootstrap cgroup boundaries;
 - race-free pre-execution process placement;
