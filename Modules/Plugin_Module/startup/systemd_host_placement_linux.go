@@ -83,7 +83,8 @@ func initializeSystemdHostWithRuntimeAttachmentRecovery(
 	if err != nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("%w: %v", ErrSystemdHostPlacementRequired, err)
 	}
-	if !placement.PlacementVerified || !placement.ControllersEnabled || placement.ActivationAuthorized || len(placement.EnabledControllers) == 0 ||
+	if !placement.PlacementVerified || !placement.ControllersEnabled || placement.ActivationAuthorized ||
+		!hasRequiredSystemdControllers(placement.EnabledControllers) ||
 		placement.UnitName == "" || placement.ServiceRoot == "" ||
 		placement.HostControl == "" || placement.HostPID <= 0 {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, ErrSystemdHostPlacementRequired
@@ -100,4 +101,21 @@ func initializeSystemdHostWithRuntimeAttachmentRecovery(
 		return nil, containmentlinux.SystemdHostControlPlacement{}, err
 	}
 	return service, placement, nil
+}
+
+
+func hasRequiredSystemdControllers(controllers []string) bool {
+	required := map[string]struct{}{
+		"cpu": {}, "memory": {}, "pids": {}, "io": {},
+	}
+	if len(controllers) != len(required) {
+		return false
+	}
+	for _, controller := range controllers {
+		if _, ok := required[controller]; !ok {
+			return false
+		}
+		delete(required, controller)
+	}
+	return len(required) == 0
 }
