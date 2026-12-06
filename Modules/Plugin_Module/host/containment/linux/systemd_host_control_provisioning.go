@@ -106,7 +106,7 @@ func prepareSystemdHostControl(
 	return SystemdHostControlPreparation{
 		UnitName: unitName, ServiceRoot: serviceRoot,
 		HostControl: path.Join(serviceRoot, "host-control"),
-		HostPID: hostPID, Created: created, Verified: true,
+		HostPID:     hostPID, Created: created, Verified: true,
 		ActivationAuthorized: false,
 	}, nil
 }
@@ -163,4 +163,3 @@ func (osHostControlPreparationBackend) Prepare(serviceRoot string, hostPID int) 
 	}
 	return created, nil
 }
-
