@@ -24,6 +24,16 @@ func (p *recoveryIdentityPort) Verify(_ context.Context, locator ProcessLocator)
 	return p.presence, p.err
 }
 
+type recoveryBindingRevoker struct {
+	calls int
+	err   error
+}
+
+func (r *recoveryBindingRevoker) RevokeAfterContainmentEmpty(context.Context, Record) error {
+	r.calls++
+	return r.err
+}
+
 type recoveryContainmentPort struct {
 	snapshot ContainmentSnapshot
 	err      error
@@ -201,5 +211,60 @@ func TestAttachmentRecoveryRequiresContainmentAdapter(t *testing.T) {
 	}
 	if got.State != StateReleasing {
 		t.Fatalf("record state = %s, want RELEASING", got.State)
+	}
+}
+
+func TestAttachmentRecoveryRevokesBindingBeforeFinalizingRelease(t *testing.T) {
+	repo, db := testRepository(t)
+	defer db.Close()
+	record := releasingTestRecord(t, repo)
+	identity := &recoveryIdentityPort{presence: ProcessAbsent}
+	containment := &recoveryContainmentPort{snapshot: emptyContainmentSnapshot()}
+	recovery, err := NewAttachmentRecovery(repo, identity, containment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoker := &recoveryBindingRevoker{}
+	if err := recovery.SetContainmentBindingRevoker(revoker); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := recovery.Reconcile(context.Background()); err != nil {
+		t.Fatalf("Reconcile() error = %v", err)
+	}
+	got, err := repo.Get(context.Background(), record.Identity.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revoker.calls != 1 || got.State != StateReleased {
+		t.Fatalf("revocations = %d, state = %s; want one revocation before RELEASED", revoker.calls, got.State)
+	}
+}
+
+func TestAttachmentRecoveryRetainsReleasingWhenBindingRevocationFails(t *testing.T) {
+	repo, db := testRepository(t)
+	defer db.Close()
+	record := releasingTestRecord(t, repo)
+	identity := &recoveryIdentityPort{presence: ProcessAbsent}
+	containment := &recoveryContainmentPort{snapshot: emptyContainmentSnapshot()}
+	recovery, err := NewAttachmentRecovery(repo, identity, containment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoker := &recoveryBindingRevoker{err: errors.New("binding store unavailable")}
+	if err := recovery.SetContainmentBindingRevoker(revoker); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := recovery.Reconcile(context.Background()); err == nil {
+		t.Fatal("Reconcile() error = nil, want binding revocation failure")
+	}
+	got, err := repo.Get(context.Background(), record.Identity.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revoker.calls != 1 || got.State != StateReleasing || got.Revision != record.Revision {
+		t.Fatalf("revocations = %d, state = %s revision = %d; want one attempt and unchanged RELEASING record",
+			revoker.calls, got.State, got.Revision)
 	}
 }

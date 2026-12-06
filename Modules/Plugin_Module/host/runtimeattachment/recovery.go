@@ -13,10 +13,11 @@ var ErrAttachmentRecoveryRequired = errors.New("runtime attachment requires manu
 // It only finalizes a release when exact process absence and fresh, recursive
 // containment emptiness are both independently verified.
 type AttachmentRecovery struct {
-	repository  Repository
-	identity    ProcessIdentityPort
-	containment ContainmentEvidencePort
-	now         func() time.Time
+	repository     Repository
+	identity       ProcessIdentityPort
+	containment    ContainmentEvidencePort
+	bindingRevoker ContainmentBindingRevoker
+	now            func() time.Time
 }
 
 func NewAttachmentRecovery(repository Repository, identity ProcessIdentityPort, containment ...ContainmentEvidencePort) (*AttachmentRecovery, error) {
@@ -28,6 +29,16 @@ func NewAttachmentRecovery(repository Repository, identity ProcessIdentityPort, 
 		evidence = containment[0]
 	}
 	return &AttachmentRecovery{repository: repository, identity: identity, containment: evidence, now: time.Now}, nil
+}
+
+// SetContainmentBindingRevoker installs the platform binding revoker. It must
+// be configured during Host composition before startup recovery begins.
+func (r *AttachmentRecovery) SetContainmentBindingRevoker(revoker ContainmentBindingRevoker) error {
+	if r == nil || revoker == nil {
+		return ErrInvalidRecord
+	}
+	r.bindingRevoker = revoker
+	return nil
 }
 
 // Reconcile inspects all active attachment records. RELEASING records are
@@ -78,6 +89,12 @@ func (r *AttachmentRecovery) Reconcile(ctx context.Context) error {
 		if err := RequireEmptyContainment(snapshot); err != nil {
 			recoveryErrors = append(recoveryErrors, fmt.Errorf("%w: instance %s: %v", ErrAttachmentRecoveryRequired, record.Identity.InstanceID, err))
 			continue
+		}
+		if r.bindingRevoker != nil {
+			if err := r.bindingRevoker.RevokeAfterContainmentEmpty(ctx, record); err != nil {
+				recoveryErrors = append(recoveryErrors, fmt.Errorf("revoke containment binding for instance %s: %w", record.Identity.InstanceID, err))
+				continue
+			}
 		}
 
 		next := record

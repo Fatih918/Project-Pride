@@ -157,3 +157,24 @@ A binding is usable only while its latest generation is `READY`. Revocation is r
 `SQLiteBootstrapCgroupPathResolver` compares the incoming start request with the persisted artifact identity and operation, and requires the binding's Host session to match the current trusted Host session before constructing a path. In `systemd-service` mode it reads the exact live unit through `SystemdUnitReader` and requires an active delegated unit, all required controllers, and a binding below that unit's ControlGroup. In `desktop` mode it requires a separate `DesktopCgroupAuthority` implementation to verify manager ownership and cleanup authority. Missing adapters, stale/revoked bindings, identity mismatch, mode mismatch, or incomplete manager evidence fail closed.
 
 The desktop authority is an interface contract only in this change; no concrete broker implementation is included. The resolver does not create cgroups, delegate controllers, configure resource limits, or authorize runtime activation. The launch-boundary opener still performs no-follow path traversal and cgroup2 filesystem verification before launch.
+
+## Runtime attachment binding revocation
+
+Linux Host composition can install a `LinuxCgroupBindingRevoker` on the
+`RuntimeCleanupCoordinator`. The cleanup coordinator invokes this hook only
+after it has independently verified exact process absence and fresh recursive
+emptiness for both runtime and payload boundaries. The revoker then loads the
+latest durable binding and requires an exact match for runtime artifact
+identity, launch operation ID, and Host session ID before revision-checked
+revocation.
+
+A matching already-revoked binding is accepted as an idempotent cleanup retry.
+A missing binding, stale Host session, identity mismatch, store failure, or
+revision conflict leaves the attachment in `RELEASING` and retains supervisor
+ownership. The revoker does not delete cgroups or release the retained launch
+descriptor; those remain separate Host manager and supervisor responsibilities.
+The Host must install the revoker during composition before accepting runtime
+disconnect callbacks and on the startup recovery coordinator before reconciling
+RELEASING records. Both live cleanup and restart recovery retain the attachment
+in RELEASING when revocation fails. This hook does not provision a cgroup or
+authorize runtime activation.

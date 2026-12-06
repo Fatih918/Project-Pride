@@ -14,6 +14,16 @@ import (
 	"pride-plugin-module/runtimeprocess"
 )
 
+type cleanupBindingRevoker struct {
+	calls int
+	err   error
+}
+
+func (r *cleanupBindingRevoker) RevokeAfterContainmentEmpty(context.Context, runtimeattachment.Record) error {
+	r.calls++
+	return r.err
+}
+
 type cleanupContainmentPort struct {
 	snapshot runtimeattachment.ContainmentSnapshot
 	err      error
@@ -280,5 +290,68 @@ func TestRuntimeCleanupCoordinatorRequiresContainmentAdapter(t *testing.T) {
 	}
 	if repository.record.State != runtimeattachment.StateReleasing {
 		t.Fatalf("record state = %s, want RELEASING", repository.record.State)
+	}
+}
+
+func TestRuntimeCleanupCoordinatorRevokesBindingAfterEmptyContainment(t *testing.T) {
+	record := cleanupRecord()
+	supervisor := &cleanupSupervisor{owned: true}
+	coordinator, repository, _, _, transport, peer := newCleanupCoordinator(t, record, supervisor)
+	defer peer.Close()
+	revoker := &cleanupBindingRevoker{}
+	if err := coordinator.SetContainmentBindingRevoker(revoker); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := coordinator.DisconnectAndCleanup(context.Background(), record.Identity,
+		record.AttachmentGeneration, transport, &runtimeprocess.Process{})
+	if err != nil || !changed {
+		t.Fatalf("DisconnectAndCleanup() = (%v, %v), want (true, nil)", changed, err)
+	}
+	if revoker.calls != 1 || repository.record.State != runtimeattachment.StateReleased {
+		t.Fatalf("binding revocations = %d, state = %s; want one revocation and RELEASED", revoker.calls, repository.record.State)
+	}
+}
+
+func TestRuntimeCleanupCoordinatorDoesNotRevokeBindingWhenContainmentIsNotEmpty(t *testing.T) {
+	record := cleanupRecord()
+	supervisor := &cleanupSupervisor{owned: true}
+	coordinator, repository, _, _, transport, peer := newCleanupCoordinator(t, record, supervisor)
+	defer peer.Close()
+	snapshot := emptyCleanupContainment()
+	snapshot.RuntimeBoundary = runtimeattachment.ContainmentPopulated
+	coordinator.containment = &cleanupContainmentPort{snapshot: snapshot}
+	revoker := &cleanupBindingRevoker{}
+	if err := coordinator.SetContainmentBindingRevoker(revoker); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := coordinator.DisconnectAndCleanup(context.Background(), record.Identity,
+		record.AttachmentGeneration, transport, &runtimeprocess.Process{})
+	if !errors.Is(err, runtimeattachment.ErrContainmentEvidenceRequired) || changed {
+		t.Fatalf("DisconnectAndCleanup() = (%v, %v), want (false, containment evidence required)", changed, err)
+	}
+	if revoker.calls != 0 || supervisor.forgets != 0 || repository.record.State != runtimeattachment.StateReleasing {
+		t.Fatal("binding revocation or supervisor release occurred without empty-containment evidence")
+	}
+}
+
+func TestRuntimeCleanupCoordinatorRetainsOwnershipWhenBindingRevocationFails(t *testing.T) {
+	record := cleanupRecord()
+	supervisor := &cleanupSupervisor{owned: true}
+	coordinator, repository, _, _, transport, peer := newCleanupCoordinator(t, record, supervisor)
+	defer peer.Close()
+	revoker := &cleanupBindingRevoker{err: errors.New("binding store unavailable")}
+	if err := coordinator.SetContainmentBindingRevoker(revoker); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := coordinator.DisconnectAndCleanup(context.Background(), record.Identity,
+		record.AttachmentGeneration, transport, &runtimeprocess.Process{})
+	if err == nil || changed {
+		t.Fatalf("DisconnectAndCleanup() = (%v, %v), want (false, error)", changed, err)
+	}
+	if revoker.calls != 1 || supervisor.forgets != 0 || repository.record.State != runtimeattachment.StateReleasing {
+		t.Fatal("binding revocation failure must preserve RELEASING state and supervisor ownership")
 	}
 }
