@@ -112,29 +112,30 @@ func CollectSystemdEvidence(
 			State:  EvidenceUnavailable,
 			Detail: "requested systemd unit is not active; ActiveState=" + snapshot.ActiveState,
 		}
-	}
-	switch discovery.CgroupPath.State {
-	case EvidenceAvailable:
-		if cgroupPathBelongsToUnit(discovery.CgroupPath.Detail, snapshot.ControlGroup) {
-			evidence.UnitIdentity = Evidence{
-				State:  EvidenceAvailable,
-				Detail: "systemd manager returned the exact requested active unit and the discovered Host cgroup is within its ControlGroup",
+	} else {
+		switch discovery.CgroupPath.State {
+		case EvidenceAvailable:
+			if cgroupPathBelongsToUnit(discovery.CgroupPath.Detail, snapshot.ControlGroup) {
+				evidence.UnitIdentity = Evidence{
+					State:  EvidenceAvailable,
+					Detail: "systemd manager returned the exact requested active unit and the discovered Host cgroup is within its ControlGroup",
+				}
+			} else {
+				evidence.UnitIdentity = Evidence{
+					State:  EvidenceUnavailable,
+					Detail: "discovered Host process cgroup is not the systemd unit cgroup or one of its descendants",
+				}
 			}
-		} else {
+		case EvidenceUnavailable:
 			evidence.UnitIdentity = Evidence{
 				State:  EvidenceUnavailable,
-				Detail: "discovered Host process cgroup is not the systemd unit cgroup or one of its descendants",
+				Detail: "Host process cgroup discovery reports the cgroup path is unavailable",
 			}
-		}
-	case EvidenceUnavailable:
-		evidence.UnitIdentity = Evidence{
-			State:  EvidenceUnavailable,
-			Detail: "Host process cgroup discovery reports the cgroup path is unavailable",
-		}
-	default:
-		evidence.UnitIdentity = Evidence{
-			State:  EvidenceUnknown,
-			Detail: "Host process cgroup path is not verified",
+		default:
+			evidence.UnitIdentity = Evidence{
+				State:  EvidenceUnknown,
+				Detail: "Host process cgroup path is not verified",
+			}
 		}
 	}
 	if snapshot.Delegate {
