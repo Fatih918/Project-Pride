@@ -123,11 +123,13 @@ func (a *LinuxWorkerPreparationAdapter) PrepareWorker(
 				context.WithoutCancel(ctx), request.Identity, request.OperationID, a.policy.HostSessionID,
 			)
 		}
-		cleanupErr := errors.Join(releaseErr, abortErr)
-		if cleanupErr != nil {
+		if releaseErr != nil {
 			return runtimeprocess.LaunchRequest{}, nil, errors.Join(
-				err, cleanupErr, runtimeprocess.ErrWorkerPreparationCleanupUncertain,
+				err, releaseErr, runtimeprocess.ErrWorkerPreparationCleanupUncertain,
 			)
+		}
+		if abortErr != nil {
+			return runtimeprocess.LaunchRequest{}, nil, errors.Join(err, abortErr)
 		}
 		return runtimeprocess.LaunchRequest{}, nil, err
 	}
