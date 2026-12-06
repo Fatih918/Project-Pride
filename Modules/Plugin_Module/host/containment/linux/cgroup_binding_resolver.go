@@ -29,6 +29,7 @@ type SQLiteBootstrapCgroupPathResolver struct {
 	store CgroupBindingStore
 	mode DeploymentMode
 	cgroupRoot string
+	hostSessionID string
 	systemdReader SystemdUnitReader
 	desktopAuthority DesktopCgroupAuthority
 }
@@ -52,7 +53,7 @@ func NewSQLiteBootstrapCgroupPathResolver(
 		return nil, ErrCgroupBindingNotAuthorized
 	}
 	return &SQLiteBootstrapCgroupPathResolver{
-		store:store, mode:mode, cgroupRoot:cgroupRoot,
+		store:store, mode:mode, cgroupRoot:cgroupRoot, hostSessionID:hostSessionID,
 		systemdReader:systemdReader, desktopAuthority:desktopAuthority,
 	},nil
 }
@@ -69,7 +70,7 @@ func (r *SQLiteBootstrapCgroupPathResolver) ResolveBootstrapCgroupPath(
 	if binding.Validate()!=nil || binding.State!=CgroupBindingReady ||
 		binding.Identity.InstanceID!=request.Identity.InstanceID ||
 		binding.Identity.Artifact!=request.Identity.Artifact ||
-		binding.OperationID!=request.OperationID || binding.DeploymentMode!=r.mode {
+		binding.OperationID!=request.OperationID || binding.HostSessionID!=r.hostSessionID || binding.DeploymentMode!=r.mode {
 		return "",ErrCgroupBindingNotAuthorized
 	}
 	absolutePath:=filepath.Join(r.cgroupRoot,filepath.FromSlash(binding.RelativePath))
