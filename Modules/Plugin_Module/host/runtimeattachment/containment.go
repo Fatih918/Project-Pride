@@ -47,7 +47,6 @@ func RequireEmptyContainment(snapshot ContainmentSnapshot) error {
 	return nil
 }
 
-
 // ContainmentBindingRevoker invalidates durable platform containment authority
 // after fresh process-absence and recursive-empty evidence has been established.
 // Implementations must validate the exact attachment identity and Host session.
