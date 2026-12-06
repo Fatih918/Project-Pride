@@ -149,8 +149,8 @@ func (p *CgroupBindingProvisioner) rollback(ctx context.Context, request CgroupP
 
 // AbortStartAttempt revokes and removes the latest generation after a Runtime
 // Start attempt fails before ownership is handed to a running worker. The
-// manager's Remove operation must independently prove the complete subtree is
-// empty; a populated or ambiguous cgroup is never removed. A revoked binding
+// manager terminates only the exact revoked generation, waits for recursive
+// emptiness, and then removes the Host-derived path. A revoked binding
 // is retained as durable evidence if removal fails, allowing an idempotent
 // retry without restoring launch authority.
 func (p *CgroupBindingProvisioner) AbortStartAttempt(
@@ -174,8 +174,11 @@ func (p *CgroupBindingProvisioner) AbortStartAttempt(
 	if err != nil {
 		return err
 	}
-	if binding.Validate() != nil || binding.Identity != identity ||
-		binding.OperationID != operationID || binding.HostSessionID != hostSessionID {
+	if binding.Validate() != nil {
+		return ErrCgroupBindingInvalid
+	}
+	if binding.Identity != identity || binding.OperationID != operationID ||
+		binding.HostSessionID != hostSessionID {
 		return ErrCgroupProvisioningConflict
 	}
 	request := CgroupProvisionRequest{
@@ -192,7 +195,7 @@ func (p *CgroupBindingProvisioner) AbortStartAttempt(
 		if err := p.store.Revoke(ctx, identity.InstanceID, binding.Generation, binding.Revision); err != nil {
 			latest, readErr := p.store.GetLatest(ctx, identity.InstanceID)
 			if readErr != nil || latest.Generation != binding.Generation || latest.State != CgroupBindingRevoked {
-				return fmt.Errorf("revoke unlaunched cgroup binding: %w", err)
+				return fmt.Errorf("revoke failed-start cgroup binding: %w", err)
 			}
 		}
 	case CgroupBindingRevoked:
@@ -204,7 +207,7 @@ func (p *CgroupBindingProvisioner) AbortStartAttempt(
 		return err
 	}
 	if err := p.manager.Remove(ctx, request, provisioned); err != nil {
-		return fmt.Errorf("remove revoked unlaunched cgroup boundary: %w", err)
+		return fmt.Errorf("remove revoked failed-start cgroup boundary: %w", err)
 	}
 	latest, err := p.store.GetLatest(ctx, identity.InstanceID)
 	if err != nil {
