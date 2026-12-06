@@ -86,7 +86,8 @@ func TestLinuxCgroupBindingRevokerRevokesExactReadyBinding(t *testing.T) {
 	record := cleanupRecord()
 	record.State = runtimeattachment.StateReleasing
 	store := &fakeLinuxCgroupBindingStore{binding: readyLinuxBinding(record)}
-	revoker, err := NewLinuxCgroupBindingRevoker(store)
+	manager := &fakeLinuxCgroupProvisioningManager{}
+	revoker, err := NewLinuxCgroupBindingRevoker(store, manager)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,9 +96,9 @@ func TestLinuxCgroupBindingRevokerRevokesExactReadyBinding(t *testing.T) {
 		t.Fatalf("RevokeAfterContainmentEmpty() error = %v", err)
 	}
 	if store.revokes != 1 || store.binding.State != linuxcontainment.CgroupBindingRevoked ||
-		store.binding.Revision != 2 {
-		t.Fatalf("binding after revoke = state %s revision %d, revokes %d",
-			store.binding.State, store.binding.Revision, store.revokes)
+		!store.binding.Removed || store.binding.Revision != 3 || manager.removes != 1 {
+		t.Fatalf("binding after cleanup = %+v, revokes=%d removals=%d",
+			store.binding, store.revokes, manager.removes)
 	}
 }
 
@@ -108,7 +109,8 @@ func TestLinuxCgroupBindingRevokerTreatsMatchingRevocationAsIdempotent(t *testin
 	binding.State = linuxcontainment.CgroupBindingRevoked
 	binding.Revision = 2
 	store := &fakeLinuxCgroupBindingStore{binding: binding}
-	revoker, err := NewLinuxCgroupBindingRevoker(store)
+	manager := &fakeLinuxCgroupProvisioningManager{}
+	revoker, err := NewLinuxCgroupBindingRevoker(store, manager)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,8 +118,9 @@ func TestLinuxCgroupBindingRevokerTreatsMatchingRevocationAsIdempotent(t *testin
 	if err := revoker.RevokeAfterContainmentEmpty(context.Background(), record); err != nil {
 		t.Fatalf("idempotent revocation error = %v", err)
 	}
-	if store.revokes != 0 {
-		t.Fatalf("Revoke calls = %d, want 0 for already-revoked binding", store.revokes)
+	if store.revokes != 0 || !store.binding.Removed || manager.removes != 1 {
+		t.Fatalf("already-revoked cleanup: revokes=%d removed=%v manager removals=%d",
+			store.revokes, store.binding.Removed, manager.removes)
 	}
 }
 
@@ -127,7 +130,8 @@ func TestLinuxCgroupBindingRevokerRejectsHostSessionMismatch(t *testing.T) {
 	binding := readyLinuxBinding(record)
 	binding.HostSessionID = "previous-host-session"
 	store := &fakeLinuxCgroupBindingStore{binding: binding}
-	revoker, err := NewLinuxCgroupBindingRevoker(store)
+	manager := &fakeLinuxCgroupProvisioningManager{}
+	revoker, err := NewLinuxCgroupBindingRevoker(store, manager)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +148,8 @@ func TestLinuxCgroupBindingRevokerFailsClosedOnMissingBinding(t *testing.T) {
 	record := cleanupRecord()
 	record.State = runtimeattachment.StateReleasing
 	store := &fakeLinuxCgroupBindingStore{getErr: linuxcontainment.ErrCgroupBindingMissing}
-	revoker, err := NewLinuxCgroupBindingRevoker(store)
+	manager := &fakeLinuxCgroupProvisioningManager{}
+	revoker, err := NewLinuxCgroupBindingRevoker(store, manager)
 	if err != nil {
 		t.Fatal(err)
 	}
