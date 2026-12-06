@@ -37,11 +37,12 @@ func NewSQLiteBootstrapCgroupPathResolver(
 	store CgroupBindingStore,
 	mode DeploymentMode,
 	cgroupRoot string,
+	hostSessionID string,
 	systemdReader SystemdUnitReader,
 	desktopAuthority DesktopCgroupAuthority,
 ) (*SQLiteBootstrapCgroupPathResolver, error) {
 	if store == nil || (mode != DeploymentSystemdService && mode != DeploymentDesktop) ||
-		!filepath.IsAbs(cgroupRoot) || filepath.Clean(cgroupRoot) != cgroupRoot || cgroupRoot == string(filepath.Separator) {
+		!filepath.IsAbs(cgroupRoot) || filepath.Clean(cgroupRoot) != cgroupRoot || cgroupRoot == string(filepath.Separator) || strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 {
 		return nil, ErrCgroupBindingNotAuthorized
 	}
 	if mode == DeploymentSystemdService && (systemdReader == nil || desktopAuthority != nil) {
