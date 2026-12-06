@@ -42,6 +42,15 @@ func (s *provisionerTestStore) Revoke(_ context.Context, instanceID string, gene
 	s.latest.Revision++
 	return nil
 }
+func (s *provisionerTestStore) MarkRemoved(_ context.Context, instanceID string, generation, revision int64) error {
+	if !s.has || s.latest.Identity.InstanceID != instanceID || s.latest.Generation != generation ||
+		s.latest.Revision != revision || s.latest.State != CgroupBindingRevoked {
+		return ErrCgroupBindingConflict
+	}
+	s.latest.Removed = true
+	s.latest.Revision++
+	return nil
+}
 
 type provisionerTestManager struct {
 	calls        []string
