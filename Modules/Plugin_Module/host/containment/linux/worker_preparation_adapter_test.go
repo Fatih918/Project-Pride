@@ -12,8 +12,8 @@ import (
 )
 
 type testWorkerPreparation struct {
-	prepareErr error
-	releaseErr error
+	prepareErr   error
+	releaseErr   error
 	prepareCalls int
 	releaseCalls int
 }
@@ -29,9 +29,9 @@ func (p *testWorkerPreparation) ReleaseWorker(context.Context, lifecycle.Runtime
 }
 
 type testBootstrapCgroupResolver struct {
-	path string
-	err error
-	calls int
+	path    string
+	err     error
+	calls   int
 	request lifecycle.RuntimeStartRequest
 }
 
@@ -113,18 +113,18 @@ func validLinuxStartRequest() lifecycle.RuntimeStartRequest {
 				SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			},
 		},
-		ConfigurationRef: "config-ref",
+		ConfigurationRef:    "config-ref",
 		IsolationProfileRef: "isolation-profile",
 	}
 }
 
 func validLinuxLaunchRequest(request lifecycle.RuntimeStartRequest) runtimeprocess.LaunchRequest {
 	return runtimeprocess.LaunchRequest{
-		OperationID: request.OperationID,
-		Identity: request.Identity,
-		ExecutablePath: "/usr/bin/true",
+		OperationID:      request.OperationID,
+		Identity:         request.Identity,
+		ExecutablePath:   "/usr/bin/true",
 		ExecutableSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		WorkingDirectory: "/tmp",
-		IPCEndpoint: "/tmp/worker.sock",
+		IPCEndpoint:      "/tmp/worker.sock",
 	}
 }
