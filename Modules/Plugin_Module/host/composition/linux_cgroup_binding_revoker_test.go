@@ -9,17 +9,16 @@ import (
 	"time"
 
 	"pride-plugin-module/domain"
-	"pride-plugin-module/host/runtimeattachment"
-
 	linuxcontainment "pride-plugin-module/host/containment/linux"
+	"pride-plugin-module/host/runtimeattachment"
 	"pride-plugin-module/lifecycle"
 )
 
 type fakeLinuxCgroupBindingStore struct {
-	binding linuxcontainment.CgroupBinding
-	getErr  error
+	binding   linuxcontainment.CgroupBinding
+	getErr    error
 	revokeErr error
-	revokes int
+	revokes   int
 }
 
 func (s *fakeLinuxCgroupBindingStore) Create(context.Context, linuxcontainment.CgroupBinding) error {
@@ -56,15 +55,15 @@ func readyLinuxBinding(record runtimeattachment.Record) linuxcontainment.CgroupB
 				SHA256:        record.Identity.ArtifactSHA256,
 			},
 		},
-		OperationID: record.LaunchOperationID,
-		HostSessionID: record.HostSessionID,
-		Generation: 1,
-		Revision: 1,
+		OperationID:    record.LaunchOperationID,
+		HostSessionID:  record.HostSessionID,
+		Generation:     1,
+		Revision:       1,
 		DeploymentMode: linuxcontainment.DeploymentDesktop,
-		RelativePath: "user.slice/pride/runtime-1/payload",
-		State: linuxcontainment.CgroupBindingReady,
-		CreatedAt: time.Now().UTC(),
-		UpdatedAt: time.Now().UTC(),
+		RelativePath:   "user.slice/pride/runtime-1/payload",
+		State:          linuxcontainment.CgroupBindingReady,
+		CreatedAt:      time.Now().UTC(),
+		UpdatedAt:      time.Now().UTC(),
 	}
 }
 
