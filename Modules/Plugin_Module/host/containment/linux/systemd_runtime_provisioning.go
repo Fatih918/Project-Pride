@@ -302,6 +302,9 @@ func (osSystemdRuntimeCgroupBackend) Verify(serviceRoot, runtimeName, hostContro
 	if err := verifyCgroupDomain(runtimeFD); err != nil {
 		return err
 	}
+	if err := verifyCgroupKillWritable(runtimeFD); err != nil {
+		return err
+	}
 	if err := verifyCgroupEmpty(runtimeFD); err != nil {
 		return err
 	}
@@ -594,6 +597,9 @@ func rollbackRuntimeRoot(serviceFD, runtimeFD int, runtimeName string, cause err
 }
 
 func killAndVerifyCgroupTree(runtimeFD int) error {
+	if err := verifyCgroupEmpty(runtimeFD); err == nil {
+		return nil
+	}
 	killFD, err := unix.Openat(runtimeFD, "cgroup.kill", unix.O_WRONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return fmt.Errorf("open generation cgroup.kill: %w", err)
