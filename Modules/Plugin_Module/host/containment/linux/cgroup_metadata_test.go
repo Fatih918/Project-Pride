@@ -82,7 +82,9 @@ func TestInspectCgroupV2MetadataReportsKernelOwnershipMetadata(t *testing.T) {
 
 func TestInspectCgroupV2MetadataKeepsUnavailableAndUnknownDistinct(t *testing.T) {
 	base := cgroupInspectionFilesystem()
-	for _, name := range []string{"cgroup.type", "cgroup.procs", "cgroup.events", "cgroup.subtree_control"} {\n\t\tdelete(base, "system.slice/pride-host.service/runtime-abc123/bootstrap/"+name)\n\t}
+	for _, name := range []string{"cgroup.type", "cgroup.procs", "cgroup.events", "cgroup.subtree_control"} {
+		delete(base, "system.slice/pride-host.service/runtime-abc123/bootstrap/"+name)
+	}
 	filesystem := cgroupMetadataFS{base: base, metadata: map[string]fs.FileInfo{}}
 	result, err := InspectCgroupV2Metadata(context.Background(), filesystem, validCgroupV2Layout())
 	if err != nil {
