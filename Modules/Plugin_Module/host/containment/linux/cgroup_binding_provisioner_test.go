@@ -290,7 +290,7 @@ func TestCgroupBindingProvisionerAbortStartAttemptRejectsWrongHostSession(t *tes
 	}
 }
 
-func TestCgroupBindingProvisionerBlocksNextGenerationUntilRemovalIsRecorded(t *testing.T) {
+func TestCgroupBindingProvisionerReconcilesRevokedGenerationBeforeNextGeneration(t *testing.T) {
 	request := validProvisionRequest()
 	revoked := CgroupBinding{
 		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
@@ -299,21 +299,26 @@ func TestCgroupBindingProvisionerBlocksNextGenerationUntilRemovalIsRecorded(t *t
 		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	store := &provisionerTestStore{latest: revoked, has: true}
-	manager := &provisionerTestManager{result: ProvisionedCgroup{RelativePath: "runtime/worker/bootstrap"}}
+	manager := &provisionerTestManager{
+		result: ProvisionedCgroup{RelativePath: "runtime/worker-generation-2/bootstrap"},
+		removeErr: errors.New("previous generation still populated"),
+	}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	if _, err := provisioner.ProvisionAndBind(context.Background(), request); !errors.Is(err, ErrCgroupProvisioningConflict) {
-		t.Fatalf("provision with unremoved revoked binding = %v, want conflict", err)
+		t.Fatalf("provision while prior removal fails = %v, want conflict", err)
 	}
-	if len(manager.calls) != 0 {
-		t.Fatalf("manager called before prior removal proof: %v", manager.calls)
+	if !reflect.DeepEqual(manager.calls, []string{"remove"}) || store.latest.Removed {
+		t.Fatalf("new generation started before removal: calls=%v binding=%+v", manager.calls, store.latest)
 	}
-	store.latest.Removed = true
-	store.latest.Revision++
+	manager.removeErr = nil
 	if _, err := provisioner.ProvisionAndBind(context.Background(), request); err != nil {
-		t.Fatalf("provision after recorded removal failed: %v", err)
+		t.Fatalf("provision after removal reconciliation failed: %v", err)
 	}
-	if store.created.Generation != 2 {
-		t.Fatalf("new generation = %d, want 2", store.created.Generation)
+	if store.created.Generation != 2 || !store.latest.Removed {
+		t.Fatalf("new generation = %+v, prior removal evidence=%v", store.created, store.latest.Removed)
+	}
+	if !reflect.DeepEqual(manager.calls, []string{"remove", "remove", "provision", "verify"}) {
+		t.Fatalf("manager call order = %v", manager.calls)
 	}
 }
 
