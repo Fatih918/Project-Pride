@@ -247,7 +247,6 @@ func (s *SQLiteCgroupBindingStore) Revoke(ctx context.Context, instanceID string
 	return nil
 }
 
-
 func (s *SQLiteCgroupBindingStore) MarkRemoved(ctx context.Context, instanceID string, generation, expectedRevision int64) error {
 	if ctx == nil || strings.TrimSpace(instanceID) == "" || generation < 1 || expectedRevision < 1 {
 		return ErrCgroupBindingInvalid
