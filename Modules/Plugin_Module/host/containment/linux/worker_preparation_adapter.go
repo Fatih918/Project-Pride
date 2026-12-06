@@ -119,7 +119,7 @@ func (a *LinuxWorkerPreparationAdapter) PrepareWorker(
 		releaseErr := a.delegate.ReleaseWorker(context.WithoutCancel(ctx), request.Identity)
 		var abortErr error
 		if a.provisioner != nil {
-			abortErr = a.provisioner.AbortUnlaunched(
+			abortErr = a.provisioner.AbortStartAttempt(
 				context.WithoutCancel(ctx), request.Identity, request.OperationID, a.policy.HostSessionID,
 			)
 		}
@@ -172,7 +172,7 @@ func (a *LinuxWorkerPreparationAdapter) ReleaseWorkerForOperation(
 	if a.provisioner == nil || a.policy == nil {
 		return releaseErr
 	}
-	abortErr := a.provisioner.AbortUnlaunched(
+	abortErr := a.provisioner.AbortStartAttempt(
 		context.WithoutCancel(ctx), identity, operationID, a.policy.HostSessionID,
 	)
 	if !prepared && errors.Is(abortErr, ErrCgroupProvisioningConflict) {
