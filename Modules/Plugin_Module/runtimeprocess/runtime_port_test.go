@@ -147,6 +147,7 @@ type prelaunchFailurePreparation struct {
 	prepareErr  error
 	launch      LaunchRequest
 	listener    *closeOnlyIPCListener
+	releaseErr  error
 	releaseCalls int
 }
 
@@ -155,7 +156,7 @@ func (p *prelaunchFailurePreparation) PrepareWorker(context.Context, lifecycle.R
 }
 func (p *prelaunchFailurePreparation) ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error {
 	p.releaseCalls++
-	return nil
+	return p.releaseErr
 }
 func (*prelaunchFailurePreparation) PrepareLaunchBoundary(context.Context, lifecycle.RuntimeStartRequest, LaunchRequest) (ProcessLaunchBoundary, error) {
 	return nil, errors.New("launch boundary must not be reached")
@@ -193,5 +194,25 @@ func TestRuntimePortAdapterReleasesWorkerResourcesOnPrelaunchFailures(t *testing
 				t.Fatal("prepared IPC listener was not closed")
 			}
 		})
+	}
+}
+
+func TestRuntimePortAdapterReportsUnknownOutcomeWhenPrelaunchCleanupFails(t *testing.T) {
+	preparation := &prelaunchFailurePreparation{
+		prepareErr: errors.New("preparation failed"),
+		listener: &closeOnlyIPCListener{},
+		releaseErr: errors.New("cgroup removal could not be verified"),
+	}
+	adapter, err := NewRuntimePortAdapterWithAuthorizer(
+		NewSupervisor(), preparation,
+		runtimeActivationAuthorizerFunc(func(context.Context, lifecycle.RuntimeStartRequest) error { return nil }),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = adapter.Start(context.Background(), validStartRequest())
+	var failure lifecycle.RuntimeFailure
+	if !errors.As(err, &failure) || failure.Code != lifecycle.RuntimeFailureOutcomeUnknown {
+		t.Fatalf("Start() error = %v, want outcome unknown when cleanup fails", err)
 	}
 }
