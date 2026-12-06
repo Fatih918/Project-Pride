@@ -70,6 +70,11 @@ func validProvisionRequest() CgroupProvisionRequest {
 		}},
 		OperationID: "operation-1", HostSessionID: "host-session-1",
 		DeploymentMode: DeploymentDesktop,
+		ResourceLimits: CgroupResourceLimits{
+			CPUQuotaMicros: 50000, CPUPeriodMicros: 100000,
+			MemoryMaxBytes: 536870912, PIDsMax: 128,
+			IODevices: []CgroupIODeviceLimit{{Major: 8, Minor: 0, RBPS: 10485760, WBPS: 10485760}},
+		},
 	}
 }
 
