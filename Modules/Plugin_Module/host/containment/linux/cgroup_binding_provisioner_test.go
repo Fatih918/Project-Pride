@@ -49,6 +49,7 @@ func (s *provisionerTestStore) MarkRemoved(_ context.Context, instanceID string,
 	}
 	s.latest.Removed = true
 	s.latest.Revision++
+	s.removedGenerations = append(s.removedGenerations, generation)
 	return nil
 }
 
@@ -307,15 +308,16 @@ func TestCgroupBindingProvisionerReconcilesRevokedGenerationBeforeNextGeneration
 	if _, err := provisioner.ProvisionAndBind(context.Background(), request); !errors.Is(err, ErrCgroupProvisioningConflict) {
 		t.Fatalf("provision while prior removal fails = %v, want conflict", err)
 	}
-	if !reflect.DeepEqual(manager.calls, []string{"remove"}) || store.latest.Removed {
+	if !reflect.DeepEqual(manager.calls, []string{"remove"}) || store.latest.Removed ||
+		len(store.removedGenerations) != 0 {
 		t.Fatalf("new generation started before removal: calls=%v binding=%+v", manager.calls, store.latest)
 	}
 	manager.removeErr = nil
 	if _, err := provisioner.ProvisionAndBind(context.Background(), request); err != nil {
 		t.Fatalf("provision after removal reconciliation failed: %v", err)
 	}
-	if store.created.Generation != 2 || !store.latest.Removed {
-		t.Fatalf("new generation = %+v, prior removal evidence=%v", store.created, store.latest.Removed)
+	if store.created.Generation != 2 || !reflect.DeepEqual(store.removedGenerations, []int64{1}) {
+		t.Fatalf("new generation = %+v, removed generations=%v", store.created, store.removedGenerations)
 	}
 	if !reflect.DeepEqual(manager.calls, []string{"remove", "remove", "provision", "verify"}) {
 		t.Fatalf("manager call order = %v", manager.calls)
