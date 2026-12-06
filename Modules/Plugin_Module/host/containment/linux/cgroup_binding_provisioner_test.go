@@ -33,7 +33,15 @@ func (s *provisionerTestStore) GetLatest(_ context.Context, _ string) (CgroupBin
 	}
 	return s.latest, nil
 }
-func (s *provisionerTestStore) Revoke(context.Context, string, int64, int64) error { return nil }
+func (s *provisionerTestStore) Revoke(_ context.Context, instanceID string, generation, revision int64) error {
+	if !s.has || s.latest.Identity.InstanceID != instanceID || s.latest.Generation != generation ||
+		s.latest.Revision != revision || s.latest.State != CgroupBindingReady {
+		return ErrCgroupBindingConflict
+	}
+	s.latest.State = CgroupBindingRevoked
+	s.latest.Revision++
+	return nil
+}
 
 type provisionerTestManager struct {
 	calls        []string
@@ -41,6 +49,8 @@ type provisionerTestManager struct {
 	provisionErr error
 	verifyErr    error
 	removeErr    error
+	removeRequest CgroupProvisionRequest
+	removeBinding ProvisionedCgroup
 }
 
 func (m *provisionerTestManager) Provision(_ context.Context, request CgroupProvisionRequest) (ProvisionedCgroup, error) {
@@ -57,8 +67,9 @@ func (m *provisionerTestManager) Verify(context.Context, CgroupProvisionRequest,
 	m.calls = append(m.calls, "verify")
 	return m.verifyErr
 }
-func (m *provisionerTestManager) Remove(context.Context, CgroupProvisionRequest, ProvisionedCgroup) error {
+func (m *provisionerTestManager) Remove(_ context.Context, request CgroupProvisionRequest, binding ProvisionedCgroup) error {
 	m.calls = append(m.calls, "remove")
+	m.removeRequest, m.removeBinding = request, binding
 	return m.removeErr
 }
 
@@ -190,5 +201,82 @@ func TestCgroupProvisionRequestRequiresTrustedResourceLimits(t *testing.T) {
 	request.ResourceLimits.IODevices[0].Minor = 0
 	if request.Validate() == nil {
 		t.Fatal("request accepted an invalid IO device identity")
+	}
+}
+
+func TestCgroupBindingProvisionerAbortUnlaunchedRevokesBeforeRemoval(t *testing.T) {
+	request := validProvisionRequest()
+	request.DeploymentMode = DeploymentSystemdService
+	request.ManagerUnit = "pride-host.service"
+	binding := CgroupBinding{
+		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
+		Generation: 3, Revision: 1, DeploymentMode: request.DeploymentMode, ManagerUnit: request.ManagerUnit,
+		RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
+		State: CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	store := &provisionerTestStore{latest: binding, has: true}
+	manager := &provisionerTestManager{}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err != nil {
+		t.Fatal(err)
+	}
+	if store.latest.State != CgroupBindingRevoked || store.latest.Revision != 2 {
+		t.Fatalf("binding after abort = %+v, want revoked revision 2", store.latest)
+	}
+	if !reflect.DeepEqual(manager.calls, []string{"remove"}) {
+		t.Fatalf("manager calls = %v, want removal only", manager.calls)
+	}
+	if manager.removeRequest.OperationID != request.OperationID ||
+		manager.removeRequest.Generation != binding.Generation ||
+		manager.removeRequest.ResourceLimits.Validate() == nil ||
+		manager.removeBinding.RelativePath != binding.RelativePath {
+		t.Fatalf("removal was not bound to persisted generation: request=%+v binding=%+v", manager.removeRequest, manager.removeBinding)
+	}
+}
+
+func TestCgroupBindingProvisionerAbortUnlaunchedRetainsRevocationWhenRemovalFails(t *testing.T) {
+	request := validProvisionRequest()
+	binding := CgroupBinding{
+		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
+		Generation: 1, Revision: 1, DeploymentMode: request.DeploymentMode,
+		RelativePath: "runtime/worker/bootstrap", State: CgroupBindingReady,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	store := &provisionerTestStore{latest: binding, has: true}
+	manager := &provisionerTestManager{removeErr: errors.New("cgroup still populated")}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err == nil {
+		t.Fatal("expected populated cgroup removal to fail")
+	}
+	if store.latest.State != CgroupBindingRevoked {
+		t.Fatalf("binding state = %s, want REVOKED after failed removal", store.latest.State)
+	}
+	manager.removeErr = nil
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err != nil {
+		t.Fatalf("idempotent removal retry failed: %v", err)
+	}
+	if !reflect.DeepEqual(manager.calls, []string{"remove", "remove"}) {
+		t.Fatalf("manager calls = %v, want two removal attempts", manager.calls)
+	}
+}
+
+func TestCgroupBindingProvisionerAbortUnlaunchedRejectsWrongHostSession(t *testing.T) {
+	request := validProvisionRequest()
+	binding := CgroupBinding{
+		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
+		Generation: 1, Revision: 1, DeploymentMode: request.DeploymentMode,
+		RelativePath: "runtime/worker/bootstrap", State: CgroupBindingReady,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	store := &provisionerTestStore{latest: binding, has: true}
+	manager := &provisionerTestManager{}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, "different-host-session"); !errors.Is(err, ErrCgroupProvisioningConflict) {
+		t.Fatalf("abort error = %v, want conflict", err)
+	}
+	if store.latest.State != CgroupBindingReady || len(manager.calls) != 0 {
+		t.Fatal("wrong Host session changed or removed the binding")
 	}
 }
