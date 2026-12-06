@@ -47,3 +47,19 @@ PID that is not present in the expected payload snapshot. The before/after
 observations bound the race but are not atomic; a process could theoretically
 move away and back between reads. This result remains diagnostic evidence and
 does not authorize activation, termination, or migration.
+
+## Recursive subtree emptiness evidence
+
+`EvaluateCgroupV2Emptiness` interprets a prior read-only layout snapshot for
+the Host-owned `runtime-root` and Bootstrap-owned `payload` boundary. It
+requires the kernel-reported `cgroup.events: populated 0` state; an empty
+direct `cgroup.procs` list is not sufficient because descendants may remain
+populated. A reported `populated 1` is unavailable (the subtree is not empty),
+and unreadable, malformed, missing, or contradictory evidence remains unknown.
+
+This is a point-in-time observation, not a wait operation or termination
+implementation. Callers must obtain a fresh snapshot after the relevant
+cleanup action. It does not write `cgroup.kill`, prove who has authority to do
+so, establish owner-death cleanup, or authorize activation. In particular,
+this evidence must not be substituted for exact process identity verification
+or used to infer process absence from a missing PID.
