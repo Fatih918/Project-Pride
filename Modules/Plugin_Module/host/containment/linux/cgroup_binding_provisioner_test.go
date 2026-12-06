@@ -316,3 +316,22 @@ func TestCgroupBindingProvisionerBlocksNextGenerationUntilRemovalIsRecorded(t *t
 		t.Fatalf("new generation = %d, want 2", store.created.Generation)
 	}
 }
+
+func TestCgroupBindingProvisionerAbortUnlaunchedRejectsWrongOperation(t *testing.T) {
+	request := validProvisionRequest()
+	binding := CgroupBinding{
+		Identity: request.Identity, OperationID: "previous-operation", HostSessionID: request.HostSessionID,
+		Generation: 1, Revision: 1, DeploymentMode: request.DeploymentMode,
+		RelativePath: "runtime/worker/bootstrap", State: CgroupBindingReady,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	store := &provisionerTestStore{latest: binding, has: true}
+	manager := &provisionerTestManager{}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.OperationID, request.HostSessionID); !errors.Is(err, ErrCgroupProvisioningConflict) {
+		t.Fatalf("abort error = %v, want operation mismatch conflict", err)
+	}
+	if store.latest.State != CgroupBindingReady || len(manager.calls) != 0 {
+		t.Fatal("wrong operation revoked or removed another operation's cgroup")
+	}
+}
