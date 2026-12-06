@@ -135,3 +135,13 @@ configure controllers, prevent a hostile worker from acquiring cgroup control
 authority, or prove systemd-service and desktop deployment readiness. Those
 Host-owned preparation and adversarial validation steps remain mandatory
 before either Linux deployment mode may authorize activation.
+
+The Host can decorate its worker preparation implementation with
+`LinuxWorkerPreparationAdapter`. Its trusted
+`BootstrapCgroupPathResolver` must resolve the absolute Bootstrap cgroup path
+for the selected runtime from Host-owned deployment and attachment state. The
+adapter validates the launch identity against the start request before
+resolving the path, then opens the cgroup directory as a retained launch
+boundary. The resolver is the integration point for separate
+`systemd-service` and `desktop` cgroup layouts; this package does not invent
+or assume either layout is delegated.
