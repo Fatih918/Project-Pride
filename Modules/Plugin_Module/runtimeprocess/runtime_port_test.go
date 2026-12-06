@@ -3,6 +3,7 @@ package runtimeprocess
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
 
 	"pride-plugin-module/domain"
@@ -67,7 +68,7 @@ func TestRuntimePortAdapterStartFailsClosedWithoutContainmentAuthorizer(t *testi
 	}
 }
 
-func TestRuntimePortAdapterAuthorizesBeforeWorkerPreparation(t *testing.T) {
+func TestRuntimePortAdapterRequiresLinuxLaunchBoundaryProvider(t *testing.T) {
 	preparation := &recordingWorkerPreparation{}
 	authorized := false
 	authorizer := runtimeActivationAuthorizerFunc(func(_ context.Context, request lifecycle.RuntimeStartRequest) error {
@@ -90,7 +91,11 @@ func TestRuntimePortAdapterAuthorizesBeforeWorkerPreparation(t *testing.T) {
 	if !authorized {
 		t.Fatal("activation authorizer was not called")
 	}
-	if preparation.calls != 1 {
+	if runtime.GOOS == "linux" {
+		if preparation.calls != 0 {
+			t.Fatalf("PrepareWorker() calls = %d, want 0 without a Host launch-boundary provider", preparation.calls)
+		}
+	} else if preparation.calls != 1 {
 		t.Fatalf("PrepareWorker() calls = %d, want 1 after authorization", preparation.calls)
 	}
 }

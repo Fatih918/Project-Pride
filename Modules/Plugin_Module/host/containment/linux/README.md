@@ -100,3 +100,49 @@ post-exit containment inspection: closing the cgroup directory FD at process
 exit would discard the Host's retained handle before cleanup has verified the
 runtime and payload subtrees. This rule does not itself implement cgroup
 placement, cgroup termination, or containment verification.
+
+## Pre-execution cgroup v2 launch boundary
+
+`CgroupV2LaunchBoundary` is a Host-owned launch boundary for a trusted cgroup
+v2 directory. It opens the target directory without following symlinks in any
+path component, verifies the cgroup v2 filesystem, and requires a writable
+`cgroup.kill` control file before it can be used.
+
+The boundary configures Go process creation with `SysProcAttr.UseCgroupFD`
+and `CgroupFD`, requesting kernel-atomic `CLONE_INTO_CGROUP` placement.
+After process creation it verifies that the new PID appears in that exact
+directory's `cgroup.procs`. It never migrates a process after start.
+
+Termination writes only to `cgroup.kill`. There is deliberately no PID,
+process-group, or recursive userspace-kill fallback. If the kernel, cgroup
+filesystem, delegation, permissions, or Go process-creation path cannot
+establish the requested boundary, launch/termination fails closed.
+
+The descriptor is retained by `runtimeprocess.Supervisor` until the Host
+cleanup coordinator obtains fresh process-absence and recursive-containment
+evidence and explicitly calls `Forget`. RuntimePortAdapter no longer releases
+the supervisor record or removes the prepared workspace directly from
+Stop/Terminate or handshake failure. Workspace removal remains a separate Host
+cleanup responsibility and is not implemented by this launch-boundary adapter.
+
+Linux RuntimePortAdapter activation now additionally requires the preparation
+port to implement `WorkerLaunchBoundaryProvider`. An authorizer alone is not
+sufficient. This prevents the Linux Host workflow from silently using the
+legacy process-group launch path.
+
+This is a launch-boundary primitive, not a complete activation profile. It
+does not create/delegate cgroups, resolve durable runtime-to-cgroup ownership,
+configure controllers, prevent a hostile worker from acquiring cgroup control
+authority, or prove systemd-service and desktop deployment readiness. Those
+Host-owned preparation and adversarial validation steps remain mandatory
+before either Linux deployment mode may authorize activation.
+
+The Host can decorate its worker preparation implementation with
+`LinuxWorkerPreparationAdapter`. Its trusted
+`BootstrapCgroupPathResolver` must resolve the absolute Bootstrap cgroup path
+for the selected runtime from Host-owned deployment and attachment state. The
+adapter validates the launch identity against the start request before
+resolving the path, then opens the cgroup directory as a retained launch
+boundary. The resolver is the integration point for separate
+`systemd-service` and `desktop` cgroup layouts; this package does not invent
+or assume either layout is delegated.
