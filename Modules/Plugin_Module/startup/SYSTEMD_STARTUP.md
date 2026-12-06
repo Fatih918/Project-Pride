@@ -10,30 +10,34 @@ It enforces this order:
    the delegated cgroup directory, without following symlinks.
 3. It moves the current Host PID into `host-control` using live systemd
    manager evidence.
-4. Only after verified placement does it run installation recovery.
-5. It then runs lifecycle recovery.
-6. It reconciles runtime attachments.
-7. It reconciles persisted runtime state.
-8. It finally constructs and returns Plugin discovery.
+4. It verifies the service root is empty, the Host remains in `host-control`,
+   and the required controllers are available from the kernel.
+5. It enables missing `cpu`, `memory`, `pids`, and `io` controllers in the
+   service root's `cgroup.subtree_control`, then reads the kernel state back.
+6. Only after verified controller state does it run installation recovery.
+7. It then runs lifecycle recovery.
+8. It reconciles runtime attachments.
+9. It reconciles persisted runtime state.
+10. It finally constructs and returns Plugin discovery.
 
-Any placement failure, incomplete placement result, or activation-authorizing
-placement result aborts startup before Plugin recovery or discovery. The
-placement result is evidence of Host location only; it does not authorize
-worker activation.
+Any placement or controller-enablement failure, incomplete evidence, or
+activation-authorizing result aborts startup before Plugin recovery or
+discovery. The returned placement result also carries the verified controller
+set; neither placement nor controller enablement authorizes worker activation.
 
 ## Caller obligations
 
 - Hold the cross-process RecoveryLock for the complete subsystem lifetime.
 - Use the exact systemd service unit name from trusted Host configuration.
-- The active delegated unit must permit the Host to create one direct child
-  cgroup. The Host creates or verifies the empty `host-control` domain child
-  before moving itself; it does not enable controllers at this stage.
+- The active delegated unit must permit the Host to create one child
+  cgroup and delegate `cpu`, `memory`, `pids`, and `io`. The Host creates or
+  verifies the empty `host-control` domain child, moves itself into it, then
+  enables the required controllers on the now-empty service root.
 - Call this entry point instead of the generic
   `InitializeWithRuntimeAttachmentRecovery` for systemd-service mode.
 - Do not use this entry point for desktop mode. Desktop requires its own
   trusted placement authority and lifecycle contract.
-- Do not start Bootstrap/Plugin workers or enable delegated domain controllers
-  before this function returns successfully.
+- Do not start Bootstrap/Plugin workers before this function returns successfully.
 
 ## Integration boundary
 

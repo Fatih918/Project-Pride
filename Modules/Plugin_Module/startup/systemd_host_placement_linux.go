@@ -16,8 +16,9 @@ var ErrSystemdHostPlacementRequired = errors.New("verified systemd Host placemen
 
 // InitializeSystemdHostWithRuntimeAttachmentRecovery is the Linux
 // systemd-service startup entry point. It safely creates or verifies the
-// host-control child, then places the current Host process there before any
-// Plugin recovery/reconciliation or discovery service is initialized.
+// host-control child, places the current Host process there, and enables the
+// required delegated controllers before any Plugin recovery/reconciliation or
+// discovery service is initialized.
 //
 // The caller must already hold startup.RecoveryLock for the complete Plugin
 // subsystem lifetime. The active systemd unit must delegate the required
@@ -41,7 +42,24 @@ func InitializeSystemdHostWithRuntimeAttachmentRecovery(
 			if _, err := containmentlinux.PrepareSystemdHostControl(ctx, reader, unitName); err != nil {
 				return containmentlinux.SystemdHostControlPlacement{}, err
 			}
-			return containmentlinux.PlaceCurrentHostInSystemdControl(ctx, reader, unitName)
+			placement, err := containmentlinux.PlaceCurrentHostInSystemdControl(ctx, reader, unitName)
+			if err != nil {
+				return containmentlinux.SystemdHostControlPlacement{}, err
+			}
+			controllers, err := containmentlinux.EnableSystemdDelegatedControllers(ctx, reader, unitName)
+			if err != nil {
+				return containmentlinux.SystemdHostControlPlacement{}, err
+			}
+			if !controllers.Verified || controllers.ActivationAuthorized ||
+				controllers.UnitName != placement.UnitName ||
+				controllers.ServiceRoot != placement.ServiceRoot ||
+				controllers.HostControl != placement.HostControl ||
+				controllers.HostPID != placement.HostPID {
+				return containmentlinux.SystemdHostControlPlacement{}, containmentlinux.ErrSystemdControllerEnablement
+			}
+			placement.ControllersEnabled = true
+			placement.EnabledControllers = append([]string(nil), controllers.EnabledControllers...)
+			return placement, nil
 		},
 	)
 }
@@ -69,7 +87,8 @@ func initializeSystemdHostWithRuntimeAttachmentRecovery(
 	if err != nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("%w: %v", ErrSystemdHostPlacementRequired, err)
 	}
-	if !placement.PlacementVerified || placement.ActivationAuthorized ||
+	if !placement.PlacementVerified || !placement.ControllersEnabled || placement.ActivationAuthorized ||
+		!hasRequiredSystemdControllers(placement.EnabledControllers) ||
 		placement.UnitName == "" || placement.ServiceRoot == "" ||
 		placement.HostControl == "" || placement.HostPID <= 0 {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, ErrSystemdHostPlacementRequired
@@ -86,4 +105,20 @@ func initializeSystemdHostWithRuntimeAttachmentRecovery(
 		return nil, containmentlinux.SystemdHostControlPlacement{}, err
 	}
 	return service, placement, nil
+}
+
+func hasRequiredSystemdControllers(controllers []string) bool {
+	required := map[string]struct{}{
+		"cpu": {}, "memory": {}, "pids": {}, "io": {},
+	}
+	if len(controllers) != len(required) {
+		return false
+	}
+	for _, controller := range controllers {
+		if _, ok := required[controller]; !ok {
+			return false
+		}
+		delete(required, controller)
+	}
+	return len(required) == 0
 }

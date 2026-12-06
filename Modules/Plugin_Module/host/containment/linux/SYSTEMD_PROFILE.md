@@ -117,9 +117,9 @@ a declaration that the profile is production-safe.
 
 ## Explicit non-goals of this phase
 
-This profile does not:
+This phase does not:
 
-- write cgroup control files or change ownership;
+- change cgroup ownership or permissions;
 - create a service unit or install a privileged broker;
 - launch or migrate processes;
 - prove exclusive ownership or effective delegated write authority;
@@ -150,6 +150,13 @@ startup sequence before this preflight can pass. This function does not perform
 that move and does not create or mutate cgroups.
 
 The returned structure is explicitly marked `PreflightOnly`; it never
-authorizes activation. The next implementation must add descriptor-relative,
-no-follow cgroup creation, controller propagation, rollback, and lifecycle
-cleanup, then prove those operations against a real delegated systemd fixture.
+authorizes activation. Host-control creation and Host self-placement are now
+separate verified startup operations. `EnableSystemdDelegatedControllers`
+then verifies the exact live systemd unit, confirms the Host is in
+`host-control`, checks the service root has no direct processes, checks the
+required controllers are available, enables only missing controllers through
+a no-follow descriptor-relative write, and reads back effective kernel state.
+It rechecks Host membership and systemd unit identity before returning. This
+operation does not configure runtime resource limits, create worker cgroups,
+change ownership, or authorize activation. A real delegated-systemd fixture
+and adversarial lifecycle tests remain required.
