@@ -50,11 +50,11 @@ func testLaunchRequest(t *testing.T, executable string, operationID, instanceID 
 }
 
 type recordingLaunchBoundary struct {
-	mu           sync.Mutex
-	closed        int
-	attached      bool
-	configureErr  error
-	attachErr     error
+	mu             sync.Mutex
+	closed         int
+	attached       bool
+	configureErr   error
+	attachErr      error
 	terminateCalls int
 }
 
