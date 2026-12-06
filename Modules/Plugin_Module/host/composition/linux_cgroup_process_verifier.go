@@ -20,12 +20,12 @@ var ErrLinuxProcessVerification = errors.New("Linux cgroup process verification 
 // before and after ProcessIdentityPort.Verify returned ProcessPresent. It is
 // deliberately not an activation authorization or an atomic placement proof.
 type LinuxCgroupProcessVerification struct {
-	BeforeMembership         linuxcontainment.Evidence
-	ProcessPresence          runtimeattachment.ProcessPresence
-	AfterMembership          linuxcontainment.Evidence
-	IdentityAndMembershipOK  bool
-	ReadOnly                 bool
-	ActivationAuthorized     bool
+	BeforeMembership        linuxcontainment.Evidence
+	ProcessPresence         runtimeattachment.ProcessPresence
+	AfterMembership         linuxcontainment.Evidence
+	IdentityAndMembershipOK bool
+	ReadOnly                bool
+	ActivationAuthorized    bool
 }
 
 // LinuxCgroupProcessVerifier correlates cgroup.procs snapshots with the exact
