@@ -10,8 +10,8 @@ import (
 
 type preparationBackend struct {
 	created bool
-	err error
-	calls int
+	err     error
+	calls   int
 }
 
 func (b *preparationBackend) Prepare(_ string, _ int) (bool, error) {
@@ -79,9 +79,9 @@ func TestPrepareSystemdHostControlHonorsCancellation(t *testing.T) {
 }
 
 type changingPlacementReader struct {
-	first SystemdUnitSnapshot
+	first  SystemdUnitSnapshot
 	second SystemdUnitSnapshot
-	calls int
+	calls  int
 }
 
 func (r *changingPlacementReader) ReadUnit(context.Context, string) (SystemdUnitSnapshot, error) {
