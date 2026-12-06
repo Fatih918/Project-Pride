@@ -27,7 +27,7 @@ systemd manager
             └── payload               # untrusted Plugin + descendants
 ```
 
-The exact layout must be reconciled with cgroup v2's no-internal-process rule.
+The path topology is checked by `ValidateCgroupV2Layout` before a future mutation layer may consume it. The validator requires `host-control` and `runtime-<generation>` to be distinct direct children of the service root; `bootstrap` and `payload-delegation` to be distinct direct children of the runtime root; and `payload` to be a direct child of the delegation boundary. It rejects relative, unclean, aliased, and incorrectly nested paths. This is structural preflight only: it does not inspect the live cgroup filesystem, prove ownership or delegated write access, place processes, or establish cleanup semantics.\n\nThe exact layout must be reconciled with cgroup v2's no-internal-process rule.
 The Host must not enable domain controllers in a non-root cgroup that still
 contains processes. The implementation must establish a valid control/leaf
 layout before enabling controllers or launching Bootstrap. It must not move
