@@ -114,6 +114,9 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	if hasBoundaryProvider {
 		boundary, boundaryErr := boundaryProvider.PrepareLaunchBoundary(ctx, request, launch)
 		if boundaryErr != nil || boundary == nil {
+			if boundary != nil {
+				_ = boundary.Close()
+			}
 			_ = listener.Close()
 			_ = a.preparation.ReleaseWorker(ctx, request.Identity)
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
@@ -124,12 +127,12 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	}
 	if err != nil {
 		_ = listener.Close()
+		_ = a.preparation.ReleaseWorker(ctx, request.Identity)
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 	if err := a.supervisor.Authenticate(ctx, request.OperationID, request.Identity, listener); err != nil {
-		// Release only a process record whose OS process is confirmed exited.
-		// Ambiguous/live workers remain owned by the supervisor for recovery.
-		_ = a.supervisor.Forget(request.Identity)
+		// Keep the process and boundary owned. Even if the worker has exited,
+		// Host cleanup must inspect fresh containment evidence before Forget.
 		return lifecycle.RuntimeInstance{}, classifyRuntimeError(err, lifecycle.RuntimeFailureHandshakeRejected)
 	}
 	select {
@@ -147,12 +150,9 @@ func (a *RuntimePortAdapter) Stop(ctx context.Context, request lifecycle.Runtime
 	if err := a.supervisor.GracefulShutdown(ctx, request); err != nil {
 		return domain.RuntimeObservationUnknown, err
 	}
-	if err := a.supervisor.Forget(request.Identity); err != nil {
-		return domain.RuntimeObservationUnknown, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
-	}
-	if err := a.preparation.ReleaseWorker(ctx, request.Identity); err != nil {
-		return domain.RuntimeObservationUnknown, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
-	}
+	// Keep the supervisor record, boundary handle, and prepared workspace until
+	// the Host cleanup coordinator verifies process absence and containment
+	// emptiness, then explicitly releases them.
 	return domain.RuntimeObservationStopped, nil
 }
 
@@ -163,12 +163,8 @@ func (a *RuntimePortAdapter) Terminate(ctx context.Context, request lifecycle.Ru
 	if err := a.supervisor.Terminate(ctx, request.Identity); err != nil {
 		return domain.RuntimeObservationUnknown, classifyRuntimeError(err, lifecycle.RuntimeFailureTerminationFailed)
 	}
-	if err := a.supervisor.Forget(request.Identity); err != nil {
-		return domain.RuntimeObservationUnknown, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
-	}
-	if err := a.preparation.ReleaseWorker(ctx, request.Identity); err != nil {
-		return domain.RuntimeObservationStopped, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureUnavailable, Retryable: true}
-	}
+	// The Host cleanup coordinator owns durable release after fresh containment
+	// evidence; do not close the boundary or remove its cgroup/workspace here.
 	return domain.RuntimeObservationStopped, nil
 }
 
