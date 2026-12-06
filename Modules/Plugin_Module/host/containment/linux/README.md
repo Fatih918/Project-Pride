@@ -178,3 +178,29 @@ disconnect callbacks and on the startup recovery coordinator before reconciling
 RELEASING records. Both live cleanup and restart recovery retain the attachment
 in RELEASING when revocation fails. This hook does not provision a cgroup or
 authorize runtime activation.
+
+
+## Provisioning and durable binding publication
+
+`CgroupBindingProvisioner` defines the Host-side transaction boundary between
+an OS-specific cgroup manager and the durable binding store. The manager
+receives a Host-generated runtime identity, operation ID, Host session, selected
+deployment mode, and monotonic generation; it never receives a cgroup path
+from Plugin input. It must create the complete boundary before returning,
+read back effective state in `Verify`, and implement generation-scoped,
+idempotent removal.
+
+The provisioner publishes a `READY` binding only after provisioning and
+verification both succeed. Existing `READY` bindings block a second
+provisioning attempt. Verification, cancellation, unsafe manager output, or
+binding-persistence failure triggers rollback through the same trusted manager.
+If rollback itself fails, the returned error preserves
+`ErrCgroupProvisioningRollback`; Host recovery must reconcile the orphaned
+generation before another launch can be authorized.
+
+This is an orchestration contract with deterministic fake-manager tests. It is
+not yet a concrete systemd or desktop cgroup manager: it does not create
+directories, delegate controllers, set resource limits, configure payload
+identity isolation, or prove cleanup after Host death. The desktop broker and
+systemd provisioning adapter remain separate implementation gates. Runtime
+activation remains deny-by-default.
