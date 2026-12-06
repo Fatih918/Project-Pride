@@ -27,8 +27,28 @@ systemd manager
             └── payload               # untrusted Plugin + descendants
 ```
 
-The path topology is checked by `ValidateCgroupV2Layout` before a future mutation layer may consume it. The validator requires `host-control` and `runtime-<generation>` to be distinct direct children of the service root; `bootstrap` and `payload-delegation` to be distinct direct children of the runtime root; and `payload` to be a direct child of the delegation boundary. It rejects relative, unclean, aliased, and incorrectly nested paths. This is structural preflight only: it does not inspect the live cgroup filesystem, prove ownership or delegated write access, place processes, or establish cleanup semantics.\n\nThe exact layout must be reconciled with cgroup v2's no-internal-process rule.
-The Host must not enable domain controllers in a non-root cgroup that still
+`ValidateCgroupV2Layout` checks only the clean absolute path topology:
+`host-control` and `runtime-<generation>` must be distinct direct children
+of the service root; `bootstrap` and `payload-delegation` must be distinct
+direct children of the runtime root; and `payload` must be a direct child of
+the delegation boundary. This is structural preflight, not live-state evidence.
+
+`InspectCgroupV2Layout` adds read-only observations from the supplied cgroup
+filesystem: directory presence, cgroup type, direct process counts,
+`cgroup.events` populated state, and enabled subtree controllers. It reports
+whether the service root, runtime root, and payload-delegation boundary appear
+to have no direct processes in the sampled state, and whether required
+controllers appear enabled at the three parent boundaries.
+
+These observations are point-in-time and non-atomic. A process can move or a
+cgroup can change between reads. The inspector does not prove ownership,
+exclusive write authority, race-free placement, payload inaccessibility, or
+cleanup after Host death. It is diagnostic only and never authorizes runtime
+activation. Missing or unreadable evidence remains unknown; known missing
+controllers are reported unavailable.
+
+The exact layout must also satisfy cgroup v2's no-internal-process rule. The
+Host must not enable domain controllers in a non-root cgroup that still
 contains processes. The implementation must establish a valid control/leaf
 layout before enabling controllers or launching Bootstrap. It must not move
 processes after untrusted code starts.
@@ -63,6 +83,7 @@ adversarial tests.
 `EvaluateSystemdFeasibility` combines read-only cgroup discovery with
 independently supplied, trusted service-manager evidence. It classifies each
 requirement as:
+
 - `ready-for-implementation`: all listed facts have been verified;
 - `blocked`: at least one requirement is known to be unavailable;
 - `insufficient-evidence`: at least one requirement remains unknown.
@@ -90,10 +111,12 @@ a declaration that the profile is production-safe.
 ## Explicit non-goals of this phase
 
 This profile does not:
+
 - write cgroup control files or change ownership;
 - create a service unit or install a privileged broker;
 - launch or migrate processes;
-- implement a systemd D-Bus client;
+- prove exclusive ownership or effective delegated write authority;
+- prove Host-death cleanup or payload control isolation;
 - approve desktop mode;
 - authorize Plugin activation.
 
