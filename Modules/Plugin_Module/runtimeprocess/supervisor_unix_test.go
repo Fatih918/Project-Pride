@@ -4,9 +4,9 @@ package runtimeprocess
 
 import (
 	"context"
-	"errors"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,7 +48,6 @@ func testLaunchRequest(t *testing.T, executable string, operationID, instanceID 
 		IPCEndpoint:      filepath.Join(t.TempDir(), "worker.sock"),
 	}
 }
-
 
 type recordingLaunchBoundary struct {
 	mu           sync.Mutex
@@ -122,7 +121,6 @@ func TestSupervisorLaunchWithBoundaryRetainsBoundaryUntilForget(t *testing.T) {
 		t.Fatalf("boundary Close() calls after Forget = %d, want 1", closed)
 	}
 }
-
 
 func TestSupervisorLaunchWithBoundaryClosesBoundaryWhenConfigureFails(t *testing.T) {
 	executable, err := exec.LookPath("true")
