@@ -17,8 +17,14 @@ and systemd unit D-Bus properties). It must not parse a unit file and treat
 configured values as effective runtime state. It must not accept unit names or
 property values from Plugin metadata or runtime requests.
 
-This phase defines the interface and evidence mapping only. It does not yet
-provide a D-Bus transport implementation. No new systemd dependency is added.
+This phase includes a read-only system-bus D-Bus adapter. It connects only to
+`/run/dbus/system_bus_socket`, deliberately ignores `DBUS_SYSTEM_BUS_ADDRESS`,
+resolves the systemd well-known name to a unique owner, performs all manager
+calls against that owner, and verifies the owner remains unchanged after the
+property reads. It reads `Id`, `ControlGroup`, and `ActiveState` from the Unit
+interface, plus `Delegate` and `DelegateControllers` from the Service interface.
+Missing properties, wrong D-Bus types, duplicate/empty controller entries, and
+manager-owner changes fail closed. The adapter uses `github.com/godbus/dbus/v5`.
 
 ## Deliberately unknown evidence
 
@@ -36,8 +42,8 @@ Those facts remain `unknown`. In particular, `Delegate=true` and a complete
 
 ## Next implementation gate
 
-Implement a system-bus reader that obtains the declared properties from the
-manager, verifies manager identity and property types, and fails closed on
-missing or malformed values. Then add Linux integration tests against the
-minimum supported systemd/kernel baseline, including Host termination and
-nested-cgroup cleanup. The runtime activation authorizer remains deny-by-default.
+The adapter is covered by deterministic tests using a fake D-Bus client. The
+remaining gate is Linux integration testing against the minimum supported
+systemd/kernel baseline, including actual system-bus property behavior, Host
+termination, and nested-cgroup cleanup. The runtime activation authorizer
+remains deny-by-default.
