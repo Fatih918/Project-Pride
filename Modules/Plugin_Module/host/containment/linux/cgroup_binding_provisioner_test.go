@@ -70,6 +70,11 @@ func validProvisionRequest() CgroupProvisionRequest {
 		}},
 		OperationID: "operation-1", HostSessionID: "host-session-1",
 		DeploymentMode: DeploymentDesktop,
+		ResourceLimits: CgroupResourceLimits{
+			CPUQuotaMicros: 50000, CPUPeriodMicros: 100000,
+			MemoryMaxBytes: 536870912, PIDsMax: 128,
+			IODevices: []CgroupIODeviceLimit{{Major: 8, Minor: 0, RBPS: 10485760, WBPS: 10485760}},
+		},
 	}
 }
 
@@ -171,5 +176,19 @@ func TestCgroupBindingProvisionerReportsRollbackFailure(t *testing.T) {
 	_, err := provisioner.ProvisionAndBind(context.Background(), validProvisionRequest())
 	if !errors.Is(err, ErrCgroupProvisioningRollback) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCgroupProvisionRequestRequiresTrustedResourceLimits(t *testing.T) {
+	request := validProvisionRequest()
+	request.ResourceLimits = CgroupResourceLimits{}
+	if !errors.Is(request.Validate(), ErrCgroupProvisioningInvalid) {
+		t.Fatalf("request validation error = %v, want ErrCgroupProvisioningInvalid", request.Validate())
+	}
+	request = validProvisionRequest()
+	request.ResourceLimits.IODevices[0].Major = 0
+	request.ResourceLimits.IODevices[0].Minor = 0
+	if request.Validate() == nil {
+		t.Fatal("request accepted an invalid IO device identity")
 	}
 }

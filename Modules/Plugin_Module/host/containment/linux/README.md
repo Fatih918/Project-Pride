@@ -198,12 +198,12 @@ If rollback itself fails, the returned error preserves
 `ErrCgroupProvisioningRollback`; Host recovery must reconcile the orphaned
 generation before another launch can be authorized.
 
-This is an orchestration contract with deterministic fake-manager tests. It is
-not yet a concrete systemd or desktop cgroup manager: it does not create
-directories, delegate controllers, set resource limits, configure payload
-identity isolation, or prove cleanup after Host death. The desktop broker and
-systemd provisioning adapter remain separate implementation gates. Runtime
-activation remains deny-by-default.
+This is an orchestration contract with deterministic fake-manager tests. A
+concrete systemd-service manager is now implemented separately: it creates a
+generation-scoped runtime topology and applies trusted resource limits. The
+desktop broker remains an interface-only implementation gate. Neither manager
+path currently configures payload identity isolation or proves cleanup after
+Host death. Runtime activation remains deny-by-default.
 
 
 ## systemd delegated controller enablement
@@ -226,3 +226,45 @@ This is idempotent and fail-closed. It does not set resource limits, create
 runtime cgroups, alter ownership, implement the desktop authority, or approve
 runtime activation. The returned controller evidence is a startup prerequisite
 only; activation remains deny-by-default.
+
+
+## systemd runtime cgroup provisioning and resource limits
+
+`SystemdCgroupProvisioningManager` is the first concrete implementation of
+`CgroupProvisioningManager`, scoped to the `systemd-service` deployment mode.
+It requires the exact active delegated unit, all four delegated controllers,
+and a live `/proc/self/cgroup` observation proving that the current Host is
+inside that unit's `host-control` child before it mutates the service subtree.
+
+For each runtime generation, the manager derives an opaque deterministic
+runtime directory name from the Host-owned instance, operation, generation,
+and Host-session identifiers. It creates this topology as a sibling of
+`host-control`:
+
+- `runtime-root/` — Host-owned outer resource boundary
+- `runtime-root/bootstrap/` — pre-execution Bootstrap launch boundary
+- `runtime-root/payload-delegation/` — reserved Bootstrap delegation boundary
+- `runtime-root/payload-delegation/payload/` — payload boundary
+
+The manager applies trusted Host-configured `cpu.max`, `memory.max`,
+`pids.max`, and per-device `io.max` limits at `runtime-root`. These are
+hierarchical ceilings shared by the runtime subtree, not independent per-child
+quotas. Resource policy is mandatory and must be supplied by trusted Host
+composition; this package does not invent defaults or accept policy from Plugin
+input. IO limits identify block devices by kernel major/minor numbers.
+
+Provisioning uses descriptor-relative `mkdirat` and `openat` with
+`O_NOFOLLOW`. Verification reads back effective kernel values, checks domain
+cgroup types and empty subtree state, and requires a writable `cgroup.kill`
+on Bootstrap before the durable READY binding can be published. The exact
+systemd unit identity is re-read after provisioning and verification.
+Generation-scoped rollback removes only the known topology and refuses to
+remove populated cgroups.
+
+This implementation deliberately does not change cgroup ownership or
+permissions, enable additional controllers below runtime-root, delegate
+payload controls to Bootstrap, or launch/migrate a process. It also does not
+implement the desktop broker, owner-death cleanup, resource-policy sourcing,
+or end-to-end runtime activation. The activation authorizer remains
+deny-by-default; the next gates are payload delegation/authority isolation and
+owner-death cleanup proof.

@@ -27,6 +27,7 @@ type CgroupProvisionRequest struct {
 	Generation     int64
 	DeploymentMode DeploymentMode
 	ManagerUnit    string
+	ResourceLimits CgroupResourceLimits
 }
 
 func (r CgroupProvisionRequest) Validate() error {
@@ -34,7 +35,8 @@ func (r CgroupProvisionRequest) Validate() error {
 		strings.TrimSpace(r.OperationID) == "" || len(r.OperationID) > 128 ||
 		strings.TrimSpace(r.HostSessionID) == "" || len(r.HostSessionID) > 128 ||
 		r.Generation < 0 ||
-		(r.DeploymentMode != DeploymentSystemdService && r.DeploymentMode != DeploymentDesktop) {
+		(r.DeploymentMode != DeploymentSystemdService && r.DeploymentMode != DeploymentDesktop) ||
+		r.ResourceLimits.Validate() != nil {
 		return ErrCgroupProvisioningInvalid
 	}
 	if r.DeploymentMode == DeploymentSystemdService {
