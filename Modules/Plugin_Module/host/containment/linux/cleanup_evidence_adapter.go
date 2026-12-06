@@ -5,7 +5,8 @@ package linux
 import (
 	"context"
 	"errors"
-	"io/fs"\n\t"time"
+	"io/fs"
+\t"time"
 
 	"pride-plugin-module/host/runtimeattachment"
 )
