@@ -19,6 +19,8 @@ func verifiedSystemdPlacement() containmentlinux.SystemdHostControlPlacement {
 		HostControl:          "/sys/fs/cgroup/system.slice/pride-host.service/host-control",
 		HostPID:              1234,
 		PlacementVerified:    true,
+		ControllersEnabled:   true,
+		EnabledControllers:   []string{"cpu", "memory", "pids", "io"},
 		ActivationAuthorized: false,
 	}
 }
@@ -108,6 +110,8 @@ func TestSystemdStartupFailsClosedWhenPlacementFails(t *testing.T) {
 func TestSystemdStartupRejectsUnverifiedOrAuthorizingPlacement(t *testing.T) {
 	for _, mutate := range []func(*containmentlinux.SystemdHostControlPlacement){
 		func(p *containmentlinux.SystemdHostControlPlacement) { p.PlacementVerified = false },
+		func(p *containmentlinux.SystemdHostControlPlacement) { p.ControllersEnabled = false },
+		func(p *containmentlinux.SystemdHostControlPlacement) { p.EnabledControllers = nil },
 		func(p *containmentlinux.SystemdHostControlPlacement) { p.ActivationAuthorized = true },
 		func(p *containmentlinux.SystemdHostControlPlacement) { p.HostPID = 0 },
 	} {
