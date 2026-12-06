@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"pride-plugin-module/domain"
+	"pride-plugin-module/host/runtimeattachment"
+
 	linuxcontainment "pride-plugin-module/host/containment/linux"
 	"pride-plugin-module/lifecycle"
 )
