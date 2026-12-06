@@ -77,7 +77,7 @@ func TestAttachmentRecoveryReleasesOnlyVerifiedAbsentProcess(t *testing.T) {
 	record := releasingTestRecord(t, repo)
 	port := &recoveryIdentityPort{presence: ProcessAbsent}
 	containment := &recoveryContainmentPort{snapshot: emptyContainmentSnapshot()}
-\trecovery, err := NewAttachmentRecovery(repo, port, containment)
+	recovery, err := NewAttachmentRecovery(repo, port, containment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,9 +93,9 @@ func TestAttachmentRecoveryReleasesOnlyVerifiedAbsentProcess(t *testing.T) {
 		t.Fatalf("recovered record = state %s revision %d", got.State, got.Revision)
 	}
 	if containment.calls != 1 {
-\t\tt.Fatalf("containment evidence calls = %d, want 1", containment.calls)
-\t}
-\tif port.calls != 1 || port.locator != record.Process {
+		t.Fatalf("containment evidence calls = %d, want 1", containment.calls)
+	}
+	if port.calls != 1 || port.locator != record.Process {
 		t.Fatalf("identity verification did not use exact persisted locator: calls=%d locator=%#v", port.calls, port.locator)
 	}
 }
