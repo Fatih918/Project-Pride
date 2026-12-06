@@ -309,9 +309,9 @@ func TestSystemdLinuxWorkerPreparationDoesNotReleaseAnotherOperationsWorkspace(t
 	previous := CgroupBinding{
 		Identity: request.Identity, OperationID: "previous-operation", HostSessionID: "host-session-1",
 		Generation: 1, Revision: 1, DeploymentMode: DeploymentSystemdService,
-		ManagerUnit: "pride-host.service",
+		ManagerUnit:  "pride-host.service",
 		RelativePath: "system.slice/pride-host.service/runtime-old/bootstrap",
-		State: CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		State:        CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	store := &provisionerTestStore{latest: previous, has: true}
 	manager := &provisionerTestManager{}
