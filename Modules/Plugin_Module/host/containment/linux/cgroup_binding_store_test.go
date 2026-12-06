@@ -269,3 +269,26 @@ func TestResolverRejectsMissingRevokedAndWrongDeploymentBindings(t *testing.T) {
 		t.Fatalf("wrong deployment binding error=%v", err)
 	}
 }
+
+
+func TestResolverRejectsBindingFromPreviousHostSession(t *testing.T) {
+	store := newTestBindingStore(t)
+	binding := validTestBinding(DeploymentSystemdService)
+	if err := store.Create(context.Background(), binding); err != nil {
+		t.Fatal(err)
+	}
+	reader := &bindingTestSystemdReader{snapshot: SystemdUnitSnapshot{
+		Name: binding.ManagerUnit, ControlGroup: "/system.slice/pride-host.service",
+		ActiveState: "active", Delegate: true,
+		DelegateControllers: []string{"cpu", "memory", "pids", "io"},
+	}}
+	resolver, err := NewSQLiteBootstrapCgroupPathResolver(
+		store, DeploymentSystemdService, "/sys/fs/cgroup", "new-host-session", reader, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolver.ResolveBootstrapCgroupPath(context.Background(), validTestStartRequest()); !errors.Is(err, ErrCgroupBindingNotAuthorized) {
+		t.Fatalf("previous Host session binding error = %v, want fail closed", err)
+	}
+}
