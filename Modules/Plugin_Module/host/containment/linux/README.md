@@ -255,11 +255,11 @@ input. IO limits identify block devices by kernel major/minor numbers.
 
 Provisioning uses descriptor-relative `mkdirat` and `openat` with
 `O_NOFOLLOW`. Verification reads back effective kernel values, checks domain
-cgroup types and empty subtree state, and requires a writable `cgroup.kill`
-on Bootstrap before the durable READY binding can be published. The exact
-systemd unit identity is re-read after provisioning and verification.
-Generation-scoped rollback removes only the known topology and refuses to
-remove populated cgroups.
+cgroup types and empty subtree state, and requires writable `cgroup.kill`
+controls on both runtime-root and Bootstrap before the durable READY binding
+can be published. The exact systemd unit identity is re-read after provisioning
+and verification. Generation-scoped removal writes only to that runtime-root's
+`cgroup.kill`, waits for recursive emptiness, and removes only the known topology.
 
 This implementation deliberately does not change cgroup ownership or
 permissions, enable additional controllers below runtime-root, delegate
