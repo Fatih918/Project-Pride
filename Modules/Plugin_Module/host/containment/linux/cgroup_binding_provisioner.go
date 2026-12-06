@@ -96,9 +96,33 @@ func (p *CgroupBindingProvisioner) ProvisionAndBind(ctx context.Context, request
 	generation := int64(1)
 	previous, err := p.store.GetLatest(ctx, request.Identity.InstanceID)
 	if err == nil {
-		if previous.Validate() != nil || previous.State == CgroupBindingReady ||
-			(previous.State == CgroupBindingRevoked && !previous.Removed) {
+		if previous.Validate() != nil || previous.State == CgroupBindingReady {
 			return CgroupBinding{}, ErrCgroupProvisioningConflict
+		}
+		if previous.State == CgroupBindingRevoked && !previous.Removed {
+			previousRequest := CgroupProvisionRequest{
+				Identity: previous.Identity, OperationID: previous.OperationID,
+				HostSessionID: previous.HostSessionID, Generation: previous.Generation,
+				DeploymentMode: previous.DeploymentMode, ManagerUnit: previous.ManagerUnit,
+			}
+			previousCgroup := ProvisionedCgroup{
+				RelativePath: previous.RelativePath, ManagerUnit: previous.ManagerUnit,
+			}
+			if err := p.manager.Remove(ctx, previousRequest, previousCgroup); err != nil {
+				return CgroupBinding{}, fmt.Errorf("%w: previous generation removal failed: %v",
+					ErrCgroupProvisioningConflict, err)
+			}
+			if err := p.store.MarkRemoved(ctx, previous.Identity.InstanceID, previous.Generation, previous.Revision); err != nil {
+				latest, readErr := p.store.GetLatest(ctx, previous.Identity.InstanceID)
+				if readErr != nil || latest.Generation != previous.Generation ||
+					latest.State != CgroupBindingRevoked || !latest.Removed {
+					return CgroupBinding{}, errors.Join(ErrCgroupProvisioningConflict, err)
+				}
+				previous = latest
+			} else {
+				previous.Removed = true
+				previous.Revision++
+			}
 		}
 		generation = previous.Generation + 1
 	} else if !errors.Is(err, ErrCgroupBindingMissing) {
