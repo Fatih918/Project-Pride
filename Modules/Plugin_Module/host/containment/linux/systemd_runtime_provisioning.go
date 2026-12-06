@@ -49,7 +49,8 @@ func (l CgroupResourceLimits) Validate() error {
 	seen := make(map[[2]uint32]struct{}, len(l.IODevices))
 	for _, device := range l.IODevices {
 		key := [2]uint32{device.Major, device.Minor}
-		if _, ok := seen[key]; ok || (device.RBPS == 0 && device.WBPS == 0 && device.RIOPS == 0 && device.WIOPS == 0) {
+		if _, ok := seen[key]; ok || (device.Major == 0 && device.Minor == 0) ||
+			(device.RBPS == 0 && device.WBPS == 0 && device.RIOPS == 0 && device.WIOPS == 0) {
 			return ErrSystemdRuntimeCgroupProvisioning
 		}
 		seen[key] = struct{}{}
@@ -137,6 +138,9 @@ func (m *SystemdCgroupProvisioningManager) Remove(ctx context.Context, request C
 		request.DeploymentMode != DeploymentSystemdService || provisioned.ManagerUnit != request.ManagerUnit ||
 		!validCgroupRelativePath(provisioned.RelativePath) {
 		return ErrSystemdRuntimeCgroupProvisioning
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	unit, err := m.reader.ReadUnit(ctx, request.ManagerUnit)
 	if err != nil || !validDelegatedRuntimeUnit(unit, request.ManagerUnit) {
