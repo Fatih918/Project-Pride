@@ -141,7 +141,7 @@ func (m *SystemdCgroupProvisioningManager) Verify(ctx context.Context, request C
 
 func (m *SystemdCgroupProvisioningManager) Remove(ctx context.Context, request CgroupProvisionRequest, provisioned ProvisionedCgroup) error {
 	if m == nil || m.reader == nil || m.backend == nil || ctx == nil || request.Validate() != nil ||
-		request.DeploymentMode != DeploymentSystemdService || provisioned.ManagerUnit != request.ManagerUnit ||
+		request.Generation < 1 || request.DeploymentMode != DeploymentSystemdService || provisioned.ManagerUnit != request.ManagerUnit ||
 		!validCgroupRelativePath(provisioned.RelativePath) {
 		return ErrSystemdRuntimeCgroupProvisioning
 	}
@@ -161,7 +161,7 @@ func (m *SystemdCgroupProvisioningManager) Remove(ctx context.Context, request C
 }
 
 func (m *SystemdCgroupProvisioningManager) validateRequest(ctx context.Context, request CgroupProvisionRequest) error {
-	if m == nil || ctx == nil || request.Validate() != nil ||
+	if m == nil || ctx == nil || request.Validate() != nil || request.Generation < 1 ||
 		request.DeploymentMode != DeploymentSystemdService ||
 		request.ResourceLimits.Validate() != nil {
 		return ErrSystemdRuntimeCgroupProvisioning
@@ -238,6 +238,9 @@ func (osSystemdRuntimeCgroupBackend) Provision(serviceRoot, runtimeName, hostCon
 	if err := verifyHostOnlyInChild(serviceFD, hostControl, hostPID); err != nil {
 		return err
 	}
+	if err := verifyRequiredSubtreeControllers(serviceFD); err != nil {
+		return err
+	}
 	if err := mkdirCgroupChild(serviceFD, runtimeName); err != nil {
 		return err
 	}
@@ -283,6 +286,9 @@ func (osSystemdRuntimeCgroupBackend) Verify(serviceRoot, runtimeName, hostContro
 		return err
 	}
 	if err := verifyHostOnlyInChild(serviceFD, hostControl, hostPID); err != nil {
+		return err
+	}
+	if err := verifyRequiredSubtreeControllers(serviceFD); err != nil {
 		return err
 	}
 	runtimeFD, err := openCgroupChild(serviceFD, runtimeName)
@@ -404,6 +410,23 @@ func verifyCgroupEmpty(fd int) error {
 	populated, err := parseCgroupPopulated(events)
 	if err != nil || populated != 0 {
 		return errors.New("cgroup subtree is populated or unknown")
+	}
+	return nil
+}
+
+func verifyRequiredSubtreeControllers(serviceFD int) error {
+	contents, err := readCgroupFile(serviceFD, "cgroup.subtree_control")
+	if err != nil {
+		return fmt.Errorf("read delegated service-root subtree controllers: %w", err)
+	}
+	enabled, err := parseControllerSet(contents, true)
+	if err != nil {
+		return fmt.Errorf("parse delegated service-root subtree controllers: %w", err)
+	}
+	for _, controller := range requiredControllers {
+		if _, ok := enabled[controller]; !ok {
+			return fmt.Errorf("delegated service root does not expose controller %s", controller)
+		}
 	}
 	return nil
 }
