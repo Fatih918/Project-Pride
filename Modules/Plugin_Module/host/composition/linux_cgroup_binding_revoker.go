@@ -24,16 +24,12 @@ type LinuxCgroupBindingRevoker struct {
 
 func NewLinuxCgroupBindingRevoker(
 	store linuxcontainment.CgroupBindingStore,
-	manager ...linuxcontainment.CgroupProvisioningManager,
+	manager linuxcontainment.CgroupProvisioningManager,
 ) (*LinuxCgroupBindingRevoker, error) {
-	if store == nil || len(manager) > 1 || (len(manager) == 1 && manager[0] == nil) {
+	if store == nil || manager == nil {
 		return nil, runtimeattachment.ErrInvalidRecord
 	}
-	revoker := &LinuxCgroupBindingRevoker{store: store}
-	if len(manager) == 1 {
-		revoker.manager = manager[0]
-	}
-	return revoker, nil
+	return &LinuxCgroupBindingRevoker{store: store, manager: manager}, nil
 }
 
 // RevokeAfterContainmentEmpty revokes only the latest binding for this exact
@@ -89,8 +85,11 @@ func (r *LinuxCgroupBindingRevoker) RevokeAfterContainmentEmpty(
 	default:
 		return ErrLinuxCgroupBindingAttachmentMismatch
 	}
-	if binding.Removed || r.manager == nil {
+	if binding.Removed {
 		return nil
+	}
+	if r.manager == nil {
+		return ErrLinuxCgroupBindingAttachmentMismatch
 	}
 	request := linuxcontainment.CgroupProvisionRequest{
 		Identity: binding.Identity, OperationID: binding.OperationID,
