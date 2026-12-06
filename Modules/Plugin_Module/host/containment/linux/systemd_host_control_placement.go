@@ -33,9 +33,10 @@ type hostControlPlacementBackend interface {
 }
 
 // PlaceCurrentHostInSystemdControl moves the current Host process from the
-// exact delegated service root into its pre-created host-control child. The
-// child must exist before this call. The operation is idempotent and fails
-// closed: it never creates cgroups, enables controllers, or moves other PIDs.
+// exact delegated service root into its host-control child. Call
+// PrepareSystemdHostControl first so the child exists and has been verified.
+// The operation is idempotent and fails closed: it never creates cgroups,
+// enables controllers, or moves other PIDs.
 //
 // Host composition must call this before enabling domain controllers or
 // constructing/starting any Bootstrap or Plugin worker.

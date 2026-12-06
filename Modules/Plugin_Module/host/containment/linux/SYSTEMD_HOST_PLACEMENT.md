@@ -9,9 +9,9 @@ Bootstrap/Plugin worker is constructed or started.
 1. systemd starts the exact delegated Host service.
 2. Trusted unit-reader obtains live Id, ControlGroup, ActiveState, Delegate,
    and DelegateControllers properties.
-3. The Host verifies its current cgroup is exactly the service root.
-4. A trusted service setup step has already created the empty host-control
-   domain child.
+3. The Host creates or verifies the empty host-control domain child using
+   descriptor-relative mkdir/open operations with no symlink following.
+4. The Host verifies its current cgroup is exactly the service root.
 5. The Host moves its own PID into host-control through that child's
    cgroup.procs.
 6. The Host verifies its PID is present in host-control and the service root
@@ -19,9 +19,9 @@ Bootstrap/Plugin worker is constructed or started.
 7. Only then may the Host enable domain controllers and provision runtime
    boundaries. The read-only provisioning preflight runs after this sequence.
 
-The Host-control child must be pre-created by trusted service setup. This
-function does not create or delete cgroups, enable controllers, alter ownership,
-or move any other process.
+The preparation step creates only the fixed direct child named
+`host-control`; it does not accept a path from Plugin or runtime input. It
+does not enable controllers, alter ownership, or move any process.
 
 ## Safety behavior
 

@@ -6,13 +6,15 @@ The Plugin module now exposes a dedicated Linux startup entry point:
 It enforces this order:
 
 1. Caller acquires and retains `startup.RecoveryLock`.
-2. The function verifies/moves the current Host PID into the pre-created
-   systemd `host-control` cgroup using the live systemd manager reader.
-3. Only after verified placement does it run installation recovery.
-4. It then runs lifecycle recovery.
-5. It reconciles runtime attachments.
-6. It reconciles persisted runtime state.
-7. It finally constructs and returns Plugin discovery.
+2. The function creates or verifies the direct `host-control` child through
+   the delegated cgroup directory, without following symlinks.
+3. It moves the current Host PID into `host-control` using live systemd
+   manager evidence.
+4. Only after verified placement does it run installation recovery.
+5. It then runs lifecycle recovery.
+6. It reconciles runtime attachments.
+7. It reconciles persisted runtime state.
+8. It finally constructs and returns Plugin discovery.
 
 Any placement failure, incomplete placement result, or activation-authorizing
 placement result aborts startup before Plugin recovery or discovery. The
@@ -23,8 +25,9 @@ worker activation.
 
 - Hold the cross-process RecoveryLock for the complete subsystem lifetime.
 - Use the exact systemd service unit name from trusted Host configuration.
-- Ensure trusted systemd setup has pre-created the empty `host-control`
-  domain child before starting the Host.
+- The active delegated unit must permit the Host to create one direct child
+  cgroup. The Host creates or verifies the empty `host-control` domain child
+  before moving itself; it does not enable controllers at this stage.
 - Call this entry point instead of the generic
   `InitializeWithRuntimeAttachmentRecovery` for systemd-service mode.
 - Do not use this entry point for desktop mode. Desktop requires its own

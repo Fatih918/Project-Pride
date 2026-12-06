@@ -15,13 +15,14 @@ import (
 var ErrSystemdHostPlacementRequired = errors.New("verified systemd Host placement is required before Plugin startup")
 
 // InitializeSystemdHostWithRuntimeAttachmentRecovery is the Linux
-// systemd-service startup entry point. It places the current Host process in
-// host-control before any Plugin recovery/reconciliation or discovery service
-// is initialized.
+// systemd-service startup entry point. It safely creates or verifies the
+// host-control child, then places the current Host process there before any
+// Plugin recovery/reconciliation or discovery service is initialized.
 //
 // The caller must already hold startup.RecoveryLock for the complete Plugin
-// subsystem lifetime. The systemd unit setup must pre-create host-control.
-// This function is systemd-service only; desktop mode must use a distinct
+// subsystem lifetime. The active systemd unit must delegate the required
+// controllers and permit the Host to create one child cgroup in its service
+// subtree. This function is systemd-service only; desktop mode must use a distinct
 // trusted placement authority.
 func InitializeSystemdHostWithRuntimeAttachmentRecovery(
 	ctx context.Context,
@@ -37,6 +38,9 @@ func InitializeSystemdHostWithRuntimeAttachmentRecovery(
 		ctx, installationRecoverer, lifecycleRecoverer, attachmentRecoverer,
 		runtimeReconciler, repository,
 		func(ctx context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+			if _, err := containmentlinux.PrepareSystemdHostControl(ctx, reader, unitName); err != nil {
+				return containmentlinux.SystemdHostControlPlacement{}, err
+			}
 			return containmentlinux.PlaceCurrentHostInSystemdControl(ctx, reader, unitName)
 		},
 	)
