@@ -74,4 +74,4 @@ func (r *LinuxCgroupBindingRevoker) RevokeAfterContainmentEmpty(
 	}
 }
 
-var _ RuntimeContainmentBindingRevoker = (*LinuxCgroupBindingRevoker)(nil)
+var _ runtimeattachment.ContainmentBindingRevoker = (*LinuxCgroupBindingRevoker)(nil)
