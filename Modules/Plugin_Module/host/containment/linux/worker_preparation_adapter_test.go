@@ -270,3 +270,30 @@ func TestSystemdRuntimeStartProvisioningPublishesBindingConsumedByLaunchResolver
 		t.Fatalf("systemd manager reads = %d, want 1", reader.calls)
 	}
 }
+
+func TestSystemdLinuxWorkerPreparationMarksRollbackFailureAsUncertain(t *testing.T) {
+	store := &provisionerTestStore{}
+	manager := &provisionerTestManager{
+		result: ProvisionedCgroup{
+			RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
+			ManagerUnit: "pride-host.service",
+		},
+		verifyErr: errors.New("kernel read-back failed"),
+		removeErr: errors.New("rollback could not remove partial cgroup"),
+	}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+	adapter, err := NewSystemdLinuxWorkerPreparationAdapter(
+		&testWorkerPreparation{}, &testBootstrapCgroupResolver{}, provisioner, validSystemdProvisioningPolicy(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = adapter.PrepareWorker(context.Background(), validLinuxStartRequest())
+	if !errors.Is(err, ErrCgroupProvisioningRollback) ||
+		!errors.Is(err, runtimeprocess.ErrWorkerPreparationCleanupUncertain) {
+		t.Fatalf("PrepareWorker() error = %v, want uncertain rollback classification", err)
+	}
+	if store.has {
+		t.Fatal("failed provisioning rollback must not publish a READY binding")
+	}
+}
