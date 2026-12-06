@@ -51,9 +51,11 @@ func testLaunchRequest(t *testing.T, executable string, operationID, instanceID 
 
 type recordingLaunchBoundary struct {
 	mu           sync.Mutex
-	closed       int
-	attached     bool
-	configureErr error
+	closed        int
+	attached      bool
+	configureErr  error
+	attachErr     error
+	terminateCalls int
 }
 
 func (b *recordingLaunchBoundary) Configure(command *exec.Cmd) error {
@@ -71,10 +73,15 @@ func (b *recordingLaunchBoundary) Attach(command *exec.Cmd) error {
 	b.mu.Lock()
 	b.attached = true
 	b.mu.Unlock()
-	return nil
+	return b.attachErr
 }
 
-func (*recordingLaunchBoundary) Terminate() error { return nil }
+func (b *recordingLaunchBoundary) Terminate() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.terminateCalls++
+	return nil
+}
 
 func (b *recordingLaunchBoundary) Close() error {
 	b.mu.Lock()
@@ -270,5 +277,27 @@ func TestSupervisorTerminatesOwnedProcessGroupAndBoundsOutput(t *testing.T) {
 	}
 	if err := supervisor.Forget(request.Identity); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSupervisorTerminatesCgroupWhenPostStartAttachmentVerificationFails(t *testing.T) {
+	executable, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true executable unavailable: %v", err)
+	}
+	attachErr := errors.New("post-start cgroup membership verification failed")
+	boundary := &recordingLaunchBoundary{attachErr: attachErr}
+	supervisor := NewSupervisor()
+	request := testLaunchRequest(t, executable, "operation-boundary-attach-failure", "instance-boundary-attach-failure")
+	if _, err := supervisor.LaunchWithBoundary(context.Background(), request, boundary); !errors.Is(err, attachErr) {
+		t.Fatalf("LaunchWithBoundary() error = %v, want attach error", err)
+	}
+	attached, closed := boundary.state()
+	if !attached || closed != 1 || boundary.terminateCalls != 1 {
+		t.Fatalf("boundary state attached=%v closed=%d terminate calls=%d, want true/1/1",
+			attached, closed, boundary.terminateCalls)
+	}
+	if _, exists := supervisor.processes[request.Identity]; exists {
+		t.Fatal("failed attachment process was registered as owned")
 	}
 }
