@@ -162,7 +162,7 @@ func TestSystemdDBusUnitReaderRejectsMalformedProperties(t *testing.T) {
 
 func TestSystemdDBusUnitReaderRejectsMissingServiceProperties(t *testing.T) {
 	client := validSystemdDBusClient()
-	client.servicePropsErr = errors.New("unknown interface")
+	client.serviceErr = errors.New("unknown interface")
 
 	_, err := (&SystemdDBusUnitReader{client: client}).ReadUnit(context.Background(), "pride-host.service")
 	if err == nil {
