@@ -161,6 +161,44 @@ func TestTerminateAllTerminatesButRetainsBoundaryUntilExplicitForget(t *testing.
 	}
 }
 
+
+type failingCloseBoundary struct {
+	closeErr error
+	closed   int
+}
+
+func (*failingCloseBoundary) Terminate() error { return nil }
+func (b *failingCloseBoundary) Close() error {
+	b.closed++
+	return b.closeErr
+}
+
+func TestForgetRetainsOwnershipWhenBoundaryCloseFails(t *testing.T) {
+	identity := terminationTestIdentity()
+	supervisor := NewSupervisor()
+	closeErr := errors.New("boundary handle close failed")
+	process := &Process{
+		identity: identity,
+		boundary: &failingCloseBoundary{closeErr: closeErr},
+		done:     make(chan struct{}),
+	}
+	close(process.done)
+	supervisor.processes[identity] = processRecord{operationID: "operation-close-failure", process: process}
+	supervisor.operations["operation-close-failure"] = identity
+
+	err := supervisor.Forget(identity)
+	if !errors.Is(err, closeErr) {
+		t.Fatalf("Forget() error = %v, want boundary close error", err)
+	}
+	if len(supervisor.processes) != 1 || len(supervisor.operations) != 1 {
+		t.Fatalf("Forget() discarded ownership after close failure: processes=%d operations=%d",
+			len(supervisor.processes), len(supervisor.operations))
+	}
+	if got := process.boundary.(*failingCloseBoundary).closed; got != 1 {
+		t.Fatalf("Close() calls = %d, want 1", got)
+	}
+}
+
 type failingTerminationBoundary struct {
 	err error
 }
