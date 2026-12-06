@@ -142,12 +142,14 @@ func (w *provisioningOrderWorker) PrepareWorker(context.Context, lifecycle.Runti
 	}
 	return runtimeprocess.LaunchRequest{}, nil, w.err
 }
-func (*provisioningOrderWorker) ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error { return nil }
+func (*provisioningOrderWorker) ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error {
+	return nil
+}
 
 func validSystemdProvisioningPolicy() SystemdRuntimeProvisioningPolicy {
 	return SystemdRuntimeProvisioningPolicy{
 		HostSessionID: "host-session-1",
-		ManagerUnit: "pride-host.service",
+		ManagerUnit:   "pride-host.service",
 		ResourceLimits: CgroupResourceLimits{
 			CPUQuotaMicros: 50000, CPUPeriodMicros: 100000,
 			MemoryMaxBytes: 536870912, PIDsMax: 128,
@@ -160,7 +162,7 @@ func TestSystemdLinuxWorkerPreparationProvisionsBeforeDelegating(t *testing.T) {
 	store := &provisionerTestStore{}
 	manager := &provisionerTestManager{result: ProvisionedCgroup{
 		RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
-		ManagerUnit: "pride-host.service",
+		ManagerUnit:  "pride-host.service",
 	}}
 	provisioner, err := NewCgroupBindingProvisioner(store, manager)
 	if err != nil {
@@ -233,7 +235,7 @@ func TestSystemdRuntimeStartProvisioningPublishesBindingConsumedByLaunchResolver
 	}
 	manager := &provisionerTestManager{result: ProvisionedCgroup{
 		RelativePath: "system.slice/pride-host.service/" + runtimeCgroupName(provisionRequest) + "/bootstrap",
-		ManagerUnit: policy.ManagerUnit,
+		ManagerUnit:  policy.ManagerUnit,
 	}}
 	provisioner, err := NewCgroupBindingProvisioner(store, manager)
 	if err != nil {
@@ -276,7 +278,7 @@ func TestSystemdLinuxWorkerPreparationMarksRollbackFailureAsUncertain(t *testing
 	manager := &provisionerTestManager{
 		result: ProvisionedCgroup{
 			RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
-			ManagerUnit: "pride-host.service",
+			ManagerUnit:  "pride-host.service",
 		},
 		verifyErr: errors.New("kernel read-back failed"),
 		removeErr: errors.New("rollback could not remove partial cgroup"),
