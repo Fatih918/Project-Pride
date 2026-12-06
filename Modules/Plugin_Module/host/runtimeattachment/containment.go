@@ -12,9 +12,9 @@ import (
 type ContainmentEvidenceState string
 
 const (
-	ContainmentEmpty      ContainmentEvidenceState = "EMPTY"
-	ContainmentPopulated  ContainmentEvidenceState = "POPULATED"
-	ContainmentUnknown    ContainmentEvidenceState = "UNKNOWN"
+	ContainmentEmpty     ContainmentEvidenceState = "EMPTY"
+	ContainmentPopulated ContainmentEvidenceState = "POPULATED"
+	ContainmentUnknown   ContainmentEvidenceState = "UNKNOWN"
 )
 
 // ContainmentSnapshot is a point-in-time observation. RuntimeBoundary covers
