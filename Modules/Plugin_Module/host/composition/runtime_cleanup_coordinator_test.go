@@ -293,7 +293,6 @@ func TestRuntimeCleanupCoordinatorRequiresContainmentAdapter(t *testing.T) {
 	}
 }
 
-
 func TestRuntimeCleanupCoordinatorRevokesBindingAfterEmptyContainment(t *testing.T) {
 	record := cleanupRecord()
 	supervisor := &cleanupSupervisor{owned: true}
