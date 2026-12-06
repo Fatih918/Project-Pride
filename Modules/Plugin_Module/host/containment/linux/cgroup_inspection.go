@@ -71,32 +71,32 @@ func InspectCgroupV2Layout(
 	}
 
 	internal := []string{"service-root", "runtime-root", "payload-delegation"}
-	placementAvailable := true
+	placementState := EvidenceAvailable
+	placementDetail := "service root, runtime root, and payload-delegation boundary report no direct processes in this read-only snapshot"
 	for _, name := range internal {
 		observation := result.Nodes[name]
-		if observation.Processes.State == EvidenceUnavailable {
-			placementAvailable = false
-			break
-		}
-		if observation.Processes.State != EvidenceAvailable {
-			placementAvailable = false
-			break
-		}
-		if observation.Processes.Detail != "0" {
-			placementAvailable = false
-			break
+		switch observation.Processes.State {
+		case EvidenceAvailable:
+			if observation.Processes.Detail != "0" {
+				placementState = EvidenceUnavailable
+				placementDetail = name + " contains direct processes in the observed snapshot"
+			}
+		case EvidenceUnavailable:
+			placementState = EvidenceUnavailable
+			placementDetail = name + " does not expose a readable cgroup process list"
+		case EvidenceUnknown:
+			if placementState != EvidenceUnavailable {
+				placementState = EvidenceUnknown
+				placementDetail = name + " process membership is unknown"
+			}
+		default:
+			placementState = EvidenceUnknown
+			placementDetail = name + " process membership has an invalid evidence state"
 		}
 	}
-	if placementAvailable {
-		result.InternalProcessPlacement = Evidence{
-			State: EvidenceAvailable,
-			Detail: "service root, runtime root, and payload-delegation boundary report no direct processes in this read-only snapshot",
-		}
-	} else {
-		result.InternalProcessPlacement = Evidence{
-			State: EvidenceUnknown,
-			Detail: "one or more required internal-process observations are missing, unreadable, or contain direct processes; snapshot is not an atomic placement proof",
-		}
+	result.InternalProcessPlacement = Evidence{
+		State: placementState,
+		Detail: placementDetail + "; this non-atomic snapshot is not a placement proof",
 	}
 
 	controllerNodes := []string{"service-root", "runtime-root", "payload-delegation"}
