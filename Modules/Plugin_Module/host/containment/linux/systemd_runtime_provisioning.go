@@ -69,14 +69,15 @@ type systemdRuntimeCgroupBackend interface {
 type SystemdCgroupProvisioningManager struct {
 	reader     SystemdUnitReader
 	cgroupRoot string
-	backend    systemdRuntimeCgroupBackend
+	backend         systemdRuntimeCgroupBackend
+	readHostCgroup  func() ([]byte, error)
 }
 
 func NewSystemdCgroupProvisioningManager(reader SystemdUnitReader, cgroupRoot string) (*SystemdCgroupProvisioningManager, error) {
 	if reader == nil || !validAbsoluteCleanPath(cgroupRoot) || cgroupRoot == "/" {
 		return nil, ErrSystemdRuntimeCgroupProvisioning
 	}
-	return &SystemdCgroupProvisioningManager{reader: reader, cgroupRoot: cgroupRoot, backend: osSystemdRuntimeCgroupBackend{}}, nil
+	return &SystemdCgroupProvisioningManager{reader: reader, cgroupRoot: cgroupRoot, backend: osSystemdRuntimeCgroupBackend{}, readHostCgroup: func() ([]byte, error) { return os.ReadFile("/proc/self/cgroup") }}, nil
 }
 
 func (m *SystemdCgroupProvisioningManager) Provision(ctx context.Context, request CgroupProvisionRequest) (ProvisionedCgroup, error) {
@@ -162,7 +163,10 @@ func (m *SystemdCgroupProvisioningManager) verifyHostControl(ctx context.Context
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	membership, err := os.ReadFile("/proc/self/cgroup")
+	if m.readHostCgroup == nil {
+		return ErrSystemdRuntimeCgroupProvisioning
+	}
+	membership, err := m.readHostCgroup()
 	if err != nil {
 		return fmt.Errorf("%w: read Host membership: %v", ErrSystemdRuntimeCgroupProvisioning, err)
 	}
@@ -508,16 +512,6 @@ func writeCgroupFile(dirFD int, name, value string) error {
 	_, writeErr := io.WriteString(file, value)
 	closeErr := file.Close()
 	return errors.Join(writeErr, closeErr)
-}
-
-func readCgroupFile(dirFD int, name string) (string, error) {
-	if !validCgroupComponent(name) { return "", ErrSystemdRuntimeCgroupProvisioning }
-	fd, err := unix.Openat(dirFD, name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
-	if err != nil { return "", err }
-	file := os.NewFile(uintptr(fd), name)
-	data, readErr := io.ReadAll(io.LimitReader(file, 1<<20))
-	closeErr := file.Close()
-	return string(data), errors.Join(readErr, closeErr)
 }
 
 func removeRuntimeChildren(runtimeFD int) error {
