@@ -277,4 +277,3 @@ func validControllerName(name string) bool {
 	}
 	return true
 }
-
