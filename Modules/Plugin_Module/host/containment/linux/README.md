@@ -204,3 +204,25 @@ directories, delegate controllers, set resource limits, configure payload
 identity isolation, or prove cleanup after Host death. The desktop broker and
 systemd provisioning adapter remain separate implementation gates. Runtime
 activation remains deny-by-default.
+
+
+## systemd delegated controller enablement
+
+The Linux systemd startup composition now performs controller enablement only
+after `host-control` has been created and the current Host has been verified
+inside it. The mutating operation requires the exact active delegated unit,
+the Host's live `/proc/self/cgroup` membership to match that unit's
+`host-control` child, and an empty service-root `cgroup.procs` list.
+
+The Host opens the service and Host-control directories without following
+symlinks, verifies both are on cgroup v2 and are domain cgroups, confirms the
+Host PID remains in Host-control, and checks that `cpu`, `memory`, `pids`,
+and `io` are available in `cgroup.controllers`. It writes only missing
+controller enables to the service root's `cgroup.subtree_control`, then reads
+the kernel state and process membership back. The systemd unit identity is
+also re-read after mutation.
+
+This is idempotent and fail-closed. It does not set resource limits, create
+runtime cgroups, alter ownership, implement the desktop authority, or approve
+runtime activation. The returned controller evidence is a startup prerequisite
+only; activation remains deny-by-default.
