@@ -52,8 +52,8 @@ func TestInspectCgroupV2LayoutDoesNotTreatProcessesAsProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.InternalProcessPlacement.State != EvidenceUnknown {
-		t.Fatalf("internal process placement = %+v, want unknown", result.InternalProcessPlacement)
+	if result.InternalProcessPlacement.State != EvidenceUnavailable {
+		t.Fatalf("internal process placement = %+v, want unavailable", result.InternalProcessPlacement)
 	}
 	if result.ActivationAuthorized {
 		t.Fatal("non-empty internal process observation authorized activation")
