@@ -14,10 +14,11 @@ import (
 )
 
 type provisionerTestStore struct {
-	latest    CgroupBinding
-	has       bool
-	createErr error
-	created   CgroupBinding
+	latest             CgroupBinding
+	has                bool
+	createErr          error
+	created            CgroupBinding
+	removedGenerations []int64
 }
 
 func (s *provisionerTestStore) Create(_ context.Context, binding CgroupBinding) error {
@@ -301,7 +302,7 @@ func TestCgroupBindingProvisionerReconcilesRevokedGenerationBeforeNextGeneration
 	}
 	store := &provisionerTestStore{latest: revoked, has: true}
 	manager := &provisionerTestManager{
-		result: ProvisionedCgroup{RelativePath: "runtime/worker-generation-2/bootstrap"},
+		result:    ProvisionedCgroup{RelativePath: "runtime/worker-generation-2/bootstrap"},
 		removeErr: errors.New("previous generation still populated"),
 	}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
