@@ -3,11 +3,10 @@
 package linux
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"syscall"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -29,7 +28,7 @@ func boundaryForTest(t *testing.T, directory string) *CgroupV2LaunchBoundary {
 
 func TestOpenCgroupV2LaunchBoundaryRejectsUntrustedPathsAndNonCgroupFS(t *testing.T) {
 	directory := t.TempDir()
-	if _, err := OpenCgroupV2LaunchBoundary(directory); !errorsIs(err, ErrInvalidCgroupLaunchBoundary) {
+	if _, err := OpenCgroupV2LaunchBoundary(directory); !errors.Is(err, ErrInvalidCgroupLaunchBoundary) {
 		t.Fatalf("non-cgroup filesystem error = %v, want ErrInvalidCgroupLaunchBoundary", err)
 	}
 	if _, err := OpenCgroupV2LaunchBoundary(filepath.Join(directory, "..", "escape")); !errorsIs(err, ErrInvalidCgroupLaunchBoundary) {
@@ -72,7 +71,7 @@ func TestCgroupV2LaunchBoundaryAttachRequiresObservedMembership(t *testing.T) {
 	defer boundary.Close()
 
 	command := &exec.Cmd{Process: &os.Process{Pid: 12346}}
-	if err := boundary.Attach(command); !errorsIs(err, ErrCgroupLaunchPlacement) {
+	if err := boundary.Attach(command); !errors.Is(err, ErrCgroupLaunchPlacement) {
 		t.Fatalf("Attach() error = %v, want ErrCgroupLaunchPlacement", err)
 	}
 	command.Process.Pid = 12345
@@ -119,8 +118,3 @@ func TestCgroupV2LaunchBoundaryConfigureRejectsClosedHandle(t *testing.T) {
 	}
 }
 
-func errorsIs(err, target error) bool {
-	return err != nil && (err == target || strings.Contains(err.Error(), target.Error()))
-}
-
-var _ = syscall.SIGKILL
