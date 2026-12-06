@@ -44,6 +44,15 @@ func (s *fakeLinuxCgroupBindingStore) Revoke(_ context.Context, instanceID strin
 	s.binding.Revision++
 	return nil
 }
+func (s *fakeLinuxCgroupBindingStore) MarkRemoved(_ context.Context, instanceID string, generation, revision int64) error {
+	if instanceID != s.binding.Identity.InstanceID || generation != s.binding.Generation ||
+		revision != s.binding.Revision || s.binding.State != linuxcontainment.CgroupBindingRevoked {
+		return linuxcontainment.ErrCgroupBindingConflict
+	}
+	s.binding.Removed = true
+	s.binding.Revision++
+	return nil
+}
 
 func readyLinuxBinding(record runtimeattachment.Record) linuxcontainment.CgroupBinding {
 	return linuxcontainment.CgroupBinding{
