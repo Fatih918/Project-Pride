@@ -19,15 +19,15 @@ var ErrSystemdHostControlPlacement = errors.New("systemd Host-control placement 
 
 // SystemdHostControlPlacement reports the verified location of the current Host
 // process. It is a startup prerequisite, never an activation authorization.
-type SystemdHostControlPlacement struct {	UnitName		string
-	ServiceRoot		string
-	HostControl		string
-	HostPID		int
-	AlreadyPlaced	bool
-	PlacementVerified	bool
-	ActivationAuthorized	bool
+type SystemdHostControlPlacement struct {
+	UnitName             string
+	ServiceRoot          string
+	HostControl          string
+	HostPID              int
+	AlreadyPlaced        bool
+	PlacementVerified    bool
+	ActivationAuthorized bool
 }
-
 type hostControlPlacementBackend interface {
 	Place(serviceRoot, hostControl string, pid int, alreadyPlaced bool) error
 }
@@ -111,8 +111,7 @@ func placeCurrentHostInSystemdControl(ctx context.Context, reader SystemdUnitRea
 	if err := ctx.Err(); err != nil {
 		return SystemdHostControlPlacement{}, err
 	}
-	if err := backend.Place(serviceRoot, hostControl, hostPID, alreadyPlaced)
-	err != nil {
+	if err := backend.Place(serviceRoot, hostControl, hostPID, alreadyPlaced); err != nil {
 		return SystemdHostControlPlacement{}, fmt.Errorf("%w: %v", ErrSystemdHostControlPlacement, err)
 	}
 
@@ -245,8 +244,13 @@ func sameControllerSet(left, right []string) bool {
 		return false
 	}
 	seen := make(map[string]struct{}, len(left))
-	for _, value := range left { seen[value] = struct{}{} }
-	for _, value := range right { if _, ok := seen[value]
-	!ok { return false } }
+	for _, value := range left {
+		seen[value] = struct{}{}
+	}
+	for _, value := range right {
+		if _, ok := seen[value]; !ok {
+			return false
+		}
+	}
 	return true
 }
