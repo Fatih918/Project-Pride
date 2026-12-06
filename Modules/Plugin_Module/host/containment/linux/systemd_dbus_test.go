@@ -54,9 +54,9 @@ func validSystemdDBusClient() *fakeSystemdDBusClient {
 		owners:   []string{":1.42", ":1.42"},
 		unitPath: dbus.ObjectPath("/org/freedesktop/systemd1/unit/pride_2dhost_2eservice"),
 		unitProps: map[string]dbus.Variant{
-			"Id":          dbus.MakeVariant("pride-host.service"),
+			"Id":           dbus.MakeVariant("pride-host.service"),
 			"ControlGroup": dbus.MakeVariant("/system.slice/pride-host.service"),
-			"ActiveState": dbus.MakeVariant("active"),
+			"ActiveState":  dbus.MakeVariant("active"),
 		},
 		serviceProps: map[string]dbus.Variant{
 			"Delegate":            dbus.MakeVariant(true),
