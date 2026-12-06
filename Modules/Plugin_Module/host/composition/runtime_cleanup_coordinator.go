@@ -56,12 +56,12 @@ func NewRuntimeCleanupCoordinator(
 		evidence = containment[0]
 	}
 	return &RuntimeCleanupCoordinator{
-		repository: repository,
-		sessions: sessions,
-		supervisor: supervisor,
-		endpoints: endpoints,
+		repository:  repository,
+		sessions:    sessions,
+		supervisor:  supervisor,
+		endpoints:   endpoints,
 		containment: evidence,
-		now: time.Now,
+		now:         time.Now,
 	}, nil
 }
 
@@ -101,9 +101,9 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 	processIdentity := lifecycle.RuntimeIdentity{
 		InstanceID: identity.InstanceID,
 		Artifact: lifecycle.RuntimeArtifact{
-			PluginID: domain.PluginID(identity.PluginID),
+			PluginID:      domain.PluginID(identity.PluginID),
 			PluginVersion: identity.PluginVersion,
-			SHA256: identity.ArtifactSHA256,
+			SHA256:        identity.ArtifactSHA256,
 		},
 	}
 	if processIdentity.Validate() != nil || record.LaunchOperationID == "" || record.Process.PID <= 0 {
