@@ -128,3 +128,28 @@ This profile does not:
 - authorize Plugin activation.
 
 No fallback to process groups, PID enumeration, or post-start migration is allowed.
+
+
+## Host-control provisioning preflight
+
+`InspectSystemdProvisioningRoot` is a read-only gate for the next mutating
+provisioner. It consumes a live-manager `SystemdUnitSnapshot` and a filesystem
+view rooted at the trusted cgroup2 mount. It requires:
+
+- the exact unit to be active, delegated, and configured with every required
+  controller in the manager-reported `DelegateControllers`;
+- the service root to be a domain cgroup with no direct processes;
+- all required controllers to be enabled in the service root's effective
+  `cgroup.subtree_control`;
+- an existing `host-control` domain child containing the current Host PID.
+
+The empty service-root process list is mandatory because domain controllers
+cannot safely be enabled while the service root contains internal processes.
+The Host must already have moved itself into `host-control` through a trusted
+startup sequence before this preflight can pass. This function does not perform
+that move and does not create or mutate cgroups.
+
+The returned structure is explicitly marked `PreflightOnly`; it never
+authorizes activation. The next implementation must add descriptor-relative,
+no-follow cgroup creation, controller propagation, rollback, and lifecycle
+cleanup, then prove those operations against a real delegated systemd fixture.
