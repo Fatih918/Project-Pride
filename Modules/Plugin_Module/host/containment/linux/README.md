@@ -146,3 +146,14 @@ resolving the path, then opens the cgroup directory as a retained launch
 boundary. The resolver is the integration point for separate
 `systemd-service` and `desktop` cgroup layouts; this package does not invent
 or assume either layout is delegated.
+
+
+## Durable Host-owned cgroup bindings
+
+`SQLiteCgroupBindingStore` persists a runtime-to-Bootstrap-cgroup binding separately from Plugin input. Each record binds the full immutable runtime artifact identity, launch operation, Host session, deployment mode, manager unit (systemd only), a relative cgroup path, and a monotonic per-instance generation. The path is relative to a cgroup mount root supplied by trusted Host composition; absolute paths and traversal components are rejected.
+
+A binding is usable only while its latest generation is `READY`. Revocation is revision-checked, and a later generation may be created only after the previous READY binding is revoked. This prevents an old binding from silently becoming current after a retry.
+
+`SQLiteBootstrapCgroupPathResolver` compares the incoming start request with the persisted artifact identity and operation, and requires the binding's Host session to match the current trusted Host session before constructing a path. In `systemd-service` mode it reads the exact live unit through `SystemdUnitReader` and requires an active delegated unit, all required controllers, and a binding below that unit's ControlGroup. In `desktop` mode it requires a separate `DesktopCgroupAuthority` implementation to verify manager ownership and cleanup authority. Missing adapters, stale/revoked bindings, identity mismatch, mode mismatch, or incomplete manager evidence fail closed.
+
+The desktop authority is an interface contract only in this change; no concrete broker implementation is included. The resolver does not create cgroups, delegate controllers, configure resource limits, or authorize runtime activation. The launch-boundary opener still performs no-follow path traversal and cgroup2 filesystem verification before launch.
