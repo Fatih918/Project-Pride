@@ -52,7 +52,11 @@ func placementFiles(current string) hostControlReadFile {
 func TestPlaceCurrentHostInSystemdControlMovesAndVerifies(t *testing.T) {
 	backend := &placementBackend{}
 	current := "/system.slice/pride-host.service"
-	backend.onPlace = func(already bool) { if !already { current = "/system.slice/pride-host.service/host-control" } }
+	backend.onPlace = func(already bool) {
+		if !already {
+			current = "/system.slice/pride-host.service/host-control"
+		}
+	}
 	readFile := func(name string) ([]byte, error) {
 		if name == "/proc/self/mountinfo" {
 			return []byte("29 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup rw\n"), nil
