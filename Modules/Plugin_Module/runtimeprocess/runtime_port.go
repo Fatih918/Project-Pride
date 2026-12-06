@@ -150,9 +150,9 @@ func (a *RuntimePortAdapter) Stop(ctx context.Context, request lifecycle.Runtime
 	if err := a.supervisor.GracefulShutdown(ctx, request); err != nil {
 		return domain.RuntimeObservationUnknown, err
 	}
-	// Keep the supervisor record, boundary handle, and prepared workspace until
-	// the Host cleanup coordinator verifies process absence and containment
-	// emptiness, then explicitly releases them.
+	// Keep the supervisor record and boundary handle until the Host cleanup
+	// coordinator verifies process absence and containment emptiness, then
+	// explicitly releases them. Workspace removal is a separate Host cleanup step.
 	return domain.RuntimeObservationStopped, nil
 }
 
@@ -163,8 +163,8 @@ func (a *RuntimePortAdapter) Terminate(ctx context.Context, request lifecycle.Ru
 	if err := a.supervisor.Terminate(ctx, request.Identity); err != nil {
 		return domain.RuntimeObservationUnknown, classifyRuntimeError(err, lifecycle.RuntimeFailureTerminationFailed)
 	}
-	// The Host cleanup coordinator owns durable release after fresh containment
-	// evidence; do not close the boundary or remove its cgroup/workspace here.
+	// The Host cleanup coordinator owns boundary release after fresh containment
+	// evidence. Do not close the boundary or remove the prepared workspace here.
 	return domain.RuntimeObservationStopped, nil
 }
 
