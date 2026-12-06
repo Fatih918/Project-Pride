@@ -250,7 +250,7 @@ func TestSystemdRuntimeStartProvisioningPublishesBindingConsumedByLaunchResolver
 	if err != nil {
 		t.Fatal(err)
 	}
-	delegate := &provisioningOrderWorker{store: &provisionerTestStore{}}
+	delegate := &testWorkerPreparation{}
 	adapter, err := NewSystemdLinuxWorkerPreparationAdapter(delegate, resolver, provisioner, policy)
 	if err != nil {
 		t.Fatal(err)
