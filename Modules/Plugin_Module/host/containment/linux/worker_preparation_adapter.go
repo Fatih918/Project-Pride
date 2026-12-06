@@ -92,7 +92,11 @@ func (a *LinuxWorkerPreparationAdapter) PrepareWorker(
 			ManagerUnit: a.policy.ManagerUnit, ResourceLimits: a.policy.ResourceLimits,
 		})
 		if err != nil {
-			return runtimeprocess.LaunchRequest{}, nil, fmt.Errorf("provision runtime containment before worker preparation: %w", err)
+			wrapped := fmt.Errorf("provision runtime containment before worker preparation: %w", err)
+			if errors.Is(err, ErrCgroupProvisioningRollback) {
+				wrapped = errors.Join(wrapped, runtimeprocess.ErrWorkerPreparationCleanupUncertain)
+			}
+			return runtimeprocess.LaunchRequest{}, nil, wrapped
 		}
 	}
 	launch, listener, err := a.delegate.PrepareWorker(ctx, request)
