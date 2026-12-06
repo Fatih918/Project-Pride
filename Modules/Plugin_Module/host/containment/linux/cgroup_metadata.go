@@ -12,15 +12,6 @@ import (
 	"syscall"
 )
 
-// CgroupFilesystemMetadata is the kernel-reported metadata for one cgroup
-// directory. UID/GID and mode are observations only; they do not prove
-// delegated write authority or exclusive ownership.
-type CgroupFilesystemMetadata struct {
-	UID  uint32
-	GID  uint32
-	Mode uint32
-}
-
 // CgroupMetadataObservation reports metadata for one configured cgroup node.
 type CgroupMetadataObservation struct {
 	Path     string
