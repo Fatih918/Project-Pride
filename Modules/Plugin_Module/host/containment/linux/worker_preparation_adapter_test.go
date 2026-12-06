@@ -335,7 +335,9 @@ func TestSystemdLinuxWorkerPreparationDoesNotReleaseAnotherOperationsWorkspace(t
 
 func TestLinuxWorkerPreparationCommitClearsPreparationOwnership(t *testing.T) {
 	request := validLinuxStartRequest()
-	delegate := &provisioningOrderWorker{store: &provisionerTestStore{}}
+	delegate := &provisioningOrderWorker{store: &provisionerTestStore{
+		has: true, latest: CgroupBinding{State: CgroupBindingReady},
+	}}
 	adapter, err := NewLinuxWorkerPreparationAdapter(delegate, &testBootstrapCgroupResolver{})
 	if err != nil {
 		t.Fatal(err)
