@@ -121,8 +121,9 @@ establish the requested boundary, launch/termination fails closed.
 The descriptor is retained by `runtimeprocess.Supervisor` until the Host
 cleanup coordinator obtains fresh process-absence and recursive-containment
 evidence and explicitly calls `Forget`. RuntimePortAdapter no longer releases
-the supervisor record or prepared workspace directly from Stop/Terminate or
-handshake failure.
+the supervisor record or removes the prepared workspace directly from
+Stop/Terminate or handshake failure. Workspace removal remains a separate Host
+cleanup responsibility and is not implemented by this launch-boundary adapter.
 
 Linux RuntimePortAdapter activation now additionally requires the preparation
 port to implement `WorkerLaunchBoundaryProvider`. An authorizer alone is not
