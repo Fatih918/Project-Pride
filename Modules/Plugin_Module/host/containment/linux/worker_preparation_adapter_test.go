@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/runtimeprocess"
@@ -61,8 +62,9 @@ func TestLinuxWorkerPreparationAdapterDelegatesWorkerPreparationAndRelease(t *te
 	if prepareErr != nil {
 		t.Fatalf("PrepareWorker() error = %v", prepareErr)
 	}
-	if err := adapter.ReleaseWorker(context.Background(), validLinuxStartRequest().Identity); err != nil {
-		t.Fatalf("ReleaseWorker() error = %v", err)
+	request := validLinuxStartRequest()
+	if err := adapter.ReleaseWorkerForOperation(context.Background(), request.Identity, request.OperationID); err != nil {
+		t.Fatalf("ReleaseWorkerForOperation() error = %v", err)
 	}
 	if delegate.prepareCalls != 1 || delegate.releaseCalls != 1 {
 		t.Fatalf("delegate calls = prepare:%d release:%d, want 1 each", delegate.prepareCalls, delegate.releaseCalls)
@@ -130,9 +132,10 @@ func validLinuxLaunchRequest(request lifecycle.RuntimeStartRequest) runtimeproce
 }
 
 type provisioningOrderWorker struct {
-	store *provisionerTestStore
-	calls int
-	err   error
+	store        *provisionerTestStore
+	calls        int
+	releaseCalls int
+	err          error
 }
 
 func (w *provisioningOrderWorker) PrepareWorker(context.Context, lifecycle.RuntimeStartRequest) (runtimeprocess.LaunchRequest, runtimeprocess.IPCListener, error) {
@@ -142,7 +145,8 @@ func (w *provisioningOrderWorker) PrepareWorker(context.Context, lifecycle.Runti
 	}
 	return runtimeprocess.LaunchRequest{}, nil, w.err
 }
-func (*provisioningOrderWorker) ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error {
+func (w *provisioningOrderWorker) ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error {
+	w.releaseCalls++
 	return nil
 }
 
@@ -297,5 +301,55 @@ func TestSystemdLinuxWorkerPreparationMarksRollbackFailureAsUncertain(t *testing
 	}
 	if store.has {
 		t.Fatal("failed provisioning rollback must not publish a READY binding")
+	}
+}
+
+func TestSystemdLinuxWorkerPreparationDoesNotReleaseAnotherOperationsWorkspace(t *testing.T) {
+	request := validLinuxStartRequest()
+	previous := CgroupBinding{
+		Identity: request.Identity, OperationID: "previous-operation", HostSessionID: "host-session-1",
+		Generation: 1, Revision: 1, DeploymentMode: DeploymentSystemdService,
+		ManagerUnit: "pride-host.service",
+		RelativePath: "system.slice/pride-host.service/runtime-old/bootstrap",
+		State: CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	store := &provisionerTestStore{latest: previous, has: true}
+	manager := &provisionerTestManager{}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+	delegate := &provisioningOrderWorker{store: store}
+	adapter, err := NewSystemdLinuxWorkerPreparationAdapter(
+		delegate, &testBootstrapCgroupResolver{}, provisioner, validSystemdProvisioningPolicy(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.ReleaseWorkerForOperation(context.Background(), request.Identity, request.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if delegate.releaseCalls != 0 || store.latest.OperationID != "previous-operation" ||
+		store.latest.State != CgroupBindingReady || len(manager.calls) != 0 {
+		t.Fatalf("another operation was touched: release calls=%d binding=%+v manager=%v",
+			delegate.releaseCalls, store.latest, manager.calls)
+	}
+}
+
+func TestLinuxWorkerPreparationCommitClearsPreparationOwnership(t *testing.T) {
+	request := validLinuxStartRequest()
+	delegate := &provisioningOrderWorker{store: &provisionerTestStore{}}
+	adapter, err := NewLinuxWorkerPreparationAdapter(delegate, &testBootstrapCgroupResolver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := adapter.PrepareWorker(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.CommitWorkerLaunch(context.Background(), request.Identity, request.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.ReleaseWorkerForOperation(context.Background(), request.Identity, request.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if delegate.releaseCalls != 0 {
+		t.Fatalf("delegate ReleaseWorker calls = %d after committed launch, want 0", delegate.releaseCalls)
 	}
 }
