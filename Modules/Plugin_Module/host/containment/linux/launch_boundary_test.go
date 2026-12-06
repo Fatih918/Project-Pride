@@ -117,4 +117,3 @@ func TestCgroupV2LaunchBoundaryConfigureRejectsClosedHandle(t *testing.T) {
 		t.Fatal("Configure() succeeded with a closed cgroup descriptor")
 	}
 }
-
