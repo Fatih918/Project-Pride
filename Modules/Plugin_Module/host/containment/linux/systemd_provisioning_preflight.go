@@ -16,11 +16,11 @@ var ErrSystemdProvisioningPreflight = errors.New("systemd cgroup provisioning pr
 // SystemdProvisioningRoot is a read-only result. It identifies the verified
 // service subtree and the Host control child; it is not an authorization token.
 type SystemdProvisioningRoot struct {
-	UnitName       string
-	ServiceRoot    string
-	HostControl    string
-	Required       []string
-	PreflightOnly  bool
+	UnitName             string
+	ServiceRoot          string
+	HostControl          string
+	Required             []string
+	PreflightOnly        bool
 	ActivationAuthorized bool
 }
 
@@ -117,8 +117,7 @@ func InspectSystemdProvisioningRoot(
 
 	return SystemdProvisioningRoot{
 		UnitName: unit.Name, ServiceRoot: serviceRoot, HostControl: hostControl,
-		Required: append([]string(nil), requiredControllers...),
+		Required:      append([]string(nil), requiredControllers...),
 		PreflightOnly: true, ActivationAuthorized: false,
 	}, nil
 }
-
