@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
-	"testing"
+	"testing"\n\t"time"
 
 	"pride-plugin-module/host/bootstrapendpoint"
 	"pride-plugin-module/host/bootstraptransport"
@@ -12,6 +12,25 @@ import (
 	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/runtimeprocess"
 )
+
+type cleanupContainmentPort struct {
+	snapshot runtimeattachment.ContainmentSnapshot
+	err error
+	calls int
+}
+
+func (p *cleanupContainmentPort) InspectContainment(_ context.Context, _ runtimeattachment.Record) (runtimeattachment.ContainmentSnapshot, error) {
+	p.calls++
+	return p.snapshot, p.err
+}
+
+func emptyCleanupContainment() runtimeattachment.ContainmentSnapshot {
+	return runtimeattachment.ContainmentSnapshot{
+		RuntimeBoundary: runtimeattachment.ContainmentEmpty,
+		PayloadBoundary: runtimeattachment.ContainmentEmpty,
+		ObservedAt: time.Now().UTC(),
+	}
+}
 
 type cleanupRepository struct {
 	record runtimeattachment.Record
@@ -110,7 +129,7 @@ func newCleanupCoordinator(t *testing.T, record runtimeattachment.Record, superv
 	}); err != nil {
 		t.Fatal(err)
 	}
-	coordinator, err := NewRuntimeCleanupCoordinator(repository, sessions, supervisor, endpoints)
+	containment := &cleanupContainmentPort{snapshot: emptyCleanupContainment()}\n\tcoordinator, err := NewRuntimeCleanupCoordinator(repository, sessions, supervisor, endpoints, containment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,5 +239,44 @@ func TestRuntimeCleanupCoordinatorRejectsCanceledContext(t *testing.T) {
 	}
 	if repository.record.State != runtimeattachment.StateAuthenticated || endpoint.closed {
 		t.Fatal("canceled cleanup changed runtime state")
+	}
+}
+
+func TestRuntimeCleanupCoordinatorKeepsReleasingWhenPayloadSubtreePopulated(t *testing.T) {
+	record := cleanupRecord()
+	supervisor := &cleanupSupervisor{owned: true}
+	coordinator, repository, endpoint, _, transport, peer := newCleanupCoordinator(t, record, supervisor)
+	defer peer.Close()
+	snapshot := emptyCleanupContainment()
+	snapshot.PayloadBoundary = runtimeattachment.ContainmentPopulated
+	coordinator.containment = &cleanupContainmentPort{snapshot: snapshot}
+
+	changed, err := coordinator.DisconnectAndCleanup(context.Background(), record.Identity,
+		record.AttachmentGeneration, transport, &runtimeprocess.Process{})
+	if !errors.Is(err, runtimeattachment.ErrContainmentEvidenceRequired) || changed {
+		t.Fatalf("cleanup = (%v, %v), want (false, containment evidence required)", changed, err)
+	}
+	if repository.record.State != runtimeattachment.StateReleasing {
+		t.Fatalf("record state = %s, want RELEASING", repository.record.State)
+	}
+	if supervisor.terminates != 1 || supervisor.forgets != 1 || !endpoint.closed {
+		t.Fatal("cleanup did not complete owned process and endpoint teardown before containment gate")
+	}
+}
+
+func TestRuntimeCleanupCoordinatorRequiresContainmentAdapter(t *testing.T) {
+	record := cleanupRecord()
+	supervisor := &cleanupSupervisor{owned: true}
+	coordinator, repository, _, _, transport, peer := newCleanupCoordinator(t, record, supervisor)
+	defer peer.Close()
+	coordinator.containment = nil
+
+	changed, err := coordinator.DisconnectAndCleanup(context.Background(), record.Identity,
+		record.AttachmentGeneration, transport, &runtimeprocess.Process{})
+	if !errors.Is(err, runtimeattachment.ErrContainmentEvidenceRequired) || changed {
+		t.Fatalf("cleanup = (%v, %v), want containment evidence required", changed, err)
+	}
+	if repository.record.State != runtimeattachment.StateReleasing {
+		t.Fatalf("record state = %s, want RELEASING", repository.record.State)
 	}
 }
