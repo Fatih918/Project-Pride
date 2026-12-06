@@ -230,8 +230,8 @@ func TestCgroupBindingProvisionerAbortUnlaunchedRevokesBeforeRemoval(t *testing.
 	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err != nil {
 		t.Fatal(err)
 	}
-	if store.latest.State != CgroupBindingRevoked || store.latest.Revision != 2 {
-		t.Fatalf("binding after abort = %+v, want revoked revision 2", store.latest)
+	if store.latest.State != CgroupBindingRevoked || !store.latest.Removed || store.latest.Revision != 3 {
+		t.Fatalf("binding after abort = %+v, want removed revoked revision 3", store.latest)
 	}
 	if !reflect.DeepEqual(manager.calls, []string{"remove"}) {
 		t.Fatalf("manager calls = %v, want removal only", manager.calls)
@@ -259,8 +259,8 @@ func TestCgroupBindingProvisionerAbortUnlaunchedRetainsRevocationWhenRemovalFail
 	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err == nil {
 		t.Fatal("expected populated cgroup removal to fail")
 	}
-	if store.latest.State != CgroupBindingRevoked {
-		t.Fatalf("binding state = %s, want REVOKED after failed removal", store.latest.State)
+	if store.latest.State != CgroupBindingRevoked || store.latest.Removed {
+		t.Fatalf("binding after failed removal = %+v, want revoked but not removed", store.latest)
 	}
 	manager.removeErr = nil
 	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err != nil {
@@ -287,5 +287,32 @@ func TestCgroupBindingProvisionerAbortUnlaunchedRejectsWrongHostSession(t *testi
 	}
 	if store.latest.State != CgroupBindingReady || len(manager.calls) != 0 {
 		t.Fatal("wrong Host session changed or removed the binding")
+	}
+}
+
+func TestCgroupBindingProvisionerBlocksNextGenerationUntilRemovalIsRecorded(t *testing.T) {
+	request := validProvisionRequest()
+	revoked := CgroupBinding{
+		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
+		Generation: 1, Revision: 2, DeploymentMode: request.DeploymentMode,
+		RelativePath: "runtime/worker/bootstrap", State: CgroupBindingRevoked,
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	store := &provisionerTestStore{latest: revoked, has: true}
+	manager := &provisionerTestManager{}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+	if _, err := provisioner.ProvisionAndBind(context.Background(), request); !errors.Is(err, ErrCgroupProvisioningConflict) {
+		t.Fatalf("provision with unremoved revoked binding = %v, want conflict", err)
+	}
+	if len(manager.calls) != 0 {
+		t.Fatalf("manager called before prior removal proof: %v", manager.calls)
+	}
+	store.latest.Removed = true
+	store.latest.Revision++
+	if _, err := provisioner.ProvisionAndBind(context.Background(), request); err != nil {
+		t.Fatalf("provision after recorded removal failed: %v", err)
+	}
+	if store.created.Generation != 2 {
+		t.Fatalf("new generation = %d, want 2", store.created.Generation)
 	}
 }
