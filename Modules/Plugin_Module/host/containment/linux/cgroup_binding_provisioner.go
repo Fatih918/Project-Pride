@@ -147,7 +147,6 @@ func (p *CgroupBindingProvisioner) rollback(ctx context.Context, request CgroupP
 	return cause
 }
 
- 
 // AbortUnlaunched revokes and removes the latest generation after a Runtime
 // Start attempt fails before ownership is handed to a running worker. The
 // manager's Remove operation must independently prove the complete subtree is
