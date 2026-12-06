@@ -118,7 +118,7 @@ func (reader *SystemdDBusUnitReader) ReadUnit(ctx context.Context, unitName stri
 	if name != unitName {
 		return SystemdUnitSnapshot{}, fmt.Errorf("%w: manager returned unit identity %q for requested unit %q", ErrInvalidSystemdUnitSnapshot, name, unitName)
 	}
-	controlGroup, err := requiredSystemdString(unitProperties, "ControlGroup")
+	controlGroup, err := requiredSystemdStringAllowEmpty(unitProperties, "ControlGroup")
 	if err != nil {
 		return SystemdUnitSnapshot{}, err
 	}
@@ -152,6 +152,18 @@ func requiredSystemdString(properties map[string]dbus.Variant, name string) (str
 	value, ok := variant.Value().(string)
 	if !ok || value == "" {
 		return "", fmt.Errorf("%w: property %s must be a non-empty string", ErrSystemdDBusProperty, name)
+	}
+	return value, nil
+}
+
+func requiredSystemdStringAllowEmpty(properties map[string]dbus.Variant, name string) (string, error) {
+	variant, ok := properties[name]
+	if !ok {
+		return "", fmt.Errorf("%w: property %s is missing", ErrSystemdDBusProperty, name)
+	}
+	value, ok := variant.Value().(string)
+	if !ok {
+		return "", fmt.Errorf("%w: property %s must be a string", ErrSystemdDBusProperty, name)
 	}
 	return value, nil
 }
