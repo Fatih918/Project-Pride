@@ -100,3 +100,38 @@ post-exit containment inspection: closing the cgroup directory FD at process
 exit would discard the Host's retained handle before cleanup has verified the
 runtime and payload subtrees. This rule does not itself implement cgroup
 placement, cgroup termination, or containment verification.
+
+## Pre-execution cgroup v2 launch boundary
+
+`CgroupV2LaunchBoundary` is a Host-owned launch boundary for a trusted cgroup
+v2 directory. It opens the target directory without following symlinks in any
+path component, verifies the cgroup v2 filesystem, and requires a writable
+`cgroup.kill` control file before it can be used.
+
+The boundary configures Go process creation with `SysProcAttr.UseCgroupFD`
+and `CgroupFD`, requesting kernel-atomic `CLONE_INTO_CGROUP` placement.
+After process creation it verifies that the new PID appears in that exact
+directory's `cgroup.procs`. It never migrates a process after start.
+
+Termination writes only to `cgroup.kill`. There is deliberately no PID,
+process-group, or recursive userspace-kill fallback. If the kernel, cgroup
+filesystem, delegation, permissions, or Go process-creation path cannot
+establish the requested boundary, launch/termination fails closed.
+
+The descriptor is retained by `runtimeprocess.Supervisor` until the Host
+cleanup coordinator obtains fresh process-absence and recursive-containment
+evidence and explicitly calls `Forget`. RuntimePortAdapter no longer releases
+the supervisor record or prepared workspace directly from Stop/Terminate or
+handshake failure.
+
+Linux RuntimePortAdapter activation now additionally requires the preparation
+port to implement `WorkerLaunchBoundaryProvider`. An authorizer alone is not
+sufficient. This prevents the Linux Host workflow from silently using the
+legacy process-group launch path.
+
+This is a launch-boundary primitive, not a complete activation profile. It
+does not create/delegate cgroups, resolve durable runtime-to-cgroup ownership,
+configure controllers, prevent a hostile worker from acquiring cgroup control
+authority, or prove systemd-service and desktop deployment readiness. Those
+Host-owned preparation and adversarial validation steps remain mandatory
+before either Linux deployment mode may authorize activation.
