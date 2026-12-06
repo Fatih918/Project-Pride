@@ -30,7 +30,7 @@ func configureProcess(command *exec.Cmd) error {
 	return nil
 }
 
-func attachProcessBoundary(command *exec.Cmd) (processBoundary, error) {
+func attachProcessBoundary(command *exec.Cmd) (ProcessBoundary, error) {
 	if command == nil || command.Process == nil || command.Process.Pid <= 0 {
 		return nil, ErrProcessNotRunning
 	}
