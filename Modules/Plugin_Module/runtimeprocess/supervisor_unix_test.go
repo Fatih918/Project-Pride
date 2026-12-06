@@ -4,6 +4,7 @@ package runtimeprocess
 
 import (
 	"context"
+	"errors"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -50,12 +51,16 @@ func testLaunchRequest(t *testing.T, executable string, operationID, instanceID 
 
 
 type recordingLaunchBoundary struct {
-	mu      sync.Mutex
-	closed  int
-	attached bool
+	mu           sync.Mutex
+	closed       int
+	attached     bool
+	configureErr error
 }
 
 func (b *recordingLaunchBoundary) Configure(command *exec.Cmd) error {
+	if b.configureErr != nil {
+		return b.configureErr
+	}
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	return nil
 }
@@ -115,6 +120,28 @@ func TestSupervisorLaunchWithBoundaryRetainsBoundaryUntilForget(t *testing.T) {
 	_, closed = boundary.state()
 	if closed != 1 {
 		t.Fatalf("boundary Close() calls after Forget = %d, want 1", closed)
+	}
+}
+
+
+func TestSupervisorLaunchWithBoundaryClosesBoundaryWhenConfigureFails(t *testing.T) {
+	executable, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true executable unavailable: %v", err)
+	}
+	configureErr := errors.New("containment placement unavailable")
+	boundary := &recordingLaunchBoundary{configureErr: configureErr}
+	supervisor := NewSupervisor()
+	request := testLaunchRequest(t, executable, "operation-boundary-config-failure", "instance-boundary-config-failure")
+	if _, err := supervisor.LaunchWithBoundary(context.Background(), request, boundary); !errors.Is(err, configureErr) {
+		t.Fatalf("LaunchWithBoundary() error = %v, want configure error", err)
+	}
+	attached, closed := boundary.state()
+	if attached {
+		t.Fatal("Attach() called after Configure() failed")
+	}
+	if closed != 1 {
+		t.Fatalf("boundary Close() calls = %d, want 1", closed)
 	}
 }
 
