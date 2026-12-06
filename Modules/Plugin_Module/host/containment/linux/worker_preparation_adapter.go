@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/runtimeprocess"
@@ -23,11 +24,18 @@ type BootstrapCgroupPathResolver interface {
 
 // LinuxWorkerPreparationAdapter decorates the Host's ordinary worker
 // preparation port with a mandatory Linux cgroup v2 launch-boundary provider.
+type linuxRuntimeOperationKey struct {
+	identity   lifecycle.RuntimeIdentity
+	operationID string
+}
+
 type LinuxWorkerPreparationAdapter struct {
 	delegate    runtimeprocess.WorkerPreparationPort
 	resolver    BootstrapCgroupPathResolver
 	provisioner *CgroupBindingProvisioner
 	policy      *SystemdRuntimeProvisioningPolicy
+	mu          sync.Mutex
+	prepared    map[linuxRuntimeOperationKey]struct{}
 }
 
 // SystemdRuntimeProvisioningPolicy is trusted Host composition data. None of
@@ -62,6 +70,7 @@ func NewSystemdLinuxWorkerPreparationAdapter(
 	policy.ResourceLimits.IODevices = append([]CgroupIODeviceLimit(nil), policy.ResourceLimits.IODevices...)
 	return &LinuxWorkerPreparationAdapter{
 		delegate: delegate, resolver: resolver, provisioner: provisioner, policy: &policy,
+		prepared: make(map[linuxRuntimeOperationKey]struct{}),
 	}, nil
 }
 
@@ -72,7 +81,10 @@ func NewLinuxWorkerPreparationAdapter(
 	if delegate == nil || resolver == nil {
 		return nil, ErrLinuxLaunchBoundaryResolution
 	}
-	return &LinuxWorkerPreparationAdapter{delegate: delegate, resolver: resolver}, nil
+	return &LinuxWorkerPreparationAdapter{
+		delegate: delegate, resolver: resolver,
+		prepared: make(map[linuxRuntimeOperationKey]struct{}),
+	}, nil
 }
 
 func (a *LinuxWorkerPreparationAdapter) PrepareWorker(
@@ -104,12 +116,25 @@ func (a *LinuxWorkerPreparationAdapter) PrepareWorker(
 		if listener != nil {
 			_ = listener.Close()
 		}
+		releaseErr := a.delegate.ReleaseWorker(context.WithoutCancel(ctx), request.Identity)
+		var abortErr error
 		if a.provisioner != nil {
-			abortErr := a.provisioner.AbortUnlaunched(context.WithoutCancel(ctx), request.Identity, request.OperationID, a.policy.HostSessionID)
-			return runtimeprocess.LaunchRequest{}, nil, errors.Join(err, abortErr)
+			abortErr = a.provisioner.AbortUnlaunched(
+				context.WithoutCancel(ctx), request.Identity, request.OperationID, a.policy.HostSessionID,
+			)
+		}
+		cleanupErr := errors.Join(releaseErr, abortErr)
+		if cleanupErr != nil {
+			return runtimeprocess.LaunchRequest{}, nil, errors.Join(
+				err, cleanupErr, runtimeprocess.ErrWorkerPreparationCleanupUncertain,
+			)
 		}
 		return runtimeprocess.LaunchRequest{}, nil, err
 	}
+	key := linuxRuntimeOperationKey{identity: request.Identity, operationID: request.OperationID}
+	a.mu.Lock()
+	a.prepared[key] = struct{}{}
+	a.mu.Unlock()
 	return launch, listener, nil
 }
 
@@ -123,9 +148,8 @@ func (a *LinuxWorkerPreparationAdapter) ReleaseWorker(
 	return a.delegate.ReleaseWorker(ctx, identity)
 }
 
-// ReleaseWorkerForOperation rolls back only the binding published for this
-// exact start operation. The generic identity-only release hook deliberately
-// does not revoke cgroup authority.
+// ReleaseWorkerForOperation releases only preparation state created for this
+// exact Runtime Start operation, then revokes/removes only its matching cgroup.
 func (a *LinuxWorkerPreparationAdapter) ReleaseWorkerForOperation(
 	ctx context.Context,
 	identity lifecycle.RuntimeIdentity,
@@ -135,14 +159,45 @@ func (a *LinuxWorkerPreparationAdapter) ReleaseWorkerForOperation(
 		strings.TrimSpace(operationID) == "" || len(operationID) > 128 {
 		return ErrLinuxLaunchBoundaryResolution
 	}
-	releaseErr := a.delegate.ReleaseWorker(ctx, identity)
+	key := linuxRuntimeOperationKey{identity: identity, operationID: operationID}
+	a.mu.Lock()
+	_, prepared := a.prepared[key]
+	delete(a.prepared, key)
+	a.mu.Unlock()
+
+	var releaseErr error
+	if prepared {
+		releaseErr = a.delegate.ReleaseWorker(ctx, identity)
+	}
 	if a.provisioner == nil || a.policy == nil {
 		return releaseErr
 	}
 	abortErr := a.provisioner.AbortUnlaunched(
 		context.WithoutCancel(ctx), identity, operationID, a.policy.HostSessionID,
 	)
+	if !prepared && errors.Is(abortErr, ErrCgroupProvisioningConflict) {
+		// Another operation owns the latest binding; this failed attempt did
+		// not prepare a worker or acquire authority over that generation.
+		abortErr = nil
+	}
 	return errors.Join(releaseErr, abortErr)
+}
+
+// CommitWorkerLaunch drops preparation-only bookkeeping after Supervisor has
+// taken ownership of the process and its retained containment boundary.
+func (a *LinuxWorkerPreparationAdapter) CommitWorkerLaunch(
+	_ context.Context,
+	identity lifecycle.RuntimeIdentity,
+	operationID string,
+) error {
+	if a == nil || identity.Validate() != nil || strings.TrimSpace(operationID) == "" {
+		return ErrLinuxLaunchBoundaryResolution
+	}
+	key := linuxRuntimeOperationKey{identity: identity, operationID: operationID}
+	a.mu.Lock()
+	delete(a.prepared, key)
+	a.mu.Unlock()
+	return nil
 }
 
 // PrepareLaunchBoundary resolves the trusted Bootstrap cgroup and opens its
@@ -176,4 +231,5 @@ var (
 	_ runtimeprocess.WorkerPreparationPort         = (*LinuxWorkerPreparationAdapter)(nil)
 	_ runtimeprocess.WorkerLaunchBoundaryProvider  = (*LinuxWorkerPreparationAdapter)(nil)
 	_ runtimeprocess.OperationScopedWorkerReleaser = (*LinuxWorkerPreparationAdapter)(nil)
+	_ runtimeprocess.WorkerLaunchCommitter = (*LinuxWorkerPreparationAdapter)(nil)
 )
