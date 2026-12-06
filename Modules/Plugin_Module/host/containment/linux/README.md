@@ -287,10 +287,12 @@ resolver. On each start attempt it:
    opens the exact Bootstrap cgroup for atomic `CLONE_INTO_CGROUP` placement.
 
 If worker preparation or a later pre-execution launch step fails, the adapter
-revokes the READY binding and asks the manager to remove the exact generation.
-Removal is allowed only when the complete runtime subtree is empty. Failed
-removal leaves a durable REVOKED-but-not-REMOVED binding; the provisioner
-blocks a new generation until removal succeeds and is recorded. The binding
+revokes the READY binding and asks the manager to terminate and remove the exact
+generation. The manager uses that generation's `cgroup.kill`, waits for the
+complete subtree to become empty, and then removes only the Host-derived
+generation path. Failed removal leaves a durable REVOKED-but-not-REMOVED
+binding; the provisioner blocks a new generation until removal succeeds and
+is recorded. The binding
 schema migration adds this removal evidence without rewriting existing
 generation history.
 
