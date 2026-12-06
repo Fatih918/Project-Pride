@@ -14,11 +14,11 @@ import (
 
 func verifiedSystemdPlacement() containmentlinux.SystemdHostControlPlacement {
 	return containmentlinux.SystemdHostControlPlacement{
-		UnitName:           "pride-host.service",
-		ServiceRoot:        "/sys/fs/cgroup/system.slice/pride-host.service",
-		HostControl:        "/sys/fs/cgroup/system.slice/pride-host.service/host-control",
-		HostPID:            1234,
-		PlacementVerified: true,
+		UnitName:             "pride-host.service",
+		ServiceRoot:          "/sys/fs/cgroup/system.slice/pride-host.service",
+		HostControl:          "/sys/fs/cgroup/system.slice/pride-host.service/host-control",
+		HostPID:              1234,
+		PlacementVerified:    true,
 		ActivationAuthorized: false,
 	}
 }
