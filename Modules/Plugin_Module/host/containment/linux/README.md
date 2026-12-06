@@ -302,10 +302,12 @@ cleanup cannot prove and remove the unlaunched cgroup, Runtime Start reports
 Runtime cleanup after a running worker has exited follows the same ordering:
 fresh containment emptiness, binding revocation, manager-owned cgroup removal,
 durable REMOVED evidence, then supervisor release and attachment RELEASED.
-For production systemd-service composition, construct
-`LinuxCgroupBindingRevoker` with the systemd cgroup provisioning manager.
-A revoker without a manager can revoke authority but deliberately cannot mark
-the cgroup removed, so the next generation remains blocked.
+The Linux binding revoker requires a concrete cgroup provisioning manager.
+It removes the exact empty generation after revocation and persists REMOVED
+evidence. A failed removal leaves the binding REVOKED but not REMOVED, keeps
+cleanup in RELEASING, and blocks the next generation. The systemd manager is
+the only concrete manager currently implemented; desktop still needs its
+separate trusted broker/authority.
 
 This gate does not authorize activation by itself. The RuntimePortAdapter's
 separate activation authorizer remains deny-by-default until all required
