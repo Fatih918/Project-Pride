@@ -13,8 +13,8 @@ import (
 
 type testCgroupLayoutResolver struct {
 	layout CgroupV2Layout
-	err error
-	calls int
+	err    error
+	calls  int
 }
 
 func (r *testCgroupLayoutResolver) ResolveCgroupV2Layout(context.Context, runtimeattachment.Record) (CgroupV2Layout, error) {
@@ -43,14 +43,20 @@ func validContainmentRecord() runtimeattachment.Record {
 func TestLinuxContainmentEvidenceAdapterMapsEmptySubtrees(t *testing.T) {
 	resolver := &testCgroupLayoutResolver{layout: validCgroupV2Layout()}
 	adapter, err := NewLinuxContainmentEvidenceAdapter(cgroupInspectionFilesystem(), resolver)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot, err := adapter.InspectContainment(context.Background(), validContainmentRecord())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if snapshot.RuntimeBoundary != runtimeattachment.ContainmentEmpty ||
 		snapshot.PayloadBoundary != runtimeattachment.ContainmentEmpty || snapshot.ObservedAt.IsZero() {
 		t.Fatalf("snapshot = %+v, want fresh empty runtime and payload boundaries", snapshot)
 	}
-	if resolver.calls != 1 { t.Fatalf("resolver calls = %d, want 1", resolver.calls) }
+	if resolver.calls != 1 {
+		t.Fatalf("resolver calls = %d, want 1", resolver.calls)
+	}
 }
 
 func TestLinuxContainmentEvidenceAdapterMapsPopulatedDescendant(t *testing.T) {
@@ -59,9 +65,13 @@ func TestLinuxContainmentEvidenceAdapterMapsPopulatedDescendant(t *testing.T) {
 		&fstest.MapFile{Data: []byte("populated 1\nfrozen 0\n")}
 	resolver := &testCgroupLayoutResolver{layout: validCgroupV2Layout()}
 	adapter, err := NewLinuxContainmentEvidenceAdapter(filesystem, resolver)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot, err := adapter.InspectContainment(context.Background(), validContainmentRecord())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if snapshot.RuntimeBoundary != runtimeattachment.ContainmentPopulated {
 		t.Fatalf("runtime boundary = %s, want POPULATED", snapshot.RuntimeBoundary)
 	}
@@ -71,9 +81,13 @@ func TestLinuxContainmentEvidenceAdapterKeepsMissingEventsUnknown(t *testing.T) 
 	filesystem := cgroupInspectionFilesystem()
 	delete(filesystem, "system.slice/pride-host.service/runtime-abc123/cgroup.events")
 	adapter, err := NewLinuxContainmentEvidenceAdapter(filesystem, &testCgroupLayoutResolver{layout: validCgroupV2Layout()})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot, err := adapter.InspectContainment(context.Background(), validContainmentRecord())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if snapshot.RuntimeBoundary != runtimeattachment.ContainmentUnknown {
 		t.Fatalf("runtime boundary = %s, want UNKNOWN", snapshot.RuntimeBoundary)
 	}
