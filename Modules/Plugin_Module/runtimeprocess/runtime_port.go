@@ -100,6 +100,10 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 
 	launch, listener, err := a.preparation.PrepareWorker(ctx, request)
 	if err != nil {
+		if listener != nil {
+			_ = listener.Close()
+		}
+		_ = a.preparation.ReleaseWorker(context.WithoutCancel(ctx), request.Identity)
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 	if listener == nil || launch.Validate() != nil ||
@@ -107,6 +111,7 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		if listener != nil {
 			_ = listener.Close()
 		}
+		_ = a.preparation.ReleaseWorker(context.WithoutCancel(ctx), request.Identity)
 		return lifecycle.RuntimeInstance{}, ErrInvalidLaunchRequest
 	}
 
