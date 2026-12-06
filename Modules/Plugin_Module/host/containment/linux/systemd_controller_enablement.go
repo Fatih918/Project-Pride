@@ -41,14 +41,12 @@ func EnableSystemdDelegatedControllers(ctx context.Context, reader SystemdUnitRe
 	return enableSystemdDelegatedControllers(ctx, reader, unitName, os.Getpid(), os.ReadFile, osSystemdControllerEnablementBackend{})
 }
 
-type systemdControllerReadFile func(string) ([]byte, error)
-
 func enableSystemdDelegatedControllers(
 	ctx context.Context,
 	reader SystemdUnitReader,
 	unitName string,
 	hostPID int,
-	readFile systemdControllerReadFile,
+	readFile hostControlReadFile,
 	backend systemdControllerEnablementBackend,
 ) (SystemdControllerEnablement, error) {
 	if ctx == nil || reader == nil || readFile == nil || backend == nil ||
