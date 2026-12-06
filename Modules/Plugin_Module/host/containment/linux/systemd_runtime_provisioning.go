@@ -233,6 +233,7 @@ func (osSystemdRuntimeCgroupBackend) Provision(serviceRoot, runtimeName, hostCon
 	}
 	runtimeFD, err := openCgroupChild(serviceFD, runtimeName)
 	if err != nil {
+		_ = unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
 		return err
 	}
 	defer unix.Close(runtimeFD)
@@ -287,6 +288,9 @@ func (osSystemdRuntimeCgroupBackend) Verify(serviceRoot, runtimeName, hostContro
 	if err := verifyCgroupDomain(runtimeFD); err != nil {
 		return err
 	}
+	if err := verifyCgroupEmpty(runtimeFD); err != nil {
+		return err
+	}
 	if err := verifyRuntimeLimits(runtimeFD, limits); err != nil {
 		return err
 	}
@@ -298,6 +302,12 @@ func (osSystemdRuntimeCgroupBackend) Verify(serviceRoot, runtimeName, hostContro
 		if verifyErr := verifyCgroupDomain(fd); verifyErr != nil {
 			_ = unix.Close(fd)
 			return verifyErr
+		}
+		if child == "bootstrap" {
+			if verifyErr := verifyCgroupKillWritable(fd); verifyErr != nil {
+				_ = unix.Close(fd)
+				return verifyErr
+			}
 		}
 		if verifyErr := verifyCgroupEmpty(fd); verifyErr != nil {
 			_ = unix.Close(fd)
@@ -367,6 +377,14 @@ func verifyCgroupDomain(fd int) error {
 		return errors.New("cgroup node is not a readable domain cgroup")
 	}
 	return nil
+}
+
+func verifyCgroupKillWritable(fd int) error {
+	killFD, err := unix.Openat(fd, "cgroup.kill", unix.O_WRONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return fmt.Errorf("bootstrap cgroup.kill is not writable: %w", err)
+	}
+	return unix.Close(killFD)
 }
 
 func verifyCgroupEmpty(fd int) error {
