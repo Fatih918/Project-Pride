@@ -178,3 +178,17 @@ func TestCgroupBindingProvisionerReportsRollbackFailure(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestCgroupProvisionRequestRequiresTrustedResourceLimits(t *testing.T) {
+	request := validProvisionRequest()
+	request.ResourceLimits = CgroupResourceLimits{}
+	if !errors.Is(request.Validate(), ErrCgroupProvisioningInvalid) {
+		t.Fatalf("request validation error = %v, want ErrCgroupProvisioningInvalid", request.Validate())
+	}
+	request = validProvisionRequest()
+	request.ResourceLimits.IODevices[0].Major = 0
+	request.ResourceLimits.IODevices[0].Minor = 0
+	if request.Validate() == nil {
+		t.Fatal("request accepted an invalid IO device identity")
+	}
+}
