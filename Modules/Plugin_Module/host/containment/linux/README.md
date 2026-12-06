@@ -198,12 +198,12 @@ If rollback itself fails, the returned error preserves
 `ErrCgroupProvisioningRollback`; Host recovery must reconcile the orphaned
 generation before another launch can be authorized.
 
-This is an orchestration contract with deterministic fake-manager tests. It is
-not yet a concrete systemd or desktop cgroup manager: it does not create
-directories, delegate controllers, set resource limits, configure payload
-identity isolation, or prove cleanup after Host death. The desktop broker and
-systemd provisioning adapter remain separate implementation gates. Runtime
-activation remains deny-by-default.
+This is an orchestration contract with deterministic fake-manager tests. A
+concrete systemd-service manager is now implemented separately: it creates a
+generation-scoped runtime topology and applies trusted resource limits. The
+desktop broker remains an interface-only implementation gate. Neither manager
+path currently configures payload identity isolation or proves cleanup after
+Host death. Runtime activation remains deny-by-default.
 
 
 ## systemd delegated controller enablement
