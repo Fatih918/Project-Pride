@@ -45,8 +45,8 @@ func TestPlaceCurrentHostInSystemdControlMovesAndVerifies(t *testing.T) {
 	current := "/system.slice/pride-host.service"
 	backend.onPlace = func(already bool) { if !already { current = "/system.slice/pride-host.service/host-control" } }
 	readFile := func(name string) ([]byte, error) {
-		if name == "/proc/self/mountinfo" { return []byte("29 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup rw\\n"), nil }
-		if name == "/proc/self/cgroup" { return []byte("0::" + current + "\\n"), nil }
+		if name == "/proc/self/mountinfo" { return []byte("29 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup rw\n"), nil }
+		if name == "/proc/self/cgroup" { return []byte("0::" + current + "\n"), nil }
 		return nil, errors.New("unexpected proc path")
 	}
 	result, err := placeCurrentHostInSystemdControl(context.Background(), placementReader{unit: placementUnit()}, "pride-host.service", 1234, readFile, backend)
