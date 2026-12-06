@@ -4,6 +4,7 @@ go 1.26.6
 
 require (
 	github.com/cyberphone/json-canonicalization v0.0.0-20261011151737-0c88af095879
+	github.com/godbus/dbus/v5 v5.2.4
 	golang.org/x/sys v0.47.0
 	modernc.org/sqlite v1.57.0
 )
