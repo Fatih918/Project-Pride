@@ -59,9 +59,6 @@ func InitializeSystemdHostWithRuntimeAttachmentRecovery(
 			}
 			placement.ControllersEnabled = true
 			placement.EnabledControllers = append([]string(nil), controllers.EnabledControllers...)
-			if !placement.ControllersEnabled {
-				return containmentlinux.SystemdHostControlPlacement{}, containmentlinux.ErrSystemdControllerEnablement
-			}
 			return placement, nil
 		},
 	)
