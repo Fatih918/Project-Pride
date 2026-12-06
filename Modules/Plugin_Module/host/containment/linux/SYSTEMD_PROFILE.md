@@ -47,6 +47,13 @@ cleanup after Host death. It is diagnostic only and never authorizes runtime
 activation. Missing or unreadable evidence remains unknown; known missing
 controllers are reported unavailable.
 
+`InspectCgroupV2Metadata` separately records the kernel-reported directory UID,
+GID, and permission bits for each configured node when Linux `stat` metadata is
+available. This is filesystem metadata only: it does not test effective write
+access, prove delegation boundaries, or establish exclusive ownership. An
+unavailable `Sys` representation remains unknown rather than being inferred
+from the process UID or configured systemd properties.
+
 The exact layout must also satisfy cgroup v2's no-internal-process rule. The
 Host must not enable domain controllers in a non-root cgroup that still
 contains processes. The implementation must establish a valid control/leaf
