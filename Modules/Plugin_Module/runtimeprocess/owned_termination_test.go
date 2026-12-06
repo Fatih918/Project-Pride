@@ -161,7 +161,6 @@ func TestTerminateAllTerminatesButRetainsBoundaryUntilExplicitForget(t *testing.
 	}
 }
 
-
 type failingCloseBoundary struct {
 	closeErr error
 	closed   int
