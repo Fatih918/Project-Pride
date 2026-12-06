@@ -53,11 +53,11 @@ func (s *provisionerTestStore) MarkRemoved(_ context.Context, instanceID string,
 }
 
 type provisionerTestManager struct {
-	calls        []string
-	result       ProvisionedCgroup
-	provisionErr error
-	verifyErr    error
-	removeErr    error
+	calls         []string
+	result        ProvisionedCgroup
+	provisionErr  error
+	verifyErr     error
+	removeErr     error
 	removeRequest CgroupProvisionRequest
 	removeBinding ProvisionedCgroup
 }
@@ -221,7 +221,7 @@ func TestCgroupBindingProvisionerAbortUnlaunchedRevokesBeforeRemoval(t *testing.
 		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
 		Generation: 3, Revision: 1, DeploymentMode: request.DeploymentMode, ManagerUnit: request.ManagerUnit,
 		RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
-		State: CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		State:        CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	store := &provisionerTestStore{latest: binding, has: true}
 	manager := &provisionerTestManager{}
