@@ -34,6 +34,12 @@ type OperationScopedWorkerReleaser interface {
 	ReleaseWorkerForOperation(context.Context, lifecycle.RuntimeIdentity, string) error
 }
 
+// WorkerLaunchCommitter releases preparation-only bookkeeping once the
+// supervisor has accepted ownership of the launched process and its boundary.
+type WorkerLaunchCommitter interface {
+	CommitWorkerLaunch(context.Context, lifecycle.RuntimeIdentity, string) error
+}
+
 // RuntimeActivationAuthorizer is a host-owned security gate. It must verify
 // that the selected platform profile can establish both required nested
 // containment boundaries and all mandatory authority/resource restrictions
@@ -153,6 +159,12 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
+	}
+	if committer, ok := a.preparation.(WorkerLaunchCommitter); ok {
+		if err := committer.CommitWorkerLaunch(ctx, request.Identity, request.OperationID); err != nil {
+			_ = listener.Close()
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+		}
 	}
 	if err := a.supervisor.Authenticate(ctx, request.OperationID, request.Identity, listener); err != nil {
 		// Keep the process and boundary owned. Even if the worker has exited,
