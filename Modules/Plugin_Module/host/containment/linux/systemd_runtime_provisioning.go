@@ -98,7 +98,13 @@ func (m *SystemdCgroupProvisioningManager) Provision(ctx context.Context, reques
 	}
 	after, err := m.reader.ReadUnit(ctx, request.ManagerUnit)
 	if err != nil || !sameRuntimeUnit(unit, after) {
-		_ = m.backend.Remove(path.Join(m.cgroupRoot, strings.TrimPrefix(unit.ControlGroup, "/")), runtimeName)
+		rollbackErr := m.backend.Remove(path.Join(m.cgroupRoot, strings.TrimPrefix(unit.ControlGroup, "/")), runtimeName)
+		if rollbackErr != nil {
+			return ProvisionedCgroup{}, errors.Join(
+				fmt.Errorf("%w: systemd unit identity changed during provisioning", ErrSystemdRuntimeCgroupProvisioning),
+				fmt.Errorf("%w: runtime cgroup rollback failed: %v", ErrCgroupProvisioningRollback, rollbackErr),
+			)
+		}
 		return ProvisionedCgroup{}, fmt.Errorf("%w: systemd unit identity changed during provisioning", ErrSystemdRuntimeCgroupProvisioning)
 	}
 	relative := path.Join(strings.TrimPrefix(unit.ControlGroup, "/"), runtimeName, "bootstrap")
@@ -134,7 +140,7 @@ func (m *SystemdCgroupProvisioningManager) Verify(ctx context.Context, request C
 }
 
 func (m *SystemdCgroupProvisioningManager) Remove(ctx context.Context, request CgroupProvisionRequest, provisioned ProvisionedCgroup) error {
-	if m == nil || ctx == nil || request.Validate() != nil ||
+	if m == nil || m.reader == nil || m.backend == nil || ctx == nil || request.Validate() != nil ||
 		request.DeploymentMode != DeploymentSystemdService || provisioned.ManagerUnit != request.ManagerUnit ||
 		!validCgroupRelativePath(provisioned.RelativePath) {
 		return ErrSystemdRuntimeCgroupProvisioning
@@ -242,22 +248,16 @@ func (osSystemdRuntimeCgroupBackend) Provision(serviceRoot, runtimeName, hostCon
 	}
 	defer unix.Close(runtimeFD)
 	if err := writeRuntimeLimits(runtimeFD, limits); err != nil {
-		_ = removeRuntimeChildren(runtimeFD)
-		_ = unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
-		return err
+		return rollbackRuntimeRoot(serviceFD, runtimeFD, runtimeName, err)
 	}
 	for _, child := range []string{"bootstrap", "payload-delegation"} {
 		if err := mkdirCgroupChild(runtimeFD, child); err != nil {
-			_ = removeRuntimeChildren(runtimeFD)
-			_ = unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
-			return err
+			return rollbackRuntimeRoot(serviceFD, runtimeFD, runtimeName, err)
 		}
 	}
 	delegationFD, err := openCgroupChild(runtimeFD, "payload-delegation")
 	if err != nil {
-		_ = removeRuntimeChildren(runtimeFD)
-		_ = unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
-		return err
+		return rollbackRuntimeRoot(serviceFD, runtimeFD, runtimeName, err)
 	}
 	err = mkdirCgroupChild(delegationFD, "payload")
 	_ = unix.Close(delegationFD)
@@ -534,6 +534,20 @@ func writeCgroupFile(dirFD int, name, value string) error {
 	_, writeErr := io.WriteString(file, value)
 	closeErr := file.Close()
 	return errors.Join(writeErr, closeErr)
+}
+
+func rollbackRuntimeRoot(serviceFD, runtimeFD int, runtimeName string, cause error) error {
+	removeErr := removeRuntimeChildren(runtimeFD)
+	if removeErr != nil {
+		return errors.Join(cause, fmt.Errorf("%w: rollback child removal failed: %v", ErrCgroupProvisioningRollback, removeErr))
+	}
+	if err := verifyCgroupEmpty(runtimeFD); err != nil {
+		return errors.Join(cause, fmt.Errorf("%w: rollback root is not empty: %v", ErrCgroupProvisioningRollback, err))
+	}
+	if err := unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR); err != nil {
+		return errors.Join(cause, fmt.Errorf("%w: rollback root removal failed: %v", ErrCgroupProvisioningRollback, err))
+	}
+	return cause
 }
 
 func removeRuntimeChildren(runtimeFD int) error {
