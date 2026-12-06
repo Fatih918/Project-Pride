@@ -29,15 +29,16 @@ type RuntimeCleanupSupervisor interface {
 }
 
 // RuntimeCleanupCoordinator turns a disconnected authenticated attachment
-// into a durably released attachment. It persists RELEASING before process
-// termination and RELEASED only after process reaping and endpoint cleanup.
+// into a durably released attachment. RELEASED requires process reaping,
+// endpoint cleanup, and fresh recursive containment emptiness evidence.
 type RuntimeCleanupCoordinator struct {
-	mu         sync.Mutex
-	repository runtimeattachment.Repository
-	sessions   *BootstrapSessionCoordinator
-	supervisor RuntimeCleanupSupervisor
-	endpoints  *bootstrapendpoint.Manager
-	now        func() time.Time
+	mu          sync.Mutex
+	repository  runtimeattachment.Repository
+	sessions    *BootstrapSessionCoordinator
+	supervisor  RuntimeCleanupSupervisor
+	endpoints   *bootstrapendpoint.Manager
+	containment runtimeattachment.ContainmentEvidencePort
+	now         func() time.Time
 }
 
 func NewRuntimeCleanupCoordinator(
@@ -45,22 +46,28 @@ func NewRuntimeCleanupCoordinator(
 	sessions *BootstrapSessionCoordinator,
 	supervisor RuntimeCleanupSupervisor,
 	endpoints *bootstrapendpoint.Manager,
+	containment ...runtimeattachment.ContainmentEvidencePort,
 ) (*RuntimeCleanupCoordinator, error) {
-	if repository == nil || sessions == nil || supervisor == nil || endpoints == nil {
+	if repository == nil || sessions == nil || supervisor == nil || endpoints == nil || len(containment) > 1 {
 		return nil, runtimeattachment.ErrInvalidRecord
 	}
+	var evidence runtimeattachment.ContainmentEvidencePort
+	if len(containment) == 1 {
+		evidence = containment[0]
+	}
 	return &RuntimeCleanupCoordinator{
-		repository: repository,
-		sessions:   sessions,
-		supervisor: supervisor,
-		endpoints:  endpoints,
-		now:        time.Now,
+		repository:  repository,
+		sessions:    sessions,
+		supervisor:  supervisor,
+		endpoints:   endpoints,
+		containment: evidence,
+		now:         time.Now,
 	}, nil
 }
 
 // DisconnectAndCleanup processes a disconnect callback for one exact
-// connection and process. A stale callback is a no-op. Cleanup is retryable:
-// failures after RELEASING leave the durable record there for a later retry.
+// connection and process. A stale callback is a no-op. Failures after
+// RELEASING leave the durable record there for a later retry.
 func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 	ctx context.Context,
 	identity runtimeattachment.RuntimeIdentity,
@@ -99,8 +106,7 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 			SHA256:        identity.ArtifactSHA256,
 		},
 	}
-	if processIdentity.Validate() != nil || record.LaunchOperationID == "" ||
-		record.Process.PID <= 0 {
+	if processIdentity.Validate() != nil || record.LaunchOperationID == "" || record.Process.PID <= 0 {
 		return false, runtimeattachment.ErrInvalidRecord
 	}
 	if !c.supervisor.OwnsProcess(process, processIdentity, record.LaunchOperationID) {
@@ -140,6 +146,16 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 	}
 	if current.State != runtimeattachment.StateReleasing {
 		return false, ErrRuntimeCleanupStateMismatch
+	}
+	if c.containment == nil {
+		return false, runtimeattachment.ErrContainmentEvidenceRequired
+	}
+	snapshot, err := c.containment.InspectContainment(ctx, current)
+	if err != nil {
+		return false, err
+	}
+	if err := runtimeattachment.RequireEmptyContainment(snapshot); err != nil {
+		return false, err
 	}
 
 	next := current

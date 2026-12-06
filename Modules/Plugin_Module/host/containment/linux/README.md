@@ -63,3 +63,24 @@ cleanup action. It does not write `cgroup.kill`, prove who has authority to do
 so, establish owner-death cleanup, or authorize activation. In particular,
 this evidence must not be substituted for exact process identity verification
 or used to infer process absence from a missing PID.
+
+
+## Cleanup and recovery integration
+
+The Linux `LinuxContainmentEvidenceAdapter` implements the platform-neutral
+`runtimeattachment.ContainmentEvidencePort`. It resolves the durable
+attachment through a trusted Host-owned `CgroupLayoutResolver`, takes a fresh
+read-only cgroup v2 layout snapshot, and maps the recursive runtime-root and
+payload observations into the cleanup contract.
+
+Both live cleanup and restart recovery require two independent conditions
+before persisting `RELEASED`:
+
+1. The exact persisted process locator is verified as `ProcessAbsent`.
+2. Both the runtime-root and payload recursive boundaries report
+   `ContainmentEmpty` from a fresh observation.
+
+A populated boundary, unknown/missing evidence, adapter error, or absent
+adapter leaves the durable record in `RELEASING`. The adapter performs no
+cgroup writes and does not terminate, migrate, or launch processes. The
+resolver must not trust paths supplied by Plugin metadata or request payloads.

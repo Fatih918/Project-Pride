@@ -24,6 +24,25 @@ func (p *recoveryIdentityPort) Verify(_ context.Context, locator ProcessLocator)
 	return p.presence, p.err
 }
 
+type recoveryContainmentPort struct {
+	snapshot ContainmentSnapshot
+	err      error
+	calls    int
+}
+
+func (p *recoveryContainmentPort) InspectContainment(_ context.Context, _ Record) (ContainmentSnapshot, error) {
+	p.calls++
+	return p.snapshot, p.err
+}
+
+func emptyContainmentSnapshot() ContainmentSnapshot {
+	return ContainmentSnapshot{
+		RuntimeBoundary: ContainmentEmpty,
+		PayloadBoundary: ContainmentEmpty,
+		ObservedAt:      time.Now().UTC(),
+	}
+}
+
 func releasingTestRecord(t *testing.T, repo *SQLiteRepository) Record {
 	t.Helper()
 	ctx := context.Background()
@@ -57,7 +76,8 @@ func TestAttachmentRecoveryReleasesOnlyVerifiedAbsentProcess(t *testing.T) {
 	defer db.Close()
 	record := releasingTestRecord(t, repo)
 	port := &recoveryIdentityPort{presence: ProcessAbsent}
-	recovery, err := NewAttachmentRecovery(repo, port)
+	containment := &recoveryContainmentPort{snapshot: emptyContainmentSnapshot()}
+	recovery, err := NewAttachmentRecovery(repo, port, containment)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +91,9 @@ func TestAttachmentRecoveryReleasesOnlyVerifiedAbsentProcess(t *testing.T) {
 	}
 	if got.State != StateReleased || got.Revision != record.Revision+1 {
 		t.Fatalf("recovered record = state %s revision %d", got.State, got.Revision)
+	}
+	if containment.calls != 1 {
+		t.Fatalf("containment evidence calls = %d, want 1", containment.calls)
 	}
 	if port.calls != 1 || port.locator != record.Process {
 		t.Fatalf("identity verification did not use exact persisted locator: calls=%d locator=%#v", port.calls, port.locator)
@@ -134,5 +157,49 @@ func TestAttachmentRecoveryIgnoresOtherActiveStates(t *testing.T) {
 	}
 	if got.State != StatePreparing || got.Revision != record.Revision {
 		t.Fatalf("non-releasing attachment was mutated: %#v", got)
+	}
+}
+
+func TestAttachmentRecoveryKeepsReleasingWhenDescendantRemains(t *testing.T) {
+	repo, db := testRepository(t)
+	defer db.Close()
+	record := releasingTestRecord(t, repo)
+	identity := &recoveryIdentityPort{presence: ProcessAbsent}
+	snapshot := emptyContainmentSnapshot()
+	snapshot.RuntimeBoundary = ContainmentPopulated
+	containment := &recoveryContainmentPort{snapshot: snapshot}
+	recovery, err := NewAttachmentRecovery(repo, identity, containment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recovery.Reconcile(context.Background()); !errors.Is(err, ErrAttachmentRecoveryRequired) {
+		t.Fatalf("Reconcile() error = %v, want recovery required", err)
+	}
+	got, err := repo.Get(context.Background(), record.Identity.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != StateReleasing || got.Revision != record.Revision {
+		t.Fatalf("populated runtime subtree was finalized: %#v", got)
+	}
+}
+
+func TestAttachmentRecoveryRequiresContainmentAdapter(t *testing.T) {
+	repo, db := testRepository(t)
+	defer db.Close()
+	record := releasingTestRecord(t, repo)
+	recovery, err := NewAttachmentRecovery(repo, &recoveryIdentityPort{presence: ProcessAbsent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recovery.Reconcile(context.Background()); !errors.Is(err, ErrAttachmentRecoveryRequired) {
+		t.Fatalf("Reconcile() error = %v, want recovery required", err)
+	}
+	got, err := repo.Get(context.Background(), record.Identity.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != StateReleasing {
+		t.Fatalf("record state = %s, want RELEASING", got.State)
 	}
 }
