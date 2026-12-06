@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"syscall"
 	"testing"
-	"testing/fstest"
 )
 
 type cgroupMetadataFS struct {
@@ -55,7 +54,7 @@ func metadataFilesystem(uid, gid, mode uint32) cgroupMetadataFS {
 		}
 		metadata[name] = cgroupMetadataFileInfo{
 			FileInfo: info,
-			sys: &syscall.Stat_t{Uid: uid, Gid: gid, Mode: mode},
+			sys:      &syscall.Stat_t{Uid: uid, Gid: gid, Mode: mode},
 		}
 	}
 	return cgroupMetadataFS{base: base, metadata: metadata}
