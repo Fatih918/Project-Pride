@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
-	"strconv"
 	"strings"
 )
 
@@ -123,14 +122,3 @@ func InspectSystemdProvisioningRoot(
 	}, nil
 }
 
-func parseSingleCgroupPID(contents string) (int, error) {
-	fields := strings.Fields(contents)
-	if len(fields) != 1 {
-		return 0, ErrSystemdProvisioningPreflight
-	}
-	value, err := strconv.Atoi(fields[0])
-	if err != nil || value <= 0 {
-		return 0, ErrSystemdProvisioningPreflight
-	}
-	return value, nil
-}
