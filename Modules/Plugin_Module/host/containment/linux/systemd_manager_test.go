@@ -226,3 +226,22 @@ func TestCollectSystemdEvidenceHonorsCanceledContext(t *testing.T) {
 		t.Fatalf("error = %v, want context.Canceled", err)
 	}
 }
+
+func TestCollectSystemdEvidenceAllowsInactiveUnitWithoutControlGroup(t *testing.T) {
+	snapshot := validSystemdSnapshot()
+	snapshot.ActiveState = "inactive"
+	snapshot.ControlGroup = ""
+
+	evidence, err := CollectSystemdEvidence(
+		context.Background(),
+		fakeSystemdUnitReader{snapshot: snapshot},
+		"pride-host.service",
+		validSystemdDiscovery(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if evidence.UnitIdentity.State != EvidenceUnavailable {
+		t.Fatalf("unit identity = %q, want unavailable", evidence.UnitIdentity.State)
+	}
+}
