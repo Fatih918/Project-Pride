@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	ErrCgroupProvisioningInvalid = errors.New("invalid Linux cgroup provisioning request")
+	ErrCgroupProvisioningInvalid  = errors.New("invalid Linux cgroup provisioning request")
 	ErrCgroupProvisioningConflict = errors.New("Linux cgroup provisioning conflicts with an existing binding")
 	ErrCgroupProvisioningRollback = errors.New("Linux cgroup provisioning rollback failed")
 )

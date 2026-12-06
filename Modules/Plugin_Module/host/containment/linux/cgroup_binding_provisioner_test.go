@@ -14,35 +14,43 @@ import (
 )
 
 type provisionerTestStore struct {
-	latest CgroupBinding
-	has    bool
+	latest    CgroupBinding
+	has       bool
 	createErr error
-	created CgroupBinding
+	created   CgroupBinding
 }
 
 func (s *provisionerTestStore) Create(_ context.Context, binding CgroupBinding) error {
-	if s.createErr != nil { return s.createErr }
+	if s.createErr != nil {
+		return s.createErr
+	}
 	s.created, s.latest, s.has = binding, binding, true
 	return nil
 }
 func (s *provisionerTestStore) GetLatest(_ context.Context, _ string) (CgroupBinding, error) {
-	if !s.has { return CgroupBinding{}, ErrCgroupBindingMissing }
+	if !s.has {
+		return CgroupBinding{}, ErrCgroupBindingMissing
+	}
 	return s.latest, nil
 }
 func (s *provisionerTestStore) Revoke(context.Context, string, int64, int64) error { return nil }
 
 type provisionerTestManager struct {
-	calls []string
-	result ProvisionedCgroup
+	calls        []string
+	result       ProvisionedCgroup
 	provisionErr error
-	verifyErr error
-	removeErr error
+	verifyErr    error
+	removeErr    error
 }
 
 func (m *provisionerTestManager) Provision(_ context.Context, request CgroupProvisionRequest) (ProvisionedCgroup, error) {
 	m.calls = append(m.calls, "provision")
-	if m.provisionErr != nil { return ProvisionedCgroup{}, m.provisionErr }
-	if request.Generation < 1 { return ProvisionedCgroup{}, ErrCgroupProvisioningInvalid }
+	if m.provisionErr != nil {
+		return ProvisionedCgroup{}, m.provisionErr
+	}
+	if request.Generation < 1 {
+		return ProvisionedCgroup{}, ErrCgroupProvisioningInvalid
+	}
 	return m.result, nil
 }
 func (m *provisionerTestManager) Verify(context.Context, CgroupProvisionRequest, ProvisionedCgroup) error {
@@ -69,11 +77,15 @@ func TestCgroupBindingProvisionerPublishesOnlyAfterVerification(t *testing.T) {
 	store := &provisionerTestStore{}
 	manager := &provisionerTestManager{result: ProvisionedCgroup{RelativePath: "pride/runtime-1", ManagerUnit: ""}}
 	provisioner, err := NewCgroupBindingProvisioner(store, manager)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	provisioner.now = func() time.Time { return time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC) }
 
 	binding, err := provisioner.ProvisionAndBind(context.Background(), validProvisionRequest())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(manager.calls, []string{"provision", "verify"}) {
 		t.Fatalf("manager call order = %v", manager.calls)
 	}
@@ -85,16 +97,20 @@ func TestCgroupBindingProvisionerPublishesOnlyAfterVerification(t *testing.T) {
 func TestCgroupBindingProvisionerRollsBackVerificationFailure(t *testing.T) {
 	store := &provisionerTestStore{}
 	manager := &provisionerTestManager{
-		result: ProvisionedCgroup{RelativePath: "pride/runtime-1"},
+		result:    ProvisionedCgroup{RelativePath: "pride/runtime-1"},
 		verifyErr: errors.New("readback mismatch"),
 	}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	_, err := provisioner.ProvisionAndBind(context.Background(), validProvisionRequest())
-	if err == nil { t.Fatal("expected verification error") }
+	if err == nil {
+		t.Fatal("expected verification error")
+	}
 	if !reflect.DeepEqual(manager.calls, []string{"provision", "verify", "remove"}) {
 		t.Fatalf("rollback order = %v", manager.calls)
 	}
-	if store.has { t.Fatal("unverified binding must not be published") }
+	if store.has {
+		t.Fatal("unverified binding must not be published")
+	}
 }
 
 func TestCgroupBindingProvisionerRollsBackBindingPersistenceFailure(t *testing.T) {
@@ -102,7 +118,9 @@ func TestCgroupBindingProvisionerRollsBackBindingPersistenceFailure(t *testing.T
 	manager := &provisionerTestManager{result: ProvisionedCgroup{RelativePath: "pride/runtime-1"}}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	_, err := provisioner.ProvisionAndBind(context.Background(), validProvisionRequest())
-	if err == nil { t.Fatal("expected persistence error") }
+	if err == nil {
+		t.Fatal("expected persistence error")
+	}
 	if !reflect.DeepEqual(manager.calls, []string{"provision", "verify", "remove"}) {
 		t.Fatalf("rollback order = %v", manager.calls)
 	}
@@ -119,8 +137,12 @@ func TestCgroupBindingProvisionerRejectsExistingReadyBinding(t *testing.T) {
 	manager := &provisionerTestManager{}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	_, err := provisioner.ProvisionAndBind(context.Background(), validProvisionRequest())
-	if !errors.Is(err, ErrCgroupProvisioningConflict) { t.Fatalf("got %v", err) }
-	if len(manager.calls) != 0 { t.Fatalf("manager must not be called: %v", manager.calls) }
+	if !errors.Is(err, ErrCgroupProvisioningConflict) {
+		t.Fatalf("got %v", err)
+	}
+	if len(manager.calls) != 0 {
+		t.Fatalf("manager must not be called: %v", manager.calls)
+	}
 }
 
 func TestCgroupBindingProvisionerRejectsUnsafeManagerPathAndRollsBack(t *testing.T) {
@@ -128,20 +150,26 @@ func TestCgroupBindingProvisionerRejectsUnsafeManagerPathAndRollsBack(t *testing
 	manager := &provisionerTestManager{result: ProvisionedCgroup{RelativePath: "../escape"}}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	_, err := provisioner.ProvisionAndBind(context.Background(), validProvisionRequest())
-	if !errors.Is(err, ErrCgroupProvisioningInvalid) { t.Fatalf("got %v", err) }
+	if !errors.Is(err, ErrCgroupProvisioningInvalid) {
+		t.Fatalf("got %v", err)
+	}
 	if !reflect.DeepEqual(manager.calls, []string{"provision", "remove"}) {
 		t.Fatalf("rollback order = %v", manager.calls)
 	}
-	if store.has { t.Fatal("unsafe path must not be persisted") }
+	if store.has {
+		t.Fatal("unsafe path must not be persisted")
+	}
 }
 
 func TestCgroupBindingProvisionerReportsRollbackFailure(t *testing.T) {
 	store := &provisionerTestStore{}
 	manager := &provisionerTestManager{
-		result: ProvisionedCgroup{RelativePath: "pride/runtime-1"},
+		result:    ProvisionedCgroup{RelativePath: "pride/runtime-1"},
 		verifyErr: errors.New("verify failed"), removeErr: errors.New("remove failed"),
 	}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	_, err := provisioner.ProvisionAndBind(context.Background(), validProvisionRequest())
-	if !errors.Is(err, ErrCgroupProvisioningRollback) { t.Fatalf("got %v", err) }
+	if !errors.Is(err, ErrCgroupProvisioningRollback) {
+		t.Fatalf("got %v", err)
+	}
 }
