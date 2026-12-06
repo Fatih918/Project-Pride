@@ -102,15 +102,27 @@ func (b *ringBuffer) Snapshot() OutputSnapshot {
 	return OutputSnapshot{Data: result, Truncated: b.truncated}
 }
 
-type processBoundary interface {
+// ProcessBoundary is the supervisor-owned OS containment handle. The handle
+// remains open after process exit until the Host completes fresh containment
+// inspection and explicitly calls Forget.
+type ProcessBoundary interface {
 	Terminate() error
 	Close() error
+}
+
+// ProcessLaunchBoundary configures placement before the executable can run and
+// validates the started process against the prepared boundary. Implementations
+// must fail closed; Configure must never silently weaken the requested boundary.
+type ProcessLaunchBoundary interface {
+	ProcessBoundary
+	Configure(*exec.Cmd) error
+	Attach(*exec.Cmd) error
 }
 
 type Process struct {
 	identity          lifecycle.RuntimeIdentity
 	command           *exec.Cmd
-	boundary          processBoundary
+	boundary          ProcessBoundary
 	stdout            *ringBuffer
 	stderr            *ringBuffer
 	done              chan struct{}
@@ -166,6 +178,31 @@ func NewSupervisor() *Supervisor {
 // environment, caller-controlled arguments, or inherited stdin. It does not
 // claim the worker is Ready; the authenticated IPC handshake is a later step.
 func (s *Supervisor) Launch(ctx context.Context, request LaunchRequest) (*Process, error) {
+	return s.launch(ctx, request, nil)
+}
+
+// LaunchWithBoundary starts a worker using a Host-prepared containment
+// boundary. The supervisor takes ownership of the boundary for the duration of
+// this call; on failure it closes the boundary, and on success it retains the
+// boundary until explicit Forget.
+func (s *Supervisor) LaunchWithBoundary(ctx context.Context, request LaunchRequest, boundary ProcessLaunchBoundary) (*Process, error) {
+	if boundary == nil {
+		return nil, ErrInvalidLaunchRequest
+	}
+	return s.launch(ctx, request, boundary)
+}
+
+func (s *Supervisor) launch(ctx context.Context, request LaunchRequest, launchBoundary ProcessLaunchBoundary) (_ *Process, returnErr error) {
+	boundaryTransferred := false
+	if launchBoundary != nil {
+		defer func() {
+			if !boundaryTransferred {
+				if closeErr := launchBoundary.Close(); closeErr != nil {
+					returnErr = errors.Join(returnErr, fmt.Errorf("close unused Plugin worker launch boundary: %w", closeErr))
+				}
+			}
+		}()
+	}
 	if s == nil || ctx == nil || request.Validate() != nil {
 		return nil, ErrInvalidLaunchRequest
 	}
@@ -205,18 +242,34 @@ func (s *Supervisor) Launch(ctx context.Context, request LaunchRequest) (*Proces
 	stderr := newRingBuffer(MaxCapturedOutputBytes)
 	command.Stdout = stdout
 	command.Stderr = stderr
-	if err := configureProcess(command); err != nil {
+	if launchBoundary != nil {
+		if err := launchBoundary.Configure(command); err != nil {
+			return nil, fmt.Errorf("configure Plugin worker launch boundary: %w", err)
+		}
+	} else if err := configureProcess(command); err != nil {
 		return nil, err
 	}
 	if err := command.Start(); err != nil {
 		return nil, fmt.Errorf("start Plugin worker process: %w", err)
 	}
-	boundary, err := attachProcessBoundary(command)
-	if err != nil {
-		_ = command.Process.Kill()
-		_ = command.Wait()
-		return nil, fmt.Errorf("attach Plugin worker process boundary: %w", err)
+	var boundary ProcessBoundary
+	if launchBoundary != nil {
+		if err := launchBoundary.Attach(command); err != nil {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			return nil, fmt.Errorf("attach Plugin worker process to prepared boundary: %w", err)
+		}
+		boundary = launchBoundary
+	} else {
+		var err error
+		boundary, err = attachProcessBoundary(command)
+		if err != nil {
+			_ = command.Process.Kill()
+			_ = command.Wait()
+			return nil, fmt.Errorf("attach Plugin worker process boundary: %w", err)
+		}
 	}
+	boundaryTransferred = true
 	process := &Process{
 		identity: request.Identity,
 		command:  command,
