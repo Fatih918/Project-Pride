@@ -26,7 +26,7 @@ func (p *recoveryIdentityPort) Verify(_ context.Context, locator ProcessLocator)
 
 type recoveryBindingRevoker struct {
 	calls int
-	err error
+	err   error
 }
 
 func (r *recoveryBindingRevoker) RevokeAfterContainmentEmpty(context.Context, Record) error {
