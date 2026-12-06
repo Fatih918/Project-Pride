@@ -85,6 +85,6 @@ func (a *LinuxWorkerPreparationAdapter) PrepareLaunchBoundary(
 }
 
 var (
-	_ runtimeprocess.WorkerPreparationPort       = (*LinuxWorkerPreparationAdapter)(nil)
+	_ runtimeprocess.WorkerPreparationPort        = (*LinuxWorkerPreparationAdapter)(nil)
 	_ runtimeprocess.WorkerLaunchBoundaryProvider = (*LinuxWorkerPreparationAdapter)(nil)
 )
