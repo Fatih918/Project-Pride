@@ -13,6 +13,7 @@ type placementReader struct {
 	unit SystemdUnitSnapshot
 	err  error
 }
+
 func (r placementReader) ReadUnit(context.Context, string) (SystemdUnitSnapshot, error) {
 	return r.unit, r.err
 }
@@ -23,6 +24,7 @@ type placementBackend struct {
 	err     error
 	onPlace func(bool)
 }
+
 func (b *placementBackend) Place(_, _ string, _ int, already bool) error {
 	b.calls++
 	b.already = already
