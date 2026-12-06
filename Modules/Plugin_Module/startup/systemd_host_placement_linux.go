@@ -103,7 +103,6 @@ func initializeSystemdHostWithRuntimeAttachmentRecovery(
 	return service, placement, nil
 }
 
-
 func hasRequiredSystemdControllers(controllers []string) bool {
 	required := map[string]struct{}{
 		"cpu": {}, "memory": {}, "pids": {}, "io": {},
