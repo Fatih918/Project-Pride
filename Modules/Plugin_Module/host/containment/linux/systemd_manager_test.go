@@ -87,9 +87,9 @@ func TestCollectSystemdEvidenceRejectsInactiveOrMismatchedUnit(t *testing.T) {
 			want: EvidenceUnavailable,
 		},
 		{
-			name: "process outside unit",
+			name:     "process outside unit",
 			snapshot: validSystemdSnapshot(),
-			want: EvidenceUnavailable,
+			want:     EvidenceUnavailable,
 		},
 	}
 	for _, test := range tests {

@@ -16,11 +16,11 @@ var ErrInvalidSystemdUnitSnapshot = errors.New("invalid systemd unit snapshot")
 // A production reader must obtain these values from the manager, not from a
 // unit file, environment variables, Plugin metadata, or caller configuration.
 type SystemdUnitSnapshot struct {
-	Name                 string
-	ControlGroup         string
-	ActiveState          string
-	Delegate             bool
-	DelegateControllers  []string
+	Name                string
+	ControlGroup        string
+	ActiveState         string
+	Delegate            bool
+	DelegateControllers []string
 }
 
 // SystemdUnitReader is the narrow read-only boundary to the systemd manager.
@@ -78,38 +78,38 @@ func CollectSystemdEvidence(
 
 	evidence := SystemdEvidence{
 		UnitIdentity: Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "systemd unit identity is not fully verified against the discovered Host cgroup",
 		},
 		OuterBoundaryOwnership: Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "unit properties do not prove Host ownership of runtime cgroup boundaries",
 		},
 		InnerBoundaryDelegation: Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "unit properties do not prove Bootstrap-only delegation of a nested payload subtree",
 		},
 		PreExecutionPlacement: Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "unit properties do not prove race-free process placement before execution",
 		},
 		OwnerDeathCleanup: Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "unit properties alone do not prove cleanup of nested runtime cgroups after Host death",
 		},
 		PayloadControlIsolation: Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "unit properties do not prove that payload code lacks cgroup control access",
 		},
 		ResourceAndAuthorityPolicy: Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "resource and authority policy requires separate effective-state readback and behavioral verification",
 		},
 	}
 
 	if snapshot.ActiveState != "active" {
 		evidence.UnitIdentity = Evidence{
-			State: EvidenceUnavailable,
+			State:  EvidenceUnavailable,
 			Detail: "requested systemd unit is not active; ActiveState=" + snapshot.ActiveState,
 		}
 	}
@@ -117,34 +117,34 @@ func CollectSystemdEvidence(
 	case EvidenceAvailable:
 		if cgroupPathBelongsToUnit(discovery.CgroupPath.Detail, snapshot.ControlGroup) {
 			evidence.UnitIdentity = Evidence{
-				State: EvidenceAvailable,
+				State:  EvidenceAvailable,
 				Detail: "systemd manager returned the exact requested active unit and the discovered Host cgroup is within its ControlGroup",
 			}
 		} else {
 			evidence.UnitIdentity = Evidence{
-				State: EvidenceUnavailable,
+				State:  EvidenceUnavailable,
 				Detail: "discovered Host process cgroup is not the systemd unit cgroup or one of its descendants",
 			}
 		}
 	case EvidenceUnavailable:
 		evidence.UnitIdentity = Evidence{
-			State: EvidenceUnavailable,
+			State:  EvidenceUnavailable,
 			Detail: "Host process cgroup discovery reports the cgroup path is unavailable",
 		}
 	default:
 		evidence.UnitIdentity = Evidence{
-			State: EvidenceUnknown,
+			State:  EvidenceUnknown,
 			Detail: "Host process cgroup path is not verified",
 		}
 	}
 	if snapshot.Delegate {
 		evidence.DelegateEnabled = Evidence{
-			State: EvidenceAvailable,
+			State:  EvidenceAvailable,
 			Detail: "systemd manager reports Delegate=true for the active unit",
 		}
 	} else {
 		evidence.DelegateEnabled = Evidence{
-			State: EvidenceUnavailable,
+			State:  EvidenceUnavailable,
 			Detail: "systemd manager reports Delegate=false for the unit",
 		}
 	}
@@ -163,12 +163,12 @@ func CollectSystemdEvidence(
 	}
 	if len(missing) == 0 {
 		evidence.DelegatedControllers = Evidence{
-			State: EvidenceAvailable,
+			State:  EvidenceAvailable,
 			Detail: "systemd manager reports all required delegated controllers: " + strings.Join(requiredControllers, ","),
 		}
 	} else {
 		evidence.DelegatedControllers = Evidence{
-			State: EvidenceUnavailable,
+			State:  EvidenceUnavailable,
 			Detail: "systemd manager does not report required delegated controllers: " + strings.Join(missing, ","),
 		}
 	}
