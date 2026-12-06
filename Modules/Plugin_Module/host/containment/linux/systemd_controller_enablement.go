@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -281,6 +280,3 @@ func validControllerName(name string) bool {
 	return true
 }
 
-// Keep strconv linked here to make the PID type boundary explicit in tests and
-// to avoid accepting a zero or non-decimal Host PID in future adapters.
-var _ = strconv.IntSize
