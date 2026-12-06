@@ -14,9 +14,12 @@ import (
 
 func verifiedSystemdPlacement() containmentlinux.SystemdHostControlPlacement {
 	return containmentlinux.SystemdHostControlPlacement{
-		UnitName: "pride-host.service", ServiceRoot: "/sys/fs/cgroup/system.slice/pride-host.service",
-		HostControl: "/sys/fs/cgroup/system.slice/pride-host.service/host-control",
-		HostPID: 1234, PlacementVerified: true, ActivationAuthorized: false,
+		UnitName:           "pride-host.service",
+		ServiceRoot:        "/sys/fs/cgroup/system.slice/pride-host.service",
+		HostControl:        "/sys/fs/cgroup/system.slice/pride-host.service/host-control",
+		HostPID:            1234,
+		PlacementVerified: true,
+		ActivationAuthorized: false,
 	}
 }
 
@@ -26,41 +29,80 @@ func TestSystemdStartupPlacesHostBeforeAnyPluginRecovery(t *testing.T) {
 		order = append(order, "placement")
 		return verifiedSystemdPlacement(), nil
 	}
-	installation := recoveryFunc(func(context.Context) error { order = append(order, "installation"); return nil })
-	lifecycle := lifecycleRecoveryFunc(func(context.Context) error { order = append(order, "lifecycle"); return nil })
-	attachments := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "attachments"); return nil })
-	runtime := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "runtime"); return nil })
+	installation := recoveryFunc(func(context.Context) error {
+		order = append(order, "installation")
+		return nil
+	})
+	lifecycle := lifecycleRecoveryFunc(func(context.Context) error {
+		order = append(order, "lifecycle")
+		return nil
+	})
+	attachments := runtimeReconcilerFunc(func(context.Context) error {
+		order = append(order, "attachments")
+		return nil
+	})
+	runtime := runtimeReconcilerFunc(func(context.Context) error {
+		order = append(order, "runtime")
+		return nil
+	})
 
 	service, placement, err := initializeSystemdHostWithRuntimeAttachmentRecovery(
 		context.Background(), installation, lifecycle, attachments, runtime,
 		registry.NewMemoryRepository(), place,
 	)
-	if err != nil { t.Fatalf("initialize systemd Host: %v", err) }
-	if service == nil { t.Fatal("expected discovery service") }
+	if err != nil {
+		t.Fatalf("initialize systemd Host: %v", err)
+	}
+	if service == nil {
+		t.Fatal("expected discovery service")
+	}
 	if !placement.PlacementVerified || placement.ActivationAuthorized {
 		t.Fatalf("unexpected placement result: %+v", placement)
 	}
 	want := []string{"placement", "installation", "lifecycle", "attachments", "runtime"}
-	if !reflect.DeepEqual(order, want) { t.Fatalf("startup order = %#v, want %#v", order, want) }
+	if !reflect.DeepEqual(order, want) {
+		t.Fatalf("startup order = %#v, want %#v", order, want)
+	}
 }
 
 func TestSystemdStartupFailsClosedWhenPlacementFails(t *testing.T) {
 	placementErr := errors.New("systemd unit is not delegated")
 	var recoveryCalled bool
-	recoverer := recoveryFunc(func(context.Context) error { recoveryCalled = true; return nil })
+	recoverer := recoveryFunc(func(context.Context) error {
+		recoveryCalled = true
+		return nil
+	})
 	service, placement, err := initializeSystemdHostWithRuntimeAttachmentRecovery(
-		context.Background(), recoverer, lifecycleRecoveryFunc(func(context.Context) error { recoveryCalled = true; return nil }),
-		runtimeReconcilerFunc(func(context.Context) error { recoveryCalled = true; return nil }),
-		runtimeReconcilerFunc(func(context.Context) error { recoveryCalled = true; return nil }),
+		context.Background(), recoverer,
+		lifecycleRecoveryFunc(func(context.Context) error {
+			recoveryCalled = true
+			return nil
+		}),
+		runtimeReconcilerFunc(func(context.Context) error {
+			recoveryCalled = true
+			return nil
+		}),
+		runtimeReconcilerFunc(func(context.Context) error {
+			recoveryCalled = true
+			return nil
+		}),
 		registry.NewMemoryRepository(),
 		func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
 			return containmentlinux.SystemdHostControlPlacement{}, placementErr
 		},
 	)
-	if !errors.Is(err, ErrSystemdHostPlacementRequired) { t.Fatalf("expected placement gate error, got %v", err) }
-	if service != nil { t.Fatal("discovery must remain unavailable") }
-	if placement.PlacementVerified { t.Fatal("failed placement must not return verified evidence") }
-	if recoveryCalled { t.Fatal("no Plugin recovery may run before Host placement") }
+	if !errors.Is(err, ErrSystemdHostPlacementRequired) {
+		t.Fatalf("expected placement gate error, got %v", err)
+	}
+	if service != nil {
+		t.Fatal("discovery must remain unavailable")
+	}
+	if placement.PlacementVerified {
+		t.Fatal("failed placement must not return verified evidence")
+	}
+	if recoveryCalled {
+		t.Fatal("no Plugin recovery may run before Host placement")
+	}
 }
 
 func TestSystemdStartupRejectsUnverifiedOrAuthorizingPlacement(t *testing.T) {
@@ -73,15 +115,34 @@ func TestSystemdStartupRejectsUnverifiedOrAuthorizingPlacement(t *testing.T) {
 		mutate(&placement)
 		called := false
 		service, _, err := initializeSystemdHostWithRuntimeAttachmentRecovery(
-			context.Background(), recoveryFunc(func(context.Context) error { called = true; return nil }),
-			lifecycleRecoveryFunc(func(context.Context) error { called = true; return nil }),
-			runtimeReconcilerFunc(func(context.Context) error { called = true; return nil }),
-			runtimeReconcilerFunc(func(context.Context) error { called = true; return nil }),
+			context.Background(),
+			recoveryFunc(func(context.Context) error {
+				called = true
+				return nil
+			}),
+			lifecycleRecoveryFunc(func(context.Context) error {
+				called = true
+				return nil
+			}),
+			runtimeReconcilerFunc(func(context.Context) error {
+				called = true
+				return nil
+			}),
+			runtimeReconcilerFunc(func(context.Context) error {
+				called = true
+				return nil
+			}),
 			registry.NewMemoryRepository(),
-			func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) { return placement, nil },
+			func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+				return placement, nil
+			},
 		)
-		if !errors.Is(err, ErrSystemdHostPlacementRequired) { t.Fatalf("expected fail-closed placement validation, got %v", err) }
-		if service != nil || called { t.Fatal("invalid placement must not expose discovery or run recovery") }
+		if !errors.Is(err, ErrSystemdHostPlacementRequired) {
+			t.Fatalf("expected fail-closed placement validation, got %v", err)
+		}
+		if service != nil || called {
+			t.Fatal("invalid placement must not expose discovery or run recovery")
+		}
 	}
 }
 
@@ -90,7 +151,8 @@ func TestSystemdStartupHonorsCancellationBeforePlacement(t *testing.T) {
 	cancel()
 	called := false
 	service, _, err := initializeSystemdHostWithRuntimeAttachmentRecovery(
-		ctx, recoveryFunc(func(context.Context) error { return nil }),
+		ctx,
+		recoveryFunc(func(context.Context) error { return nil }),
 		lifecycleRecoveryFunc(func(context.Context) error { return nil }),
 		runtimeReconcilerFunc(func(context.Context) error { return nil }),
 		runtimeReconcilerFunc(func(context.Context) error { return nil }),
@@ -100,6 +162,10 @@ func TestSystemdStartupHonorsCancellationBeforePlacement(t *testing.T) {
 			return verifiedSystemdPlacement(), nil
 		},
 	)
-	if !errors.Is(err, context.Canceled) { t.Fatalf("expected cancellation, got %v", err) }
-	if service != nil || called { t.Fatal("canceled startup must not place Host or expose discovery") }
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	if service != nil || called {
+		t.Fatal("canceled startup must not place Host or expose discovery")
+	}
 }
