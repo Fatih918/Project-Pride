@@ -24,7 +24,9 @@ calls against that owner, and verifies the owner remains unchanged after the
 property reads. It reads `Id`, `ControlGroup`, and `ActiveState` from the Unit
 interface, plus `Delegate` and `DelegateControllers` from the Service interface.
 Missing properties, wrong D-Bus types, duplicate/empty controller entries, and
-manager-owner changes fail closed. The adapter uses `github.com/godbus/dbus/v5`.
+manager-owner changes fail closed. An empty ControlGroup is accepted only as a
+manager-reported value for a non-active unit; active units require a clean,
+absolute ControlGroup before evidence can be collected. The adapter uses `github.com/godbus/dbus/v5`.
 
 ## Deliberately unknown evidence
 
