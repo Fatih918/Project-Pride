@@ -26,11 +26,11 @@ type DesktopCgroupAuthority interface {
 // binding, then independently validates its deployment-specific authority.
 // The cgroup mount root and authority adapters come from trusted composition.
 type SQLiteBootstrapCgroupPathResolver struct {
-	store CgroupBindingStore
-	mode DeploymentMode
-	cgroupRoot string
-	hostSessionID string
-	systemdReader SystemdUnitReader
+	store            CgroupBindingStore
+	mode             DeploymentMode
+	cgroupRoot       string
+	hostSessionID    string
+	systemdReader    SystemdUnitReader
 	desktopAuthority DesktopCgroupAuthority
 }
 
@@ -53,65 +53,82 @@ func NewSQLiteBootstrapCgroupPathResolver(
 		return nil, ErrCgroupBindingNotAuthorized
 	}
 	return &SQLiteBootstrapCgroupPathResolver{
-		store:store, mode:mode, cgroupRoot:cgroupRoot, hostSessionID:hostSessionID,
-		systemdReader:systemdReader, desktopAuthority:desktopAuthority,
-	},nil
+		store: store, mode: mode, cgroupRoot: cgroupRoot, hostSessionID: hostSessionID,
+		systemdReader: systemdReader, desktopAuthority: desktopAuthority,
+	}, nil
 }
 
 func (r *SQLiteBootstrapCgroupPathResolver) ResolveBootstrapCgroupPath(
 	ctx context.Context,
 	request lifecycle.RuntimeStartRequest,
-) (string,error) {
-	if r==nil || ctx==nil || request.Validate()!=nil { return "",ErrCgroupBindingNotAuthorized }
-	if err:=ctx.Err()
- err!=nil{return "",err}
-	binding,err:=r.store.GetLatest(ctx,request.Identity.InstanceID)
-	if err!=nil{return "",fmt.Errorf("%w: %v",ErrCgroupBindingNotAuthorized,err)}
-	if binding.Validate()!=nil || binding.State!=CgroupBindingReady ||
-		binding.Identity.InstanceID!=request.Identity.InstanceID ||
-		binding.Identity.Artifact!=request.Identity.Artifact ||
-		binding.OperationID!=request.OperationID || binding.HostSessionID!=r.hostSessionID || binding.DeploymentMode!=r.mode {
-		return "",ErrCgroupBindingNotAuthorized
+) (string, error) {
+	if r == nil || ctx == nil || request.Validate() != nil {
+		return "", ErrCgroupBindingNotAuthorized
 	}
-	absolutePath:=filepath.Join(r.cgroupRoot,filepath.FromSlash(binding.RelativePath))
-	relative,err:=filepath.Rel(r.cgroupRoot,absolutePath)
-	if err!=nil || relative=="." || relative==".." || strings.HasPrefix(relative,".."+string(filepath.Separator)) ||
-		filepath.Clean(absolutePath)!=absolutePath {
-		return "",ErrCgroupBindingNotAuthorized
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	binding, err := r.store.GetLatest(ctx, request.Identity.InstanceID)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrCgroupBindingNotAuthorized, err)
+	}
+	if binding.Validate() != nil || binding.State != CgroupBindingReady ||
+		binding.Identity.InstanceID != request.Identity.InstanceID ||
+		binding.Identity.Artifact != request.Identity.Artifact ||
+		binding.OperationID != request.OperationID || binding.HostSessionID != r.hostSessionID || binding.DeploymentMode != r.mode {
+		return "", ErrCgroupBindingNotAuthorized
+	}
+	absolutePath := filepath.Join(r.cgroupRoot, filepath.FromSlash(binding.RelativePath))
+	relative, err := filepath.Rel(r.cgroupRoot, absolutePath)
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) ||
+		filepath.Clean(absolutePath) != absolutePath {
+		return "", ErrCgroupBindingNotAuthorized
 	}
 	switch r.mode {
 	case DeploymentSystemdService:
-		if binding.ManagerUnit=="" || !validSystemdServiceName(binding.ManagerUnit) { return "",ErrCgroupBindingNotAuthorized }
-		if err:=r.verifySystemdBinding(ctx,binding)
- err!=nil{return "",err}
+		if binding.ManagerUnit == "" || !validSystemdServiceName(binding.ManagerUnit) {
+			return "", ErrCgroupBindingNotAuthorized
+		}
+		if err := r.verifySystemdBinding(ctx, binding); err != nil {
+			return "", err
+		}
 	case DeploymentDesktop:
-		if binding.ManagerUnit!="" { return "",ErrCgroupBindingNotAuthorized }
-		if err:=r.desktopAuthority.VerifyDesktopCgroupBinding(ctx,binding,absolutePath)
- err!=nil {
-			return "",fmt.Errorf("%w: desktop manager verification failed: %v",ErrCgroupBindingNotAuthorized,err)
+		if binding.ManagerUnit != "" {
+			return "", ErrCgroupBindingNotAuthorized
+		}
+		if err := r.desktopAuthority.VerifyDesktopCgroupBinding(ctx, binding, absolutePath); err != nil {
+			return "", fmt.Errorf("%w: desktop manager verification failed: %v", ErrCgroupBindingNotAuthorized, err)
 		}
 	default:
-		return "",ErrCgroupBindingNotAuthorized
+		return "", ErrCgroupBindingNotAuthorized
 	}
-	if err:=ctx.Err()
- err!=nil{return "",err}
-	return absolutePath,nil
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	return absolutePath, nil
 }
 
-func (r *SQLiteBootstrapCgroupPathResolver) verifySystemdBinding(ctx context.Context,binding CgroupBinding) error {
-	snapshot,err:=r.systemdReader.ReadUnit(ctx,binding.ManagerUnit)
-	if err!=nil{return fmt.Errorf("%w: read systemd manager state: %v",ErrCgroupBindingNotAuthorized,err)}
-	if snapshot.Name!=binding.ManagerUnit || snapshot.ActiveState!="active" || !snapshot.Delegate ||
+func (r *SQLiteBootstrapCgroupPathResolver) verifySystemdBinding(ctx context.Context, binding CgroupBinding) error {
+	snapshot, err := r.systemdReader.ReadUnit(ctx, binding.ManagerUnit)
+	if err != nil {
+		return fmt.Errorf("%w: read systemd manager state: %v", ErrCgroupBindingNotAuthorized, err)
+	}
+	if snapshot.Name != binding.ManagerUnit || snapshot.ActiveState != "active" || !snapshot.Delegate ||
 		!validAbsoluteCleanPath(snapshot.ControlGroup) {
 		return ErrCgroupBindingNotAuthorized
 	}
-	available:=make(map[string]struct{},len(snapshot.DelegateControllers))
-	for _,controller:=range snapshot.DelegateControllers { available[controller]=struct{}{} }
-	for _,controller:=range requiredControllers { if _,ok:=available[controller]
-!ok{return ErrCgroupBindingNotAuthorized} }
-	unitRelative:=strings.TrimPrefix(path.Clean(snapshot.ControlGroup),"/")
-	boundRelative:=filepath.ToSlash(binding.RelativePath)
-	if boundRelative==unitRelative || !strings.HasPrefix(boundRelative,strings.TrimSuffix(unitRelative,"/")+"/") {
+	available := make(map[string]struct{}, len(snapshot.DelegateControllers))
+	for _, controller := range snapshot.DelegateControllers {
+		available[controller] = struct{}{}
+	}
+	for _, controller := range requiredControllers {
+		if _, ok := available[controller]; !ok {
+			return ErrCgroupBindingNotAuthorized
+		}
+	}
+	unitRelative := strings.TrimPrefix(path.Clean(snapshot.ControlGroup), "/")
+	boundRelative := filepath.ToSlash(binding.RelativePath)
+	if boundRelative == unitRelative || !strings.HasPrefix(boundRelative, strings.TrimSuffix(unitRelative, "/")+"/") {
 		return ErrCgroupBindingNotAuthorized
 	}
 	return nil
