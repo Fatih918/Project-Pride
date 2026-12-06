@@ -90,6 +90,15 @@ func placeCurrentHostInSystemdControl(ctx context.Context, reader SystemdUnitRea
 		return SystemdHostControlPlacement{}, fmt.Errorf("%w: %v", ErrSystemdHostControlPlacement, err)
 	}
 
+	// Re-read manager state after the mutation so a unit restart/rebind during
+	// placement cannot be mistaken for a successful placement in the old unit.
+	afterUnit, err := reader.ReadUnit(ctx, unitName)
+	if err != nil || afterUnit.Name != unit.Name || afterUnit.ControlGroup != unit.ControlGroup ||
+		afterUnit.ActiveState != "active" || !afterUnit.Delegate ||
+		!sameControllerSet(afterUnit.DelegateControllers, unit.DelegateControllers) {
+		return SystemdHostControlPlacement{}, fmt.Errorf("%w: systemd unit identity changed during Host placement", ErrSystemdHostControlPlacement)
+	}
+
 	// A successful cgroup.procs write is insufficient; verify kernel membership.
 	afterData, err := readFile("/proc/self/cgroup")
 	if err != nil { return SystemdHostControlPlacement{}, fmt.Errorf("%w: verify post-move Host membership: %v", ErrSystemdHostControlPlacement, err) }
@@ -172,4 +181,12 @@ func containsPID(pids []uint32, pid int) bool {
 		if uint64(candidate) == uint64(pid) { return true }
 	}
 	return false
+}
+
+func sameControllerSet(left, right []string) bool {
+	if len(left) != len(right) { return false }
+	seen := make(map[string]struct{}, len(left))
+	for _, value := range left { seen[value] = struct{}{} }
+	for _, value := range right { if _, ok := seen[value]; !ok { return false } }
+	return true
 }
