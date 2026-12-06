@@ -52,6 +52,15 @@ func OpenCgroupV2LaunchBoundary(path string) (*CgroupV2LaunchBoundary, error) {
 		_ = unix.Close(fd)
 		return nil, fmt.Errorf("%w: target is not on a cgroup v2 filesystem", ErrInvalidCgroupLaunchBoundary)
 	}
+	killFD, err := unix.Openat(fd, "cgroup.kill", unix.O_WRONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("%w: cgroup.kill is unavailable or not writable: %v", ErrInvalidCgroupLaunchBoundary, err)
+	}
+	if err := unix.Close(killFD); err != nil {
+		_ = unix.Close(fd)
+		return nil, fmt.Errorf("%w: close cgroup.kill probe: %v", ErrInvalidCgroupLaunchBoundary, err)
+	}
 	return &CgroupV2LaunchBoundary{fd: fd}, nil
 }
 
