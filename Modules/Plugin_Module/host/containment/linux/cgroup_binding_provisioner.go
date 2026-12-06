@@ -33,7 +33,7 @@ func (r CgroupProvisionRequest) Validate() error {
 	if r.Identity.Validate() != nil ||
 		strings.TrimSpace(r.OperationID) == "" || len(r.OperationID) > 128 ||
 		strings.TrimSpace(r.HostSessionID) == "" || len(r.HostSessionID) > 128 ||
-		r.Generation < 1 ||
+		r.Generation < 0 ||
 		(r.DeploymentMode != DeploymentSystemdService && r.DeploymentMode != DeploymentDesktop) {
 		return ErrCgroupProvisioningInvalid
 	}
