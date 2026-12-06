@@ -261,8 +261,8 @@ func TestRuntimeCleanupCoordinatorKeepsReleasingWhenPayloadSubtreePopulated(t *t
 	if repository.record.State != runtimeattachment.StateReleasing {
 		t.Fatalf("record state = %s, want RELEASING", repository.record.State)
 	}
-	if supervisor.terminates != 1 || supervisor.forgets != 1 || !endpoint.closed {
-		t.Fatal("cleanup did not complete owned process and endpoint teardown before containment gate")
+	if supervisor.terminates != 1 || supervisor.forgets != 0 || !endpoint.closed {
+		t.Fatal("cleanup must retain supervisor ownership when containment is not proven empty")
 	}
 }
 
