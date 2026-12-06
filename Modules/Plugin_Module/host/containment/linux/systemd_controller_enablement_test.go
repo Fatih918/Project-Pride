@@ -22,7 +22,7 @@ func (b *controllerEnablementBackend) Enable(_, _ string, _ int) ([]string, bool
 
 func TestEnableSystemdDelegatedControllersRequiresHostPlacement(t *testing.T) {
 	backend := &controllerEnablementBackend{enabled: append([]string(nil), requiredControllers...)}
-	readFile := placementFiles("/system.slice/pride-host.service")
+	readFile := placementFiles("/system.slice/pride-host.service/host-control")
 	result, err := enableSystemdDelegatedControllers(
 		context.Background(), placementReader{unit: placementUnit()},
 		"pride-host.service", 1234, readFile, backend,
@@ -42,7 +42,7 @@ func TestEnableSystemdDelegatedControllersRejectsMissingDelegationBeforeMutation
 	backend := &controllerEnablementBackend{enabled: append([]string(nil), requiredControllers...)}
 	_, err := enableSystemdDelegatedControllers(
 		context.Background(), placementReader{unit: unit}, unit.Name, 1234,
-		placementFiles("/system.slice/pride-host.service"), backend,
+		placementFiles("/system.slice/pride-host.service/host-control"), backend,
 	)
 	if !errors.Is(err, ErrSystemdControllerEnablement) || backend.calls != 0 {
 		t.Fatalf("expected delegation rejection before backend call, err=%v calls=%d", err, backend.calls)
@@ -55,7 +55,7 @@ func TestEnableSystemdDelegatedControllersRejectsHostOutsideHostControl(t *testi
 		if name == "/proc/self/cgroup" {
 			return []byte("0::/system.slice/other.service\n"), nil
 		}
-		return placementFiles("/system.slice/pride-host.service")(name)
+		return placementFiles("/system.slice/pride-host.service/host-control")(name)
 	}
 	_, err := enableSystemdDelegatedControllers(
 		context.Background(), placementReader{unit: placementUnit()},
@@ -70,7 +70,7 @@ func TestEnableSystemdDelegatedControllersRejectsIncompleteBackendEvidence(t *te
 	backend := &controllerEnablementBackend{enabled: []string{"cpu", "memory", "pids"}}
 	_, err := enableSystemdDelegatedControllers(
 		context.Background(), placementReader{unit: placementUnit()},
-		"pride-host.service", 1234, placementFiles("/system.slice/pride-host.service"), backend,
+		"pride-host.service", 1234, placementFiles("/system.slice/pride-host.service/host-control"), backend,
 	)
 	if !errors.Is(err, ErrSystemdControllerEnablement) {
 		t.Fatalf("expected incomplete controller evidence rejection, got %v", err)
@@ -89,7 +89,7 @@ func TestEnableSystemdDelegatedControllersRevalidatesManagerIdentity(t *testing.
 	backend := &controllerEnablementBackend{enabled: append([]string(nil), requiredControllers...)}
 	_, err := enableSystemdDelegatedControllers(
 		context.Background(), reader, "pride-host.service", 1234,
-		placementFiles("/system.slice/pride-host.service"), backend,
+		placementFiles("/system.slice/pride-host.service/host-control"), backend,
 	)
 	if !errors.Is(err, ErrSystemdControllerEnablement) || backend.calls != 1 {
 		t.Fatalf("expected manager identity revalidation failure, err=%v calls=%d", err, backend.calls)
@@ -102,7 +102,7 @@ func TestEnableSystemdDelegatedControllersHonorsCancellation(t *testing.T) {
 	backend := &controllerEnablementBackend{enabled: append([]string(nil), requiredControllers...)}
 	_, err := enableSystemdDelegatedControllers(
 		ctx, placementReader{unit: placementUnit()}, "pride-host.service", 1234,
-		placementFiles("/system.slice/pride-host.service"), backend,
+		placementFiles("/system.slice/pride-host.service/host-control"), backend,
 	)
 	if !errors.Is(err, context.Canceled) || backend.calls != 0 {
 		t.Fatalf("expected cancellation before mutation, err=%v calls=%d", err, backend.calls)
