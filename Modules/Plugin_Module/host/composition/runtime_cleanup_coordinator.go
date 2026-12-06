@@ -123,10 +123,6 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 			return false, err
 		}
 	}
-	if err := c.supervisor.Forget(processIdentity); err != nil {
-		return false, err
-	}
-
 	// Remove is generation-checked and idempotent. A newer endpoint is never
 	// removed by cleanup for an older attachment generation.
 	c.endpoints.Remove(identity, attachmentGeneration)
@@ -155,6 +151,14 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 		return false, err
 	}
 	if err := runtimeattachment.RequireEmptyContainment(snapshot); err != nil {
+		return false, err
+	}
+
+	// Keep the supervisor's exact process/operation registration until the
+	// containment resolver has taken its fresh snapshot. A resolver may depend
+	// on Host-owned supervisor state; forgetting first could destroy the only
+	// trusted mapping needed to inspect the runtime boundary.
+	if err := c.supervisor.Forget(processIdentity); err != nil {
 		return false, err
 	}
 
