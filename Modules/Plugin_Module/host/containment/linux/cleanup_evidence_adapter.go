@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-\t"time"
+	"time"
 
 	"pride-plugin-module/host/runtimeattachment"
 )
