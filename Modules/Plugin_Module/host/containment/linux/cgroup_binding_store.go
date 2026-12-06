@@ -90,7 +90,8 @@ type SQLiteCgroupBindingStore struct { db *sql.DB }
 func NewSQLiteCgroupBindingStore(ctx context.Context, db *sql.DB) (*SQLiteCgroupBindingStore, error) {
 	if ctx == nil || db == nil { return nil, ErrCgroupBindingInvalid }
 	store := &SQLiteCgroupBindingStore{db: db}
-	if err := store.migrate(ctx); err != nil { return nil, err }
+	if err := store.migrate(ctx)
+ err != nil { return nil, err }
 	return store, nil
 }
 
@@ -100,7 +101,8 @@ func (s *SQLiteCgroupBindingStore) migrate(ctx context.Context) error {
 	defer func(){ _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS host_linux_cgroup_binding_schema (
 		singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version>0)
-	)`); err != nil { return fmt.Errorf("create cgroup binding schema metadata: %w", err) }
+	)`)
+ err != nil { return fmt.Errorf("create cgroup binding schema metadata: %w", err) }
 	var version int
 	err = tx.QueryRowContext(ctx, "SELECT version FROM host_linux_cgroup_binding_schema WHERE singleton=1").Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) { version = 0 } else if err != nil { return fmt.Errorf("read cgroup binding schema version: %w", err) }
@@ -123,13 +125,16 @@ func (s *SQLiteCgroupBindingStore) migrate(ctx context.Context) error {
 				ON host_linux_cgroup_bindings(instance_id,artifact_sha256,operation_id)`,
 		}
 		for _, statement := range statements {
-			if _, err := tx.ExecContext(ctx, statement); err != nil { return fmt.Errorf("create cgroup binding schema: %w", err) }
+			if _, err := tx.ExecContext(ctx, statement)
+ err != nil { return fmt.Errorf("create cgroup binding schema: %w", err) }
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO host_linux_cgroup_binding_schema(singleton,version) VALUES(1,?)", cgroupBindingSchemaVersion); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO host_linux_cgroup_binding_schema(singleton,version) VALUES(1,?)", cgroupBindingSchemaVersion)
+ err != nil {
 			return fmt.Errorf("record cgroup binding schema version: %w", err)
 		}
 	}
-	if err := tx.Commit(); err != nil { return fmt.Errorf("commit cgroup binding migration: %w", err) }
+	if err := tx.Commit()
+ err != nil { return fmt.Errorf("commit cgroup binding migration: %w", err) }
 	return nil
 }
 
@@ -139,7 +144,8 @@ func (s *SQLiteCgroupBindingStore) Create(ctx context.Context, binding CgroupBin
 	if err != nil { return fmt.Errorf("begin cgroup binding creation: %w", err) }
 	defer func(){ _ = tx.Rollback() }()
 	var previous int64
-	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(generation),0) FROM host_linux_cgroup_bindings WHERE instance_id=?", binding.Identity.InstanceID).Scan(&previous); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(generation),0) FROM host_linux_cgroup_bindings WHERE instance_id=?", binding.Identity.InstanceID).Scan(&previous)
+ err != nil {
 		return fmt.Errorf("read previous cgroup binding generation: %w", err)
 	}
 	if binding.Generation != previous+1 { return ErrCgroupBindingConflict }
@@ -152,7 +158,8 @@ func (s *SQLiteCgroupBindingStore) Create(ctx context.Context, binding CgroupBin
 		binding.HostSessionID,binding.DeploymentMode,binding.ManagerUnit,binding.RelativePath,
 		binding.State,binding.Revision,formatBindingTime(binding.CreatedAt),formatBindingTime(binding.UpdatedAt))
 	if err != nil { return fmt.Errorf("insert Host cgroup binding: %w", err) }
-	if err := tx.Commit(); err != nil { return fmt.Errorf("commit Host cgroup binding: %w", err) }
+	if err := tx.Commit()
+ err != nil { return fmt.Errorf("commit Host cgroup binding: %w", err) }
 	return nil
 }
 
@@ -169,8 +176,10 @@ func (s *SQLiteCgroupBindingStore) GetLatest(ctx context.Context, instanceID str
 	if errors.Is(err,sql.ErrNoRows) { return CgroupBinding{}, ErrCgroupBindingMissing }
 	if err != nil { return CgroupBinding{}, fmt.Errorf("read Host cgroup binding: %w",err) }
 	b.Identity.Artifact.Validate()
-	b.CreatedAt,err=time.Parse(time.RFC3339Nano,created); if err!=nil{return CgroupBinding{},ErrCgroupBindingInvalid}
-	b.UpdatedAt,err=time.Parse(time.RFC3339Nano,updated); if err!=nil || b.Validate()!=nil{return CgroupBinding{},ErrCgroupBindingInvalid}
+	b.CreatedAt,err=time.Parse(time.RFC3339Nano,created)
+ if err!=nil{return CgroupBinding{},ErrCgroupBindingInvalid}
+	b.UpdatedAt,err=time.Parse(time.RFC3339Nano,updated)
+ if err!=nil || b.Validate()!=nil{return CgroupBinding{},ErrCgroupBindingInvalid}
 	return b,nil
 }
 
@@ -179,7 +188,8 @@ func (s *SQLiteCgroupBindingStore) Revoke(ctx context.Context, instanceID string
 	result,err:=s.db.ExecContext(ctx,`UPDATE host_linux_cgroup_bindings SET state='REVOKED',revision=revision+1
 		WHERE instance_id=? AND generation=? AND revision=? AND state='READY'`,instanceID,generation,expectedRevision)
 	if err!=nil{return fmt.Errorf("revoke Host cgroup binding: %w",err)}
-	changed,err:=result.RowsAffected(); if err!=nil{return fmt.Errorf("inspect cgroup binding revocation: %w",err)}
+	changed,err:=result.RowsAffected()
+ if err!=nil{return fmt.Errorf("inspect cgroup binding revocation: %w",err)}
 	if changed!=1{return ErrCgroupBindingConflict}
 	return nil
 }
