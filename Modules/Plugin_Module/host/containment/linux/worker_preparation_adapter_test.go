@@ -190,7 +190,7 @@ func TestSystemdLinuxWorkerPreparationAbortsBindingWhenDelegateFails(t *testing.
 	store := &provisionerTestStore{}
 	manager := &provisionerTestManager{result: ProvisionedCgroup{
 		RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
-		ManagerUnit: "pride-host.service",
+		ManagerUnit:  "pride-host.service",
 	}}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	delegate := &provisioningOrderWorker{store: store, err: errors.New("worker preparation failed")}
