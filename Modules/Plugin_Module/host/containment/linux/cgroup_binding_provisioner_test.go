@@ -299,7 +299,7 @@ func TestCgroupBindingProvisionerBlocksNextGenerationUntilRemovalIsRecorded(t *t
 		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 	store := &provisionerTestStore{latest: revoked, has: true}
-	manager := &provisionerTestManager{}
+	manager := &provisionerTestManager{result: ProvisionedCgroup{RelativePath: "runtime/worker/bootstrap"}}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 	if _, err := provisioner.ProvisionAndBind(context.Background(), request); !errors.Is(err, ErrCgroupProvisioningConflict) {
 		t.Fatalf("provision with unremoved revoked binding = %v, want conflict", err)
