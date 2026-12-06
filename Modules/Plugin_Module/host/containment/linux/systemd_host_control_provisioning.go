@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"strconv"
-	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -166,7 +164,3 @@ func (osHostControlPreparationBackend) Prepare(serviceRoot string, hostPID int) 
 	return created, nil
 }
 
-// Keep strconv referenced here as a compile-time guard for the PID wire format
-// used by the sibling placement implementation.
-var _ = strconv.IntSize
-var _ = strings.TrimSpace
