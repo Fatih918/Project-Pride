@@ -268,3 +268,45 @@ implement the desktop broker, owner-death cleanup, resource-policy sourcing,
 or end-to-end runtime activation. The activation authorizer remains
 deny-by-default; the next gates are payload delegation/authority isolation and
 owner-death cleanup proof.
+
+
+## Runtime Start provisioning gate
+
+`NewSystemdLinuxWorkerPreparationAdapter` is the concrete composition path
+for systemd-service Runtime Start. It receives a trusted Host policy
+(`HostSessionID`, exact systemd unit, and resource limits), a
+`CgroupBindingProvisioner`, and the independently validating Bootstrap path
+resolver. On each start attempt it:
+
+1. Derives the request from the immutable Runtime identity and operation ID;
+   policy values come only from Host composition.
+2. Provisions the generation-scoped runtime subtree, applies limits, verifies
+   kernel read-back, and persists the READY binding.
+3. Only then delegates executable/workspace/IPC preparation.
+4. The launch-boundary provider resolves the just-published binding again and
+   opens the exact Bootstrap cgroup for atomic `CLONE_INTO_CGROUP` placement.
+
+If worker preparation or a later pre-execution launch step fails, the adapter
+revokes the READY binding and asks the manager to remove the exact generation.
+Removal is allowed only when the complete runtime subtree is empty. Failed
+removal leaves a durable REVOKED-but-not-REMOVED binding; the provisioner
+blocks a new generation until removal succeeds and is recorded. The binding
+schema migration adds this removal evidence without rewriting existing
+generation history.
+
+The Linux RuntimePortAdapter now invokes `ReleaseWorker` on preparation,
+descriptor-validation, boundary-resolution, and process-launch failures. If
+cleanup cannot prove and remove the unlaunched cgroup, Runtime Start reports
+`OUTCOME_UNKNOWN` rather than a clean start rejection.
+
+Runtime cleanup after a running worker has exited follows the same ordering:
+fresh containment emptiness, binding revocation, manager-owned cgroup removal,
+durable REMOVED evidence, then supervisor release and attachment RELEASED.
+For production systemd-service composition, construct
+`LinuxCgroupBindingRevoker` with the systemd cgroup provisioning manager.
+A revoker without a manager can revoke authority but deliberately cannot mark
+the cgroup removed, so the next generation remains blocked.
+
+This gate does not authorize activation by itself. The RuntimePortAdapter's
+separate activation authorizer remains deny-by-default until all required
+payload identity, delegation, and platform containment guarantees are proven.
