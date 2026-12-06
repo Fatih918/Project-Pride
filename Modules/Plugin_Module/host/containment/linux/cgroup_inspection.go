@@ -21,6 +21,7 @@ type CgroupNodeObservation struct {
 	Directory      Evidence
 	Type           Evidence
 	Processes      Evidence
+	ProcessIDs     []uint32
 	Populated      Evidence
 	SubtreeControl Evidence
 }
@@ -157,11 +158,12 @@ func inspectCgroupNode(filesystem fs.FS, nodePath string) CgroupNodeObservation 
 	if processErr != nil {
 		observation.Processes = Evidence{State: EvidenceUnknown, Detail: "cannot read cgroup.procs: " + processErr.Error()}
 	} else {
-		count, parseErr := countCgroupProcesses(string(processData))
+		processIDs, parseErr := parseCgroupProcesses(string(processData))
 		if parseErr != nil {
 			observation.Processes = Evidence{State: EvidenceUnknown, Detail: parseErr.Error()}
 		} else {
-			observation.Processes = Evidence{State: EvidenceAvailable, Detail: strconv.Itoa(count)}
+			observation.ProcessIDs = processIDs
+			observation.Processes = Evidence{State: EvidenceAvailable, Detail: strconv.Itoa(len(processIDs))}
 		}
 	}
 
@@ -203,16 +205,30 @@ func inspectCgroupNode(filesystem fs.FS, nodePath string) CgroupNodeObservation 
 	return observation
 }
 
-func countCgroupProcesses(contents string) (int, error) {
-	count := 0
+func parseCgroupProcesses(contents string) ([]uint32, error) {
+	processIDs := make([]uint32, 0)
+	seen := make(map[uint32]struct{})
 	for _, line := range strings.Fields(contents) {
 		pid, err := strconv.ParseUint(line, 10, 32)
 		if err != nil || pid == 0 {
-			return 0, errors.New("cgroup.procs contains an invalid process ID")
+			return nil, errors.New("cgroup.procs contains an invalid process ID")
 		}
-		count++
+		processID := uint32(pid)
+		if _, exists := seen[processID]; exists {
+			return nil, errors.New("cgroup.procs contains a duplicate process ID")
+		}
+		seen[processID] = struct{}{}
+		processIDs = append(processIDs, processID)
 	}
-	return count, nil
+	return processIDs, nil
+}
+
+func countCgroupProcesses(contents string) (int, error) {
+	processIDs, err := parseCgroupProcesses(contents)
+	if err != nil {
+		return 0, err
+	}
+	return len(processIDs), nil
 }
 
 func parseCgroupPopulated(contents string) (int, error) {

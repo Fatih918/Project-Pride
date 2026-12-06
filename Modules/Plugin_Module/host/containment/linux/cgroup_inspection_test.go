@@ -44,6 +44,26 @@ func TestInspectCgroupV2LayoutReportsReadOnlyObservations(t *testing.T) {
 	}
 }
 
+func TestInspectCgroupV2LayoutExposesDirectProcessIDs(t *testing.T) {
+	filesystem := cgroupInspectionFilesystem()
+	filesystem["system.slice/pride-host.service/host-control/cgroup.procs"] = &fstest.MapFile{Data: []byte("42\n7\n")}
+
+	result, err := InspectCgroupV2Layout(context.Background(), filesystem, validCgroupV2Layout())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := result.Nodes["host-control"].ProcessIDs
+	if len(got) != 2 || got[0] != 42 || got[1] != 7 {
+		t.Fatalf("direct process IDs = %v, want [42 7]", got)
+	}
+	if result.Nodes["host-control"].Processes.Detail != "2" {
+		t.Fatalf("process count = %q, want 2", result.Nodes["host-control"].Processes.Detail)
+	}
+	if result.ActivationAuthorized {
+		t.Fatal("process membership observation must never authorize activation")
+	}
+}
+
 func TestInspectCgroupV2LayoutDoesNotTreatProcessesAsProof(t *testing.T) {
 	filesystem := cgroupInspectionFilesystem()
 	filesystem["system.slice/pride-host.service/runtime-abc123/payload-delegation/cgroup.procs"] = &fstest.MapFile{Data: []byte("123\n")}
@@ -100,6 +120,12 @@ func TestParseCgroupPopulatedRejectsMalformedData(t *testing.T) {
 		if _, err := parseCgroupPopulated(input); err == nil {
 			t.Fatalf("parseCgroupPopulated(%q) unexpectedly succeeded", input)
 		}
+	}
+}
+
+func TestParseCgroupProcessesRejectsDuplicatePID(t *testing.T) {
+	if _, err := parseCgroupProcesses("42\n42\n"); err == nil {
+		t.Fatal("duplicate process ID unexpectedly succeeded")
 	}
 }
 
