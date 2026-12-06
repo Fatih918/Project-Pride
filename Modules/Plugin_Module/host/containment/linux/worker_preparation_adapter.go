@@ -25,7 +25,7 @@ type BootstrapCgroupPathResolver interface {
 // LinuxWorkerPreparationAdapter decorates the Host's ordinary worker
 // preparation port with a mandatory Linux cgroup v2 launch-boundary provider.
 type linuxRuntimeOperationKey struct {
-	identity   lifecycle.RuntimeIdentity
+	identity    lifecycle.RuntimeIdentity
 	operationID string
 }
 
@@ -231,5 +231,5 @@ var (
 	_ runtimeprocess.WorkerPreparationPort         = (*LinuxWorkerPreparationAdapter)(nil)
 	_ runtimeprocess.WorkerLaunchBoundaryProvider  = (*LinuxWorkerPreparationAdapter)(nil)
 	_ runtimeprocess.OperationScopedWorkerReleaser = (*LinuxWorkerPreparationAdapter)(nil)
-	_ runtimeprocess.WorkerLaunchCommitter = (*LinuxWorkerPreparationAdapter)(nil)
+	_ runtimeprocess.WorkerLaunchCommitter         = (*LinuxWorkerPreparationAdapter)(nil)
 )
