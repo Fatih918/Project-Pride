@@ -33,8 +33,8 @@ type LinuxWorkerPreparationAdapter struct {
 // SystemdRuntimeProvisioningPolicy is trusted Host composition data. None of
 // these fields may be sourced from Plugin manifests or RuntimeStartRequest.
 type SystemdRuntimeProvisioningPolicy struct {
-	HostSessionID string
-	ManagerUnit   string
+	HostSessionID  string
+	ManagerUnit    string
 	ResourceLimits CgroupResourceLimits
 }
 
@@ -173,7 +173,7 @@ func (a *LinuxWorkerPreparationAdapter) PrepareLaunchBoundary(
 }
 
 var (
-	_ runtimeprocess.WorkerPreparationPort        = (*LinuxWorkerPreparationAdapter)(nil)
-	_ runtimeprocess.WorkerLaunchBoundaryProvider = (*LinuxWorkerPreparationAdapter)(nil)
+	_ runtimeprocess.WorkerPreparationPort         = (*LinuxWorkerPreparationAdapter)(nil)
+	_ runtimeprocess.WorkerLaunchBoundaryProvider  = (*LinuxWorkerPreparationAdapter)(nil)
 	_ runtimeprocess.OperationScopedWorkerReleaser = (*LinuxWorkerPreparationAdapter)(nil)
 )
