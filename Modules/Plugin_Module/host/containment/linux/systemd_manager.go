@@ -69,8 +69,11 @@ func CollectSystemdEvidence(
 	if snapshot.Name != unitName {
 		return SystemdEvidence{}, fmt.Errorf("%w: manager returned unit %q for requested unit %q", ErrInvalidSystemdUnitSnapshot, snapshot.Name, unitName)
 	}
-	if !validAbsoluteCleanPath(snapshot.ControlGroup) {
-		return SystemdEvidence{}, fmt.Errorf("%w: ControlGroup must be a clean absolute cgroup path", ErrInvalidSystemdUnitSnapshot)
+	if snapshot.ControlGroup != "" && !validAbsoluteCleanPath(snapshot.ControlGroup) {
+		return SystemdEvidence{}, fmt.Errorf("%w: ControlGroup must be empty or a clean absolute cgroup path", ErrInvalidSystemdUnitSnapshot)
+	}
+	if snapshot.ActiveState == "active" && snapshot.ControlGroup == "" {
+		return SystemdEvidence{}, fmt.Errorf("%w: active unit must have a non-empty ControlGroup", ErrInvalidSystemdUnitSnapshot)
 	}
 	if snapshot.ActiveState == "" {
 		return SystemdEvidence{}, fmt.Errorf("%w: ActiveState is empty", ErrInvalidSystemdUnitSnapshot)
