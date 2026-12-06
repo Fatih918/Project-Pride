@@ -227,7 +227,7 @@ func TestCgroupBindingProvisionerAbortUnlaunchedRevokesBeforeRemoval(t *testing.
 	manager := &provisionerTestManager{}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 
-	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err != nil {
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.OperationID, request.HostSessionID); err != nil {
 		t.Fatal(err)
 	}
 	if store.latest.State != CgroupBindingRevoked || !store.latest.Removed || store.latest.Revision != 3 {
@@ -256,14 +256,14 @@ func TestCgroupBindingProvisionerAbortUnlaunchedRetainsRevocationWhenRemovalFail
 	manager := &provisionerTestManager{removeErr: errors.New("cgroup still populated")}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
 
-	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err == nil {
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.OperationID, request.HostSessionID); err == nil {
 		t.Fatal("expected populated cgroup removal to fail")
 	}
 	if store.latest.State != CgroupBindingRevoked || store.latest.Removed {
 		t.Fatalf("binding after failed removal = %+v, want revoked but not removed", store.latest)
 	}
 	manager.removeErr = nil
-	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.HostSessionID); err != nil {
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.OperationID, request.HostSessionID); err != nil {
 		t.Fatalf("idempotent removal retry failed: %v", err)
 	}
 	if !reflect.DeepEqual(manager.calls, []string{"remove", "remove"}) {
@@ -282,7 +282,7 @@ func TestCgroupBindingProvisionerAbortUnlaunchedRejectsWrongHostSession(t *testi
 	store := &provisionerTestStore{latest: binding, has: true}
 	manager := &provisionerTestManager{}
 	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
-	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, "different-host-session"); !errors.Is(err, ErrCgroupProvisioningConflict) {
+	if err := provisioner.AbortUnlaunched(context.Background(), request.Identity, request.OperationID, "different-host-session"); !errors.Is(err, ErrCgroupProvisioningConflict) {
 		t.Fatalf("abort error = %v, want conflict", err)
 	}
 	if store.latest.State != CgroupBindingReady || len(manager.calls) != 0 {
