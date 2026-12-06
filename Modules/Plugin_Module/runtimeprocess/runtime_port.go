@@ -27,6 +27,13 @@ type WorkerLaunchBoundaryProvider interface {
 	PrepareLaunchBoundary(context.Context, lifecycle.RuntimeStartRequest, LaunchRequest) (ProcessLaunchBoundary, error)
 }
 
+// OperationScopedWorkerReleaser lets Host preparation adapters release only
+// resources created for the exact Runtime Start operation. It prevents a
+// failed retry from revoking a different operation's existing binding.
+type OperationScopedWorkerReleaser interface {
+	ReleaseWorkerForOperation(context.Context, lifecycle.RuntimeIdentity, string) error
+}
+
 // RuntimeActivationAuthorizer is a host-owned security gate. It must verify
 // that the selected platform profile can establish both required nested
 // containment boundaries and all mandatory authority/resource restrictions
@@ -103,7 +110,7 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		if listener != nil {
 			_ = listener.Close()
 		}
-		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
@@ -113,7 +120,7 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		if listener != nil {
 			_ = listener.Close()
 		}
-		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 		}
 		return lifecycle.RuntimeInstance{}, ErrInvalidLaunchRequest
@@ -127,7 +134,7 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 				_ = boundary.Close()
 			}
 			_ = listener.Close()
-			if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+			if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
 				return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 			}
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
@@ -138,7 +145,7 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	}
 	if err != nil {
 		_ = listener.Close()
-		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
@@ -156,11 +163,15 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	return lifecycle.RuntimeInstance{Identity: request.Identity, Observation: domain.RuntimeObservationRunning}, nil
 }
 
-func (a *RuntimePortAdapter) releasePreparedWorker(ctx context.Context, identity lifecycle.RuntimeIdentity) error {
-	if a == nil || a.preparation == nil || ctx == nil {
+func (a *RuntimePortAdapter) releasePreparedWorker(ctx context.Context, identity lifecycle.RuntimeIdentity, operationID string) error {
+	if a == nil || a.preparation == nil || ctx == nil || operationID == "" {
 		return ErrInvalidLaunchRequest
 	}
-	return a.preparation.ReleaseWorker(context.WithoutCancel(ctx), identity)
+	cleanupContext := context.WithoutCancel(ctx)
+	if scoped, ok := a.preparation.(OperationScopedWorkerReleaser); ok {
+		return scoped.ReleaseWorkerForOperation(cleanupContext, identity, operationID)
+	}
+	return a.preparation.ReleaseWorker(cleanupContext, identity)
 }
 
 func (a *RuntimePortAdapter) Stop(ctx context.Context, request lifecycle.RuntimeStopRequest) (domain.RuntimeObservation, error) {
