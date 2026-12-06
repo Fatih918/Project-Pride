@@ -156,8 +156,7 @@ func (osHostControlPlacementBackend) Place(serviceRoot, hostControl string, pid 
 
 	for _, fd := range []int{serviceFD, hostFD} {
 		var statfs unix.Statfs_t
-		if err := unix.Fstatfs(fd, &statfs)
-		err != nil || uint64(statfs.Type) != uint64(unix.CGROUP2_SUPER_MAGIC) {
+		if err := unix.Fstatfs(fd, &statfs); err != nil || uint64(statfs.Type) != uint64(unix.CGROUP2_SUPER_MAGIC) {
 			return errors.New("service and host-control paths must be on cgroup v2")
 		}
 	}
