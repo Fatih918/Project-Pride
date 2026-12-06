@@ -9,15 +9,19 @@ import (
 	"testing"
 )
 
-type placementReader struct {	unit	SystemdUnitSnapshot
-	err	error
+type placementReader struct {
+	unit SystemdUnitSnapshot
+	err  error
 }
-func (r placementReader) ReadUnit(context.Context, string) (SystemdUnitSnapshot, error) { return r.unit, r.err }
+func (r placementReader) ReadUnit(context.Context, string) (SystemdUnitSnapshot, error) {
+	return r.unit, r.err
+}
 
-type placementBackend struct {	calls	int
-	already	bool
-	err	error
-	onPlace	func(bool)
+type placementBackend struct {
+	calls   int
+	already bool
+	err     error
+	onPlace func(bool)
 }
 func (b *placementBackend) Place(_, _ string, _ int, already bool) error {
 	b.calls++
