@@ -214,7 +214,6 @@ func TestAttachmentRecoveryRequiresContainmentAdapter(t *testing.T) {
 	}
 }
 
-
 func TestAttachmentRecoveryRevokesBindingBeforeFinalizingRelease(t *testing.T) {
 	repo, db := testRepository(t)
 	defer db.Close()
