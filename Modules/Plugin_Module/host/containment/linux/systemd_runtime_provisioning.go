@@ -68,10 +68,10 @@ type systemdRuntimeCgroupBackend interface {
 // subtree beneath an exact live delegated systemd unit. cgroupRoot is a
 // trusted cgroup2 mount path supplied by Host composition.
 type SystemdCgroupProvisioningManager struct {
-	reader     SystemdUnitReader
-	cgroupRoot string
-	backend         systemdRuntimeCgroupBackend
-	readHostCgroup  func() ([]byte, error)
+	reader         SystemdUnitReader
+	cgroupRoot     string
+	backend        systemdRuntimeCgroupBackend
+	readHostCgroup func() ([]byte, error)
 }
 
 func NewSystemdCgroupProvisioningManager(reader SystemdUnitReader, cgroupRoot string) (*SystemdCgroupProvisioningManager, error) {
