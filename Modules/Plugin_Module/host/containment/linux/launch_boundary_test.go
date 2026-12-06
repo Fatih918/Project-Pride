@@ -31,7 +31,7 @@ func TestOpenCgroupV2LaunchBoundaryRejectsUntrustedPathsAndNonCgroupFS(t *testin
 	if _, err := OpenCgroupV2LaunchBoundary(directory); !errors.Is(err, ErrInvalidCgroupLaunchBoundary) {
 		t.Fatalf("non-cgroup filesystem error = %v, want ErrInvalidCgroupLaunchBoundary", err)
 	}
-	if _, err := OpenCgroupV2LaunchBoundary(filepath.Join(directory, "..", "escape")); !errors.Is(err, ErrInvalidCgroupLaunchBoundary) {
+	if _, err := OpenCgroupV2LaunchBoundary(directory + "/../escape"); !errors.Is(err, ErrInvalidCgroupLaunchBoundary) {
 		t.Fatalf("unclean path error = %v, want ErrInvalidCgroupLaunchBoundary", err)
 	}
 	link := filepath.Join(directory, "link")
