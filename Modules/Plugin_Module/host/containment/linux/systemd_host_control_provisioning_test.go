@@ -57,7 +57,7 @@ func TestPrepareSystemdHostControlRejectsManagerIdentityChange(t *testing.T) {
 	}()}
 	backend := &preparationBackend{}
 	_, err := prepareSystemdHostControl(
-		context.Background(), reader, "pride-host.service", 1234,
+		context.Background(), &reader, "pride-host.service", 1234,
 		placementFiles("/system.slice/pride-host.service"), backend,
 	)
 	if !errors.Is(err, ErrSystemdHostControlPreparation) || backend.calls != 1 {
