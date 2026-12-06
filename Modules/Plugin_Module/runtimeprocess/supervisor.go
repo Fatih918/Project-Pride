@@ -404,7 +404,9 @@ func (s *Supervisor) forgetOwned(identity lifecycle.RuntimeIdentity, process *Pr
 	}
 }
 
-// Forget releases a confirmed-exited process record. A live or ambiguous
+// Forget releases a confirmed-exited process record and closes its retained
+// OS boundary handle. Host callers must first complete their platform-specific
+// containment inspection and durable cleanup decision. A live or ambiguous
 // process remains owned by the supervisor and continues consuming capacity.
 func (s *Supervisor) Forget(identity lifecycle.RuntimeIdentity) error {
 	if s == nil || identity.Validate() != nil {
