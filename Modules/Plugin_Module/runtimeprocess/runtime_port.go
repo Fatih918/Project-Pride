@@ -42,7 +42,10 @@ type RuntimeActivationAuthorizer interface {
 	AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeStartRequest) error
 }
 
-var ErrRuntimeActivationNotAuthorized = errors.New("runtime activation is not authorized by the platform containment profile")
+var (
+	ErrRuntimeActivationNotAuthorized = errors.New("runtime activation is not authorized by the platform containment profile")
+	ErrWorkerPreparationCleanupUncertain = errors.New("worker preparation cleanup could not be proven complete")
+)
 
 type denyRuntimeActivation struct{}
 
@@ -110,7 +113,8 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		if listener != nil {
 			_ = listener.Close()
 		}
-		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil ||
+			errors.Is(err, ErrWorkerPreparationCleanupUncertain) {
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
