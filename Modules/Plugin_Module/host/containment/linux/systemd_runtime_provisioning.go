@@ -13,6 +13,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -360,7 +361,11 @@ func (osSystemdRuntimeCgroupBackend) Remove(serviceRoot, runtimeName string) err
 	if err != nil {
 		return err
 	}
-	if err := verifyCgroupEmpty(runtimeFD); err != nil {
+	if err := verifyCgroupDomain(runtimeFD); err != nil {
+		_ = unix.Close(runtimeFD)
+		return err
+	}
+	if err := killAndVerifyCgroupTree(runtimeFD); err != nil {
 		_ = unix.Close(runtimeFD)
 		return err
 	}
@@ -586,6 +591,29 @@ func rollbackRuntimeRoot(serviceFD, runtimeFD int, runtimeName string, cause err
 		return errors.Join(cause, fmt.Errorf("%w: rollback root removal failed: %v", ErrCgroupProvisioningRollback, err))
 	}
 	return cause
+}
+
+func killAndVerifyCgroupTree(runtimeFD int) error {
+	killFD, err := unix.Openat(runtimeFD, "cgroup.kill", unix.O_WRONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return fmt.Errorf("open generation cgroup.kill: %w", err)
+	}
+	file := os.NewFile(uintptr(killFD), "cgroup.kill")
+	_, writeErr := file.WriteString("1")
+	closeErr := file.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return fmt.Errorf("terminate revoked runtime cgroup tree: %w", err)
+	}
+	var lastErr error
+	for attempt := 0; attempt < 100; attempt++ {
+		if err := verifyCgroupEmpty(runtimeFD); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return fmt.Errorf("runtime cgroup tree did not become empty after cgroup.kill: %w", lastErr)
 }
 
 func removeRuntimeChildren(runtimeFD int) error {
