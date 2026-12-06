@@ -103,7 +103,9 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		if listener != nil {
 			_ = listener.Close()
 		}
-		_ = a.preparation.ReleaseWorker(context.WithoutCancel(ctx), request.Identity)
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 	if listener == nil || launch.Validate() != nil ||
@@ -111,7 +113,9 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		if listener != nil {
 			_ = listener.Close()
 		}
-		_ = a.preparation.ReleaseWorker(context.WithoutCancel(ctx), request.Identity)
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+		}
 		return lifecycle.RuntimeInstance{}, ErrInvalidLaunchRequest
 	}
 
@@ -123,7 +127,9 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 				_ = boundary.Close()
 			}
 			_ = listener.Close()
-			_ = a.preparation.ReleaseWorker(ctx, request.Identity)
+			if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+				return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+			}
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 		}
 		process, err = a.supervisor.LaunchWithBoundary(ctx, launch, boundary)
@@ -132,7 +138,9 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	}
 	if err != nil {
 		_ = listener.Close()
-		_ = a.preparation.ReleaseWorker(ctx, request.Identity)
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity); cleanupErr != nil {
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 	if err := a.supervisor.Authenticate(ctx, request.OperationID, request.Identity, listener); err != nil {
@@ -146,6 +154,13 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	default:
 	}
 	return lifecycle.RuntimeInstance{Identity: request.Identity, Observation: domain.RuntimeObservationRunning}, nil
+}
+
+func (a *RuntimePortAdapter) releasePreparedWorker(ctx context.Context, identity lifecycle.RuntimeIdentity) error {
+	if a == nil || a.preparation == nil || ctx == nil {
+		return ErrInvalidLaunchRequest
+	}
+	return a.preparation.ReleaseWorker(context.WithoutCancel(ctx), identity)
 }
 
 func (a *RuntimePortAdapter) Stop(ctx context.Context, request lifecycle.RuntimeStopRequest) (domain.RuntimeObservation, error) {
