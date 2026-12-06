@@ -468,7 +468,10 @@ func writeRuntimeLimits(fd int, limits CgroupResourceLimits) error {
 	}
 	for _, device := range limits.IODevices {
 		fields := []string{fmt.Sprintf("%d:%d", device.Major, device.Minor)}
-		for _, field := range []struct{name string; value uint64}{
+		for _, field := range []struct {
+			name  string
+			value uint64
+		}{
 			{"rbps", device.RBPS}, {"wbps", device.WBPS}, {"riops", device.RIOPS}, {"wiops", device.WIOPS},
 		} {
 			if field.value > 0 {
@@ -483,7 +486,7 @@ func writeRuntimeLimits(fd int, limits CgroupResourceLimits) error {
 }
 
 func verifyRuntimeLimits(fd int, limits CgroupResourceLimits) error {
-	checks := []struct{name, want string}{
+	checks := []struct{ name, want string }{
 		{"cpu.max", fmt.Sprintf("%d %d", limits.CPUQuotaMicros, limits.CPUPeriodMicros)},
 		{"memory.max", strconv.FormatUint(limits.MemoryMaxBytes, 10)},
 		{"pids.max", strconv.FormatUint(limits.PIDsMax, 10)},
@@ -508,9 +511,14 @@ func verifyRuntimeLimits(fd int, limits CgroupResourceLimits) error {
 			values := make(map[string]string)
 			for _, field := range fields[1:] {
 				pair := strings.SplitN(field, "=", 2)
-				if len(pair) == 2 { values[pair[0]] = pair[1] }
+				if len(pair) == 2 {
+					values[pair[0]] = pair[1]
+				}
 			}
-			for _, expected := range []struct{name string; value uint64}{
+			for _, expected := range []struct {
+				name  string
+				value uint64
+			}{
 				{"rbps", device.RBPS}, {"wbps", device.WBPS}, {"riops", device.RIOPS}, {"wiops", device.WIOPS},
 			} {
 				if expected.value > 0 && values[expected.name] != strconv.FormatUint(expected.value, 10) {
@@ -520,7 +528,9 @@ func verifyRuntimeLimits(fd int, limits CgroupResourceLimits) error {
 			lineFound = true
 			break
 		}
-		if !lineFound { return errors.New("io.max device read-back missing") }
+		if !lineFound {
+			return errors.New("io.max device read-back missing")
+		}
 	}
 	return nil
 }
@@ -530,7 +540,9 @@ func writeCgroupFile(dirFD int, name, value string) error {
 		return ErrSystemdRuntimeCgroupProvisioning
 	}
 	fd, err := unix.Openat(dirFD, name, unix.O_WRONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	file := os.NewFile(uintptr(fd), name)
 	_, writeErr := io.WriteString(file, value)
 	closeErr := file.Close()
@@ -554,23 +566,42 @@ func rollbackRuntimeRoot(serviceFD, runtimeFD int, runtimeName string, cause err
 func removeRuntimeChildren(runtimeFD int) error {
 	for _, child := range []string{"bootstrap", "payload-delegation"} {
 		fd, err := openCgroupChild(runtimeFD, child)
-		if errors.Is(err, unix.ENOENT) { continue }
-		if err != nil { return err }
-		if child == "payload-delegation" {
-			if err := removeEmptyChild(fd, "payload"); err != nil { _ = unix.Close(fd); return err }
+		if errors.Is(err, unix.ENOENT) {
+			continue
 		}
-		if err := verifyCgroupEmpty(fd); err != nil { _ = unix.Close(fd); return err }
+		if err != nil {
+			return err
+		}
+		if child == "payload-delegation" {
+			if err := removeEmptyChild(fd, "payload"); err != nil {
+				_ = unix.Close(fd)
+				return err
+			}
+		}
+		if err := verifyCgroupEmpty(fd); err != nil {
+			_ = unix.Close(fd)
+			return err
+		}
 		_ = unix.Close(fd)
-		if err := unix.Unlinkat(runtimeFD, child, unix.AT_REMOVEDIR); err != nil { return err }
+		if err := unix.Unlinkat(runtimeFD, child, unix.AT_REMOVEDIR); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 func removeEmptyChild(parentFD int, child string) error {
 	fd, err := openCgroupChild(parentFD, child)
-	if errors.Is(err, unix.ENOENT) { return nil }
-	if err != nil { return err }
-	if err := verifyCgroupEmpty(fd); err != nil { _ = unix.Close(fd); return err }
+	if errors.Is(err, unix.ENOENT) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := verifyCgroupEmpty(fd); err != nil {
+		_ = unix.Close(fd)
+		return err
+	}
 	_ = unix.Close(fd)
 	return unix.Unlinkat(parentFD, child, unix.AT_REMOVEDIR)
 }
