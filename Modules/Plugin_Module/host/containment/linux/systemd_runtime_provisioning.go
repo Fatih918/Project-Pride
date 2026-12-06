@@ -243,7 +243,10 @@ func (osSystemdRuntimeCgroupBackend) Provision(serviceRoot, runtimeName, hostCon
 	}
 	runtimeFD, err := openCgroupChild(serviceFD, runtimeName)
 	if err != nil {
-		_ = unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
+		cleanupErr := unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
+		if cleanupErr != nil {
+			return errors.Join(err, fmt.Errorf("%w: remove empty runtime root: %v", ErrCgroupProvisioningRollback, cleanupErr))
+		}
 		return err
 	}
 	defer unix.Close(runtimeFD)
@@ -262,9 +265,7 @@ func (osSystemdRuntimeCgroupBackend) Provision(serviceRoot, runtimeName, hostCon
 	err = mkdirCgroupChild(delegationFD, "payload")
 	_ = unix.Close(delegationFD)
 	if err != nil {
-		_ = removeRuntimeChildren(runtimeFD)
-		_ = unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
-		return err
+		return rollbackRuntimeRoot(serviceFD, runtimeFD, runtimeName, err)
 	}
 	return nil
 }
@@ -351,11 +352,11 @@ func (osSystemdRuntimeCgroupBackend) Remove(serviceRoot, runtimeName string) err
 	if err != nil {
 		return err
 	}
-	if err := removeRuntimeChildren(runtimeFD); err != nil {
+	if err := verifyCgroupEmpty(runtimeFD); err != nil {
 		_ = unix.Close(runtimeFD)
 		return err
 	}
-	if err := verifyCgroupEmpty(runtimeFD); err != nil {
+	if err := removeRuntimeChildren(runtimeFD); err != nil {
 		_ = unix.Close(runtimeFD)
 		return err
 	}
