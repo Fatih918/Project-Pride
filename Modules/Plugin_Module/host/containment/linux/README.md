@@ -36,3 +36,14 @@ Consequently, this package never authorizes runtime activation. The existing
 deny-by-default RuntimeActivationAuthorizer remains mandatory. systemd and
 desktop activation profiles require separate feasibility and adversarial
 verification before an authorizer may approve either mode.
+
+The Host composition layer now provides a read-only correlation step for a
+durable Linux runtime attachment: it requires the recorded PID to appear in
+the payload cgroup snapshot, verifies the full persisted process locator
+(generation, effective OS identity, and executable identity), and checks the
+payload membership again afterward. Missing membership is not interpreted as
+process absence, and identity verification is never attempted for an arbitrary
+PID that is not present in the expected payload snapshot. The before/after
+observations bound the race but are not atomic; a process could theoretically
+move away and back between reads. This result remains diagnostic evidence and
+does not authorize activation, termination, or migration.
