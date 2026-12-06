@@ -26,6 +26,8 @@ type SystemdHostControlPlacement struct {
 	HostPID              int
 	AlreadyPlaced        bool
 	PlacementVerified    bool
+	ControllersEnabled   bool
+	EnabledControllers   []string
 	ActivationAuthorized bool
 }
 type hostControlPlacementBackend interface {
