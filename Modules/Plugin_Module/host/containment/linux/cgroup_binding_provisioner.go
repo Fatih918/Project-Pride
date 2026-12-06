@@ -157,10 +157,12 @@ func (p *CgroupBindingProvisioner) rollback(ctx context.Context, request CgroupP
 func (p *CgroupBindingProvisioner) AbortUnlaunched(
 	ctx context.Context,
 	identity lifecycle.RuntimeIdentity,
+	operationID string,
 	hostSessionID string,
 ) error {
 	if p == nil || p.store == nil || p.manager == nil || ctx == nil ||
-		identity.Validate() != nil || strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 {
+		identity.Validate() != nil || strings.TrimSpace(operationID) == "" || len(operationID) > 128 ||
+		strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 {
 		return ErrCgroupProvisioningInvalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -173,7 +175,8 @@ func (p *CgroupBindingProvisioner) AbortUnlaunched(
 	if err != nil {
 		return err
 	}
-	if binding.Validate() != nil || binding.Identity != identity || binding.HostSessionID != hostSessionID {
+	if binding.Validate() != nil || binding.Identity != identity ||
+		binding.OperationID != operationID || binding.HostSessionID != hostSessionID {
 		return ErrCgroupProvisioningConflict
 	}
 	request := CgroupProvisionRequest{
