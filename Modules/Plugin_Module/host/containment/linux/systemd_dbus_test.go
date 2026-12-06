@@ -194,3 +194,17 @@ func TestSystemdDBusUnitReaderRejectsInvalidUnitName(t *testing.T) {
 		t.Fatalf("owner lookups = %d, want 0", client.ownerCalls)
 	}
 }
+
+func TestSystemdDBusUnitReaderAllowsEmptyControlGroupForInactiveUnit(t *testing.T) {
+	client := validSystemdDBusClient()
+	client.unitProps["ControlGroup"] = dbus.MakeVariant("")
+	client.unitProps["ActiveState"] = dbus.MakeVariant("inactive")
+
+	snapshot, err := (&SystemdDBusUnitReader{client: client}).ReadUnit(context.Background(), "pride-host.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.ControlGroup != "" || snapshot.ActiveState != "inactive" {
+		t.Fatalf("unexpected inactive snapshot: %+v", snapshot)
+	}
+}
