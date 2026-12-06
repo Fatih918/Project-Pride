@@ -14,6 +14,7 @@ import (
 type terminationTestBoundary struct {
 	mu         sync.Mutex
 	terminated int
+	closed     int
 	done       chan struct{}
 }
 
@@ -29,12 +30,23 @@ func (b *terminationTestBoundary) Terminate() error {
 	return nil
 }
 
-func (b *terminationTestBoundary) Close() error { return nil }
+func (b *terminationTestBoundary) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed++
+	return nil
+}
 
 func (b *terminationTestBoundary) terminateCount() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.terminated
+}
+
+func (b *terminationTestBoundary) closeCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.closed
 }
 
 func terminationTestIdentity() lifecycle.RuntimeIdentity {
@@ -107,7 +119,7 @@ func TestTerminateOwnedRejectsOperationMismatch(t *testing.T) {
 	}
 }
 
-func TestTerminateAllTerminatesAndForgetsEveryOwnedProcess(t *testing.T) {
+func TestTerminateAllTerminatesButRetainsBoundaryUntilExplicitForget(t *testing.T) {
 	supervisor := NewSupervisor()
 	var boundaries []*terminationTestBoundary
 	for _, instanceID := range []string{"runtime-z", "runtime-a"} {
@@ -128,9 +140,61 @@ func TestTerminateAllTerminatesAndForgetsEveryOwnedProcess(t *testing.T) {
 			t.Fatalf("boundary %d Terminate() calls = %d, want 1", i, got)
 		}
 	}
-	if len(supervisor.processes) != 0 || len(supervisor.operations) != 0 {
-		t.Fatalf("supervisor retained records after confirmed shutdown: processes=%d operations=%d",
+	if len(supervisor.processes) != len(boundaries) || len(supervisor.operations) != len(boundaries) {
+		t.Fatalf("TerminateAll released ownership before containment inspection: processes=%d operations=%d",
 			len(supervisor.processes), len(supervisor.operations))
+	}
+	for _, boundary := range boundaries {
+		if got := boundary.closeCount(); got != 0 {
+			t.Fatalf("boundary Close() calls before explicit release = %d, want 0", got)
+		}
+	}
+	for identity := range supervisor.processes {
+		if err := supervisor.Forget(identity); err != nil {
+			t.Fatalf("Forget(%q) error = %v", identity.InstanceID, err)
+		}
+	}
+	for i, boundary := range boundaries {
+		if got := boundary.closeCount(); got != 1 {
+			t.Fatalf("boundary %d Close() calls after Forget = %d, want 1", i, got)
+		}
+	}
+}
+
+type failingCloseBoundary struct {
+	closeErr error
+	closed   int
+}
+
+func (*failingCloseBoundary) Terminate() error { return nil }
+func (b *failingCloseBoundary) Close() error {
+	b.closed++
+	return b.closeErr
+}
+
+func TestForgetRetainsOwnershipWhenBoundaryCloseFails(t *testing.T) {
+	identity := terminationTestIdentity()
+	supervisor := NewSupervisor()
+	closeErr := errors.New("boundary handle close failed")
+	process := &Process{
+		identity: identity,
+		boundary: &failingCloseBoundary{closeErr: closeErr},
+		done:     make(chan struct{}),
+	}
+	close(process.done)
+	supervisor.processes[identity] = processRecord{operationID: "operation-close-failure", process: process}
+	supervisor.operations["operation-close-failure"] = identity
+
+	err := supervisor.Forget(identity)
+	if !errors.Is(err, closeErr) {
+		t.Fatalf("Forget() error = %v, want boundary close error", err)
+	}
+	if len(supervisor.processes) != 1 || len(supervisor.operations) != 1 {
+		t.Fatalf("Forget() discarded ownership after close failure: processes=%d operations=%d",
+			len(supervisor.processes), len(supervisor.operations))
+	}
+	if got := process.boundary.(*failingCloseBoundary).closed; got != 1 {
+		t.Fatalf("Close() calls = %d, want 1", got)
 	}
 }
 

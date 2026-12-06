@@ -84,3 +84,19 @@ A populated boundary, unknown/missing evidence, adapter error, or absent
 adapter leaves the durable record in `RELEASING`. The adapter performs no
 cgroup writes and does not terminate, migrate, or launch processes. The
 resolver must not trust paths supplied by Plugin metadata or request payloads.
+
+## Supervisor boundary handle lifetime
+
+The process supervisor retains its OS boundary handle after the worker is reaped.
+The wait goroutine records process exit only; it does not close the boundary.
+`TerminateAll` likewise terminates and reaps workers without releasing their
+boundary handles. The Host must obtain fresh containment evidence and complete
+its durable cleanup decision before calling `Supervisor.Forget`, which is the
+explicit handle-release point. A boundary close failure leaves the supervisor
+ownership record intact so cleanup can be retried.
+
+This lifecycle rule is required for Linux cgroup-FD launch placement and
+post-exit containment inspection: closing the cgroup directory FD at process
+exit would discard the Host's retained handle before cleanup has verified the
+runtime and payload subtrees. This rule does not itself implement cgroup
+placement, cgroup termination, or containment verification.

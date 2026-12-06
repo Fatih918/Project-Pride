@@ -229,7 +229,6 @@ func (s *Supervisor) Launch(ctx context.Context, request LaunchRequest) (*Proces
 	s.operations[request.OperationID] = request.Identity
 	go func() {
 		err := command.Wait()
-		_ = boundary.Close()
 		process.mu.Lock()
 		process.waitErr = err
 		process.mu.Unlock()
@@ -310,10 +309,11 @@ func terminateProcess(ctx context.Context, process *Process) error {
 }
 
 // TerminateAll force-terminates every process currently owned by this
-// supervisor and forgets only processes whose exit has been confirmed. Callers
-// should attempt lifecycle-level graceful Stop operations before using this as
-// the final Host-shutdown fallback. Failed or ambiguous processes remain
-// registered so a later recovery attempt cannot mistake them for absent.
+// supervisor. It deliberately retains confirmed-exited process records and
+// their boundary resources: a Host cleanup coordinator must inspect fresh
+// containment evidence before calling Forget. Callers should attempt
+// lifecycle-level graceful Stop operations before using this as the final
+// Host-shutdown fallback. Failed or ambiguous processes remain registered.
 func (s *Supervisor) TerminateAll(ctx context.Context) error {
 	if s == nil || ctx == nil {
 		return ErrInvalidLaunchRequest
@@ -372,9 +372,6 @@ func (s *Supervisor) TerminateAll(ctx context.Context) error {
 			}
 		}
 
-		if err := s.forgetOwned(record.identity, record.process, record.operationID); err != nil {
-			failures = append(failures, fmt.Errorf("forget terminated runtime %s: %w", record.identity.InstanceID, err))
-		}
 	}
 	return errors.Join(failures...)
 }
@@ -394,6 +391,11 @@ func (s *Supervisor) forgetOwned(identity lifecycle.RuntimeIdentity, process *Pr
 	}
 	select {
 	case <-process.Done():
+		if process.boundary != nil {
+			if err := process.boundary.Close(); err != nil {
+				return fmt.Errorf("close released Plugin worker boundary: %w", err)
+			}
+		}
 		delete(s.processes, identity)
 		delete(s.operations, operationID)
 		return nil
@@ -402,7 +404,9 @@ func (s *Supervisor) forgetOwned(identity lifecycle.RuntimeIdentity, process *Pr
 	}
 }
 
-// Forget releases a confirmed-exited process record. A live or ambiguous
+// Forget releases a confirmed-exited process record and closes its retained
+// OS boundary handle. Host callers must first complete their platform-specific
+// containment inspection and durable cleanup decision. A live or ambiguous
 // process remains owned by the supervisor and continues consuming capacity.
 func (s *Supervisor) Forget(identity lifecycle.RuntimeIdentity) error {
 	if s == nil || identity.Validate() != nil {
@@ -416,6 +420,11 @@ func (s *Supervisor) Forget(identity lifecycle.RuntimeIdentity) error {
 	}
 	select {
 	case <-record.process.Done():
+		if record.process.boundary != nil {
+			if err := record.process.boundary.Close(); err != nil {
+				return fmt.Errorf("close released Plugin worker boundary: %w", err)
+			}
+		}
 		delete(s.processes, identity)
 		delete(s.operations, record.operationID)
 		return nil
