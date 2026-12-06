@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 
-	containmentlinux "pride-plugin-module/host/containment/linux"
 	"pride-plugin-module/discovery"
+	containmentlinux "pride-plugin-module/host/containment/linux"
 	"pride-plugin-module/registry"
 )
 
