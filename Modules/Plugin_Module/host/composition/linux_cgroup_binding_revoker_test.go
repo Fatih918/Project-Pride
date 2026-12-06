@@ -15,12 +15,12 @@ import (
 )
 
 type fakeLinuxCgroupBindingStore struct {
-	binding   linuxcontainment.CgroupBinding
-	getErr    error
-	revokeErr error
-	revokes   int
+	binding        linuxcontainment.CgroupBinding
+	getErr         error
+	revokeErr      error
+	revokes        int
 	markRemovedErr error
-	marksRemoved int
+	marksRemoved   int
 }
 
 func (s *fakeLinuxCgroupBindingStore) Create(context.Context, linuxcontainment.CgroupBinding) error {
