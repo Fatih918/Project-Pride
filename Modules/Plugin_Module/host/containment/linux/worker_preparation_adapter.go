@@ -101,7 +101,7 @@ func (a *LinuxWorkerPreparationAdapter) PrepareWorker(
 			_ = listener.Close()
 		}
 		if a.provisioner != nil {
-			abortErr := a.provisioner.AbortUnlaunched(context.WithoutCancel(ctx), request.Identity, a.policy.HostSessionID)
+			abortErr := a.provisioner.AbortUnlaunched(context.WithoutCancel(ctx), request.Identity, request.OperationID, a.policy.HostSessionID)
 			return runtimeprocess.LaunchRequest{}, nil, errors.Join(err, abortErr)
 		}
 		return runtimeprocess.LaunchRequest{}, nil, err
@@ -116,11 +116,28 @@ func (a *LinuxWorkerPreparationAdapter) ReleaseWorker(
 	if a == nil || a.delegate == nil || ctx == nil || identity.Validate() != nil {
 		return ErrLinuxLaunchBoundaryResolution
 	}
+	return a.delegate.ReleaseWorker(ctx, identity)
+}
+
+// ReleaseWorkerForOperation rolls back only the binding published for this
+// exact start operation. The generic identity-only release hook deliberately
+// does not revoke cgroup authority.
+func (a *LinuxWorkerPreparationAdapter) ReleaseWorkerForOperation(
+	ctx context.Context,
+	identity lifecycle.RuntimeIdentity,
+	operationID string,
+) error {
+	if a == nil || a.delegate == nil || ctx == nil || identity.Validate() != nil ||
+		strings.TrimSpace(operationID) == "" || len(operationID) > 128 {
+		return ErrLinuxLaunchBoundaryResolution
+	}
 	releaseErr := a.delegate.ReleaseWorker(ctx, identity)
 	if a.provisioner == nil || a.policy == nil {
 		return releaseErr
 	}
-	abortErr := a.provisioner.AbortUnlaunched(context.WithoutCancel(ctx), identity, a.policy.HostSessionID)
+	abortErr := a.provisioner.AbortUnlaunched(
+		context.WithoutCancel(ctx), identity, operationID, a.policy.HostSessionID,
+	)
 	return errors.Join(releaseErr, abortErr)
 }
 
@@ -154,4 +171,5 @@ func (a *LinuxWorkerPreparationAdapter) PrepareLaunchBoundary(
 var (
 	_ runtimeprocess.WorkerPreparationPort        = (*LinuxWorkerPreparationAdapter)(nil)
 	_ runtimeprocess.WorkerLaunchBoundaryProvider = (*LinuxWorkerPreparationAdapter)(nil)
+	_ runtimeprocess.OperationScopedWorkerReleaser = (*LinuxWorkerPreparationAdapter)(nil)
 )
