@@ -61,7 +61,8 @@ func (r *SQLiteBootstrapCgroupPathResolver) ResolveBootstrapCgroupPath(
 	request lifecycle.RuntimeStartRequest,
 ) (string,error) {
 	if r==nil || ctx==nil || request.Validate()!=nil { return "",ErrCgroupBindingNotAuthorized }
-	if err:=ctx.Err(); err!=nil{return "",err}
+	if err:=ctx.Err()
+ err!=nil{return "",err}
 	binding,err:=r.store.GetLatest(ctx,request.Identity.InstanceID)
 	if err!=nil{return "",fmt.Errorf("%w: %v",ErrCgroupBindingNotAuthorized,err)}
 	if binding.Validate()!=nil || binding.State!=CgroupBindingReady ||
@@ -79,16 +80,19 @@ func (r *SQLiteBootstrapCgroupPathResolver) ResolveBootstrapCgroupPath(
 	switch r.mode {
 	case DeploymentSystemdService:
 		if binding.ManagerUnit=="" || !validSystemdServiceName(binding.ManagerUnit) { return "",ErrCgroupBindingNotAuthorized }
-		if err:=r.verifySystemdBinding(ctx,binding); err!=nil{return "",err}
+		if err:=r.verifySystemdBinding(ctx,binding)
+ err!=nil{return "",err}
 	case DeploymentDesktop:
 		if binding.ManagerUnit!="" { return "",ErrCgroupBindingNotAuthorized }
-		if err:=r.desktopAuthority.VerifyDesktopCgroupBinding(ctx,binding,absolutePath); err!=nil {
+		if err:=r.desktopAuthority.VerifyDesktopCgroupBinding(ctx,binding,absolutePath)
+ err!=nil {
 			return "",fmt.Errorf("%w: desktop manager verification failed: %v",ErrCgroupBindingNotAuthorized,err)
 		}
 	default:
 		return "",ErrCgroupBindingNotAuthorized
 	}
-	if err:=ctx.Err(); err!=nil{return "",err}
+	if err:=ctx.Err()
+ err!=nil{return "",err}
 	return absolutePath,nil
 }
 
@@ -101,7 +105,8 @@ func (r *SQLiteBootstrapCgroupPathResolver) verifySystemdBinding(ctx context.Con
 	}
 	available:=make(map[string]struct{},len(snapshot.DelegateControllers))
 	for _,controller:=range snapshot.DelegateControllers { available[controller]=struct{}{} }
-	for _,controller:=range requiredControllers { if _,ok:=available[controller];!ok{return ErrCgroupBindingNotAuthorized} }
+	for _,controller:=range requiredControllers { if _,ok:=available[controller]
+!ok{return ErrCgroupBindingNotAuthorized} }
 	unitRelative:=strings.TrimPrefix(path.Clean(snapshot.ControlGroup),"/")
 	boundRelative:=filepath.ToSlash(binding.RelativePath)
 	if boundRelative==unitRelative || !strings.HasPrefix(boundRelative,strings.TrimSuffix(unitRelative,"/")+"/") {
