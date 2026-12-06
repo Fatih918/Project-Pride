@@ -16,7 +16,7 @@ import (
 
 type cleanupBindingRevoker struct {
 	calls int
-	err error
+	err   error
 }
 
 func (r *cleanupBindingRevoker) RevokeAfterContainmentEmpty(context.Context, runtimeattachment.Record) error {
