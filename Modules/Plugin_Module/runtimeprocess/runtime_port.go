@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 
 	"pride-plugin-module/domain"
 	"pride-plugin-module/lifecycle"
@@ -17,6 +18,13 @@ import (
 type WorkerPreparationPort interface {
 	PrepareWorker(context.Context, lifecycle.RuntimeStartRequest) (LaunchRequest, IPCListener, error)
 	ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error
+}
+
+// WorkerLaunchBoundaryProvider supplies a Host-owned, pre-created OS boundary
+// for a prepared worker. Implementations must resolve boundary resources from
+// trusted Host state and must not accept paths or descriptors from Plugin data.
+type WorkerLaunchBoundaryProvider interface {
+	PrepareLaunchBoundary(context.Context, lifecycle.RuntimeStartRequest, LaunchRequest) (ProcessLaunchBoundary, error)
 }
 
 // RuntimeActivationAuthorizer is a host-owned security gate. It must verify
@@ -85,6 +93,10 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	if err := a.authorizer.AuthorizeRuntimeActivation(ctx, request); err != nil {
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
+	boundaryProvider, hasBoundaryProvider := a.preparation.(WorkerLaunchBoundaryProvider)
+	if runtime.GOOS == "linux" && !hasBoundaryProvider {
+		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
+	}
 
 	launch, listener, err := a.preparation.PrepareWorker(ctx, request)
 	if err != nil {
@@ -98,7 +110,18 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 		return lifecycle.RuntimeInstance{}, ErrInvalidLaunchRequest
 	}
 
-	process, err := a.supervisor.Launch(ctx, launch)
+	var process *Process
+	if hasBoundaryProvider {
+		boundary, boundaryErr := boundaryProvider.PrepareLaunchBoundary(ctx, request, launch)
+		if boundaryErr != nil || boundary == nil {
+			_ = listener.Close()
+			_ = a.preparation.ReleaseWorker(ctx, request.Identity)
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
+		}
+		process, err = a.supervisor.LaunchWithBoundary(ctx, launch, boundary)
+	} else {
+		process, err = a.supervisor.Launch(ctx, launch)
+	}
 	if err != nil {
 		_ = listener.Close()
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
