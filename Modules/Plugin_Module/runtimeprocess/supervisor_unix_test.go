@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -43,6 +45,83 @@ func testLaunchRequest(t *testing.T, executable string, operationID, instanceID 
 		ExecutableSHA256: hex.EncodeToString(digest[:]),
 		WorkingDirectory: t.TempDir(),
 		IPCEndpoint:      filepath.Join(t.TempDir(), "worker.sock"),
+	}
+}
+
+
+type recordingLaunchBoundary struct {
+	mu      sync.Mutex
+	closed  int
+	attached bool
+}
+
+func (b *recordingLaunchBoundary) Configure(command *exec.Cmd) error {
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return nil
+}
+
+func (b *recordingLaunchBoundary) Attach(command *exec.Cmd) error {
+	if command == nil || command.Process == nil {
+		return ErrProcessNotRunning
+	}
+	b.mu.Lock()
+	b.attached = true
+	b.mu.Unlock()
+	return nil
+}
+
+func (*recordingLaunchBoundary) Terminate() error { return nil }
+
+func (b *recordingLaunchBoundary) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed++
+	return nil
+}
+
+func (b *recordingLaunchBoundary) state() (bool, int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.attached, b.closed
+}
+
+func TestSupervisorLaunchWithBoundaryRetainsBoundaryUntilForget(t *testing.T) {
+	executable, err := exec.LookPath("true")
+	if err != nil {
+		t.Skipf("true executable unavailable: %v", err)
+	}
+	supervisor := NewSupervisor()
+	request := testLaunchRequest(t, executable, "operation-boundary", "instance-boundary")
+	boundary := &recordingLaunchBoundary{}
+	process, err := supervisor.LaunchWithBoundary(context.Background(), request, boundary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-process.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker process did not exit")
+	}
+	attached, closed := boundary.state()
+	if !attached {
+		t.Fatal("launch boundary Attach() was not called")
+	}
+	if closed != 0 {
+		t.Fatalf("boundary Close() calls before Forget = %d, want 0", closed)
+	}
+	if err := supervisor.Forget(request.Identity); err != nil {
+		t.Fatal(err)
+	}
+	_, closed = boundary.state()
+	if closed != 1 {
+		t.Fatalf("boundary Close() calls after Forget = %d, want 1", closed)
+	}
+}
+
+func TestSupervisorLaunchWithBoundaryRejectsNilBoundary(t *testing.T) {
+	supervisor := NewSupervisor()
+	if _, err := supervisor.LaunchWithBoundary(context.Background(), LaunchRequest{}, nil); err != ErrInvalidLaunchRequest {
+		t.Fatalf("LaunchWithBoundary() error = %v, want ErrInvalidLaunchRequest", err)
 	}
 }
 
