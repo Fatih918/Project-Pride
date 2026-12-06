@@ -144,10 +144,10 @@ func (l *closeOnlyIPCListener) Close() error {
 }
 
 type prelaunchFailurePreparation struct {
-	prepareErr  error
-	launch      LaunchRequest
-	listener    *closeOnlyIPCListener
-	releaseErr  error
+	prepareErr   error
+	launch       LaunchRequest
+	listener     *closeOnlyIPCListener
+	releaseErr   error
 	releaseCalls int
 }
 
@@ -200,7 +200,7 @@ func TestRuntimePortAdapterReleasesWorkerResourcesOnPrelaunchFailures(t *testing
 func TestRuntimePortAdapterReportsUnknownOutcomeWhenPrelaunchCleanupFails(t *testing.T) {
 	preparation := &prelaunchFailurePreparation{
 		prepareErr: errors.New("preparation failed"),
-		listener: &closeOnlyIPCListener{},
+		listener:   &closeOnlyIPCListener{},
 		releaseErr: errors.New("cgroup removal could not be verified"),
 	}
 	adapter, err := NewRuntimePortAdapterWithAuthorizer(
