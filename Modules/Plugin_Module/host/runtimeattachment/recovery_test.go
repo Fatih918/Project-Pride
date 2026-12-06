@@ -26,8 +26,8 @@ func (p *recoveryIdentityPort) Verify(_ context.Context, locator ProcessLocator)
 
 type recoveryContainmentPort struct {
 	snapshot ContainmentSnapshot
-	err error
-	calls int
+	err      error
+	calls    int
 }
 
 func (p *recoveryContainmentPort) InspectContainment(_ context.Context, _ Record) (ContainmentSnapshot, error) {
@@ -39,7 +39,7 @@ func emptyContainmentSnapshot() ContainmentSnapshot {
 	return ContainmentSnapshot{
 		RuntimeBoundary: ContainmentEmpty,
 		PayloadBoundary: ContainmentEmpty,
-		ObservedAt: time.Now().UTC(),
+		ObservedAt:      time.Now().UTC(),
 	}
 }
 
@@ -169,12 +169,16 @@ func TestAttachmentRecoveryKeepsReleasingWhenDescendantRemains(t *testing.T) {
 	snapshot.RuntimeBoundary = ContainmentPopulated
 	containment := &recoveryContainmentPort{snapshot: snapshot}
 	recovery, err := NewAttachmentRecovery(repo, identity, containment)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := recovery.Reconcile(context.Background()); !errors.Is(err, ErrAttachmentRecoveryRequired) {
 		t.Fatalf("Reconcile() error = %v, want recovery required", err)
 	}
 	got, err := repo.Get(context.Background(), record.Identity.InstanceID)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.State != StateReleasing || got.Revision != record.Revision {
 		t.Fatalf("populated runtime subtree was finalized: %#v", got)
 	}
@@ -185,11 +189,17 @@ func TestAttachmentRecoveryRequiresContainmentAdapter(t *testing.T) {
 	defer db.Close()
 	record := releasingTestRecord(t, repo)
 	recovery, err := NewAttachmentRecovery(repo, &recoveryIdentityPort{presence: ProcessAbsent})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := recovery.Reconcile(context.Background()); !errors.Is(err, ErrAttachmentRecoveryRequired) {
 		t.Fatalf("Reconcile() error = %v, want recovery required", err)
 	}
 	got, err := repo.Get(context.Background(), record.Identity.InstanceID)
-	if err != nil { t.Fatal(err) }
-	if got.State != StateReleasing { t.Fatalf("record state = %s, want RELEASING", got.State) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != StateReleasing {
+		t.Fatalf("record state = %s, want RELEASING", got.State)
+	}
 }
