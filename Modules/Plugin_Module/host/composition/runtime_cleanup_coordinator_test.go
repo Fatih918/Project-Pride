@@ -16,8 +16,8 @@ import (
 
 type cleanupContainmentPort struct {
 	snapshot runtimeattachment.ContainmentSnapshot
-	err error
-	calls int
+	err      error
+	calls    int
 }
 
 func (p *cleanupContainmentPort) InspectContainment(_ context.Context, _ runtimeattachment.Record) (runtimeattachment.ContainmentSnapshot, error) {
@@ -29,7 +29,7 @@ func emptyCleanupContainment() runtimeattachment.ContainmentSnapshot {
 	return runtimeattachment.ContainmentSnapshot{
 		RuntimeBoundary: runtimeattachment.ContainmentEmpty,
 		PayloadBoundary: runtimeattachment.ContainmentEmpty,
-		ObservedAt: time.Now().UTC(),
+		ObservedAt:      time.Now().UTC(),
 	}
 }
 
