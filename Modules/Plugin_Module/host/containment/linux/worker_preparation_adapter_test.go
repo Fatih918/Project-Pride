@@ -219,3 +219,54 @@ func TestSystemdLinuxWorkerPreparationRejectsInvalidTrustedPolicy(t *testing.T) 
 		t.Fatalf("constructor error = %v, want fail-closed rejection", err)
 	}
 }
+
+func TestSystemdRuntimeStartProvisioningPublishesBindingConsumedByLaunchResolver(t *testing.T) {
+	store := newTestBindingStore(t)
+	request := validTestStartRequest()
+	policy := validSystemdProvisioningPolicy()
+	policy.HostSessionID = "host-session-01"
+	provisionRequest := CgroupProvisionRequest{
+		Identity: request.Identity, OperationID: request.OperationID,
+		HostSessionID: policy.HostSessionID, Generation: 1,
+		DeploymentMode: DeploymentSystemdService, ManagerUnit: policy.ManagerUnit,
+		ResourceLimits: policy.ResourceLimits,
+	}
+	manager := &provisionerTestManager{result: ProvisionedCgroup{
+		RelativePath: "system.slice/pride-host.service/" + runtimeCgroupName(provisionRequest) + "/bootstrap",
+		ManagerUnit: policy.ManagerUnit,
+	}}
+	provisioner, err := NewCgroupBindingProvisioner(store, manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := &bindingTestSystemdReader{snapshot: SystemdUnitSnapshot{
+		Name: policy.ManagerUnit, ControlGroup: "/system.slice/pride-host.service",
+		ActiveState: "active", Delegate: true,
+		DelegateControllers: []string{"cpu", "memory", "pids", "io"},
+	}}
+	resolver, err := NewSQLiteBootstrapCgroupPathResolver(
+		store, DeploymentSystemdService, "/sys/fs/cgroup", policy.HostSessionID, reader, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delegate := &provisioningOrderWorker{store: &provisionerTestStore{}}
+	adapter, err := NewSystemdLinuxWorkerPreparationAdapter(delegate, resolver, provisioner, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := adapter.PrepareWorker(context.Background(), request); err != nil {
+		t.Fatalf("PrepareWorker() error = %v", err)
+	}
+	resolved, err := resolver.ResolveBootstrapCgroupPath(context.Background(), request)
+	if err != nil {
+		t.Fatalf("resolve newly published binding: %v", err)
+	}
+	want := "/sys/fs/cgroup/system.slice/pride-host.service/" + runtimeCgroupName(provisionRequest) + "/bootstrap"
+	if resolved != want {
+		t.Fatalf("resolved Bootstrap cgroup = %q, want %q", resolved, want)
+	}
+	if reader.calls != 1 {
+		t.Fatalf("systemd manager reads = %d, want 1", reader.calls)
+	}
+}
