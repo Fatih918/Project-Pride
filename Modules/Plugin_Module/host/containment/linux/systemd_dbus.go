@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	systemBusSocketAddress = "unix:path=/run/dbus/system_bus_socket"
-	systemdBusName         = "org.freedesktop.systemd1"
-	systemdManagerPath     = dbus.ObjectPath("/org/freedesktop/systemd1")
+	systemBusSocketAddress  = "unix:path=/run/dbus/system_bus_socket"
+	systemdBusName          = "org.freedesktop.systemd1"
+	systemdManagerPath      = dbus.ObjectPath("/org/freedesktop/systemd1")
 	systemdManagerInterface = "org.freedesktop.systemd1.Manager"
 	dbusPropertiesInterface = "org.freedesktop.DBus.Properties"
 	systemdUnitInterface    = "org.freedesktop.systemd1.Unit"
