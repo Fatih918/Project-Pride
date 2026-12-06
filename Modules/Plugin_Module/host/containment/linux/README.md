@@ -174,5 +174,7 @@ revision conflict leaves the attachment in `RELEASING` and retains supervisor
 ownership. The revoker does not delete cgroups or release the retained launch
 descriptor; those remain separate Host manager and supervisor responsibilities.
 The Host must install the revoker during composition before accepting runtime
-disconnect callbacks. This hook does not provision a cgroup or authorize
-runtime activation.
+disconnect callbacks and on the startup recovery coordinator before reconciling
+RELEASING records. Both live cleanup and restart recovery retain the attachment
+in RELEASING when revocation fails. This hook does not provision a cgroup or
+authorize runtime activation.
