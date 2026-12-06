@@ -270,7 +270,6 @@ func TestResolverRejectsMissingRevokedAndWrongDeploymentBindings(t *testing.T) {
 	}
 }
 
-
 func TestResolverRejectsBindingFromPreviousHostSession(t *testing.T) {
 	store := newTestBindingStore(t)
 	binding := validTestBinding(DeploymentSystemdService)
