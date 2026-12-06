@@ -43,7 +43,7 @@ type RuntimeActivationAuthorizer interface {
 }
 
 var (
-	ErrRuntimeActivationNotAuthorized = errors.New("runtime activation is not authorized by the platform containment profile")
+	ErrRuntimeActivationNotAuthorized    = errors.New("runtime activation is not authorized by the platform containment profile")
 	ErrWorkerPreparationCleanupUncertain = errors.New("worker preparation cleanup could not be proven complete")
 )
 
