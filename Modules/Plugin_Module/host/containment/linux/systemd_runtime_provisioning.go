@@ -140,9 +140,11 @@ func (m *SystemdCgroupProvisioningManager) Verify(ctx context.Context, request C
 }
 
 func (m *SystemdCgroupProvisioningManager) Remove(ctx context.Context, request CgroupProvisionRequest, provisioned ProvisionedCgroup) error {
-	if m == nil || m.reader == nil || m.backend == nil || ctx == nil || request.Validate() != nil ||
-		request.Generation < 1 || request.DeploymentMode != DeploymentSystemdService || provisioned.ManagerUnit != request.ManagerUnit ||
-		!validCgroupRelativePath(provisioned.RelativePath) {
+	if m == nil || m.reader == nil || m.backend == nil || ctx == nil ||
+		request.Identity.Validate() != nil || strings.TrimSpace(request.OperationID) == "" ||
+		strings.TrimSpace(request.HostSessionID) == "" || request.Generation < 1 ||
+		request.DeploymentMode != DeploymentSystemdService || !validSystemdServiceName(request.ManagerUnit) ||
+		provisioned.ManagerUnit != request.ManagerUnit || !validCgroupRelativePath(provisioned.RelativePath) {
 		return ErrSystemdRuntimeCgroupProvisioning
 	}
 	if err := ctx.Err(); err != nil {
