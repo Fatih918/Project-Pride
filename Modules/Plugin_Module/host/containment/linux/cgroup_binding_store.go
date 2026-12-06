@@ -24,6 +24,7 @@ var (
 	ErrCgroupBindingInvalid = errors.New("invalid Host-owned cgroup binding")
 	ErrCgroupBindingMissing = errors.New("Host-owned cgroup binding not found")
 	ErrCgroupBindingConflict = errors.New("Host-owned cgroup binding conflict")
+	ErrCgroupBindingSchemaVersion = errors.New("unsupported Host cgroup binding schema version")
 )
 
 // CgroupBinding is durable Host-owned authority metadata. RelativePath is
