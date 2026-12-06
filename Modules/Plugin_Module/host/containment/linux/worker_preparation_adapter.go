@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/runtimeprocess"
@@ -23,8 +24,45 @@ type BootstrapCgroupPathResolver interface {
 // LinuxWorkerPreparationAdapter decorates the Host's ordinary worker
 // preparation port with a mandatory Linux cgroup v2 launch-boundary provider.
 type LinuxWorkerPreparationAdapter struct {
-	delegate runtimeprocess.WorkerPreparationPort
-	resolver BootstrapCgroupPathResolver
+	delegate    runtimeprocess.WorkerPreparationPort
+	resolver    BootstrapCgroupPathResolver
+	provisioner *CgroupBindingProvisioner
+	policy      *SystemdRuntimeProvisioningPolicy
+}
+
+// SystemdRuntimeProvisioningPolicy is trusted Host composition data. None of
+// these fields may be sourced from Plugin manifests or RuntimeStartRequest.
+type SystemdRuntimeProvisioningPolicy struct {
+	HostSessionID string
+	ManagerUnit   string
+	ResourceLimits CgroupResourceLimits
+}
+
+func (p SystemdRuntimeProvisioningPolicy) Validate() error {
+	if strings.TrimSpace(p.HostSessionID) == "" || len(p.HostSessionID) > 128 ||
+		!validSystemdServiceName(p.ManagerUnit) || p.ResourceLimits.Validate() != nil {
+		return ErrCgroupProvisioningInvalid
+	}
+	return nil
+}
+
+// NewSystemdLinuxWorkerPreparationAdapter creates the fully integrated
+// systemd-service preparation path. It provisions and durably binds the
+// generation before preparing a worker; the resolver then independently
+// revalidates that binding before opening the Bootstrap launch boundary.
+func NewSystemdLinuxWorkerPreparationAdapter(
+	delegate runtimeprocess.WorkerPreparationPort,
+	resolver BootstrapCgroupPathResolver,
+	provisioner *CgroupBindingProvisioner,
+	policy SystemdRuntimeProvisioningPolicy,
+) (*LinuxWorkerPreparationAdapter, error) {
+	if delegate == nil || resolver == nil || provisioner == nil || policy.Validate() != nil {
+		return nil, ErrLinuxLaunchBoundaryResolution
+	}
+	policy.ResourceLimits.IODevices = append([]CgroupIODeviceLimit(nil), policy.ResourceLimits.IODevices...)
+	return &LinuxWorkerPreparationAdapter{
+		delegate: delegate, resolver: resolver, provisioner: provisioner, policy: &policy,
+	}, nil
 }
 
 func NewLinuxWorkerPreparationAdapter(
@@ -41,20 +79,49 @@ func (a *LinuxWorkerPreparationAdapter) PrepareWorker(
 	ctx context.Context,
 	request lifecycle.RuntimeStartRequest,
 ) (runtimeprocess.LaunchRequest, runtimeprocess.IPCListener, error) {
-	if a == nil || a.delegate == nil {
+	if a == nil || a.delegate == nil || ctx == nil || request.Validate() != nil {
 		return runtimeprocess.LaunchRequest{}, nil, ErrLinuxLaunchBoundaryResolution
 	}
-	return a.delegate.PrepareWorker(ctx, request)
+	if a.provisioner != nil {
+		if a.policy == nil || a.policy.Validate() != nil {
+			return runtimeprocess.LaunchRequest{}, nil, ErrCgroupProvisioningInvalid
+		}
+		_, err := a.provisioner.ProvisionAndBind(ctx, CgroupProvisionRequest{
+			Identity: request.Identity, OperationID: request.OperationID,
+			HostSessionID: a.policy.HostSessionID, DeploymentMode: DeploymentSystemdService,
+			ManagerUnit: a.policy.ManagerUnit, ResourceLimits: a.policy.ResourceLimits,
+		})
+		if err != nil {
+			return runtimeprocess.LaunchRequest{}, nil, fmt.Errorf("provision runtime containment before worker preparation: %w", err)
+		}
+	}
+	launch, listener, err := a.delegate.PrepareWorker(ctx, request)
+	if err != nil {
+		if listener != nil {
+			_ = listener.Close()
+		}
+		if a.provisioner != nil {
+			abortErr := a.provisioner.AbortUnlaunched(context.WithoutCancel(ctx), request.Identity, a.policy.HostSessionID)
+			return runtimeprocess.LaunchRequest{}, nil, errors.Join(err, abortErr)
+		}
+		return runtimeprocess.LaunchRequest{}, nil, err
+	}
+	return launch, listener, nil
 }
 
 func (a *LinuxWorkerPreparationAdapter) ReleaseWorker(
 	ctx context.Context,
 	identity lifecycle.RuntimeIdentity,
 ) error {
-	if a == nil || a.delegate == nil {
+	if a == nil || a.delegate == nil || ctx == nil || identity.Validate() != nil {
 		return ErrLinuxLaunchBoundaryResolution
 	}
-	return a.delegate.ReleaseWorker(ctx, identity)
+	releaseErr := a.delegate.ReleaseWorker(ctx, identity)
+	if a.provisioner == nil || a.policy == nil {
+		return releaseErr
+	}
+	abortErr := a.provisioner.AbortUnlaunched(context.WithoutCancel(ctx), identity, a.policy.HostSessionID)
+	return errors.Join(releaseErr, abortErr)
 }
 
 // PrepareLaunchBoundary resolves the trusted Bootstrap cgroup and opens its
