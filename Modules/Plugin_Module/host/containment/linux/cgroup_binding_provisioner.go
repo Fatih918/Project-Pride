@@ -96,7 +96,8 @@ func (p *CgroupBindingProvisioner) ProvisionAndBind(ctx context.Context, request
 	generation := int64(1)
 	previous, err := p.store.GetLatest(ctx, request.Identity.InstanceID)
 	if err == nil {
-		if previous.Validate() != nil || previous.State == CgroupBindingReady {
+		if previous.Validate() != nil || previous.State == CgroupBindingReady ||
+			(previous.State == CgroupBindingRevoked && !previous.Removed) {
 			return CgroupBinding{}, ErrCgroupProvisioningConflict
 		}
 		generation = previous.Generation + 1
@@ -181,6 +182,9 @@ func (p *CgroupBindingProvisioner) AbortUnlaunched(
 		DeploymentMode: binding.DeploymentMode, ManagerUnit: binding.ManagerUnit,
 	}
 	provisioned := ProvisionedCgroup{RelativePath: binding.RelativePath, ManagerUnit: binding.ManagerUnit}
+	if binding.Removed {
+		return nil
+	}
 	switch binding.State {
 	case CgroupBindingReady:
 		if err := p.store.Revoke(ctx, identity.InstanceID, binding.Generation, binding.Revision); err != nil {
@@ -199,6 +203,19 @@ func (p *CgroupBindingProvisioner) AbortUnlaunched(
 	}
 	if err := p.manager.Remove(ctx, request, provisioned); err != nil {
 		return fmt.Errorf("remove revoked unlaunched cgroup boundary: %w", err)
+	}
+	latest, err := p.store.GetLatest(ctx, identity.InstanceID)
+	if err != nil {
+		return fmt.Errorf("read revoked cgroup binding after removal: %w", err)
+	}
+	if latest.Generation != binding.Generation || latest.State != CgroupBindingRevoked {
+		return ErrCgroupProvisioningConflict
+	}
+	if latest.Removed {
+		return nil
+	}
+	if err := p.store.MarkRemoved(ctx, identity.InstanceID, latest.Generation, latest.Revision); err != nil {
+		return fmt.Errorf("persist verified cgroup removal: %w", err)
 	}
 	return nil
 }
