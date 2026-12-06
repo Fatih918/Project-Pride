@@ -19,6 +19,8 @@ type fakeLinuxCgroupBindingStore struct {
 	getErr    error
 	revokeErr error
 	revokes   int
+	markRemovedErr error
+	marksRemoved int
 }
 
 func (s *fakeLinuxCgroupBindingStore) Create(context.Context, linuxcontainment.CgroupBinding) error {
@@ -45,6 +47,10 @@ func (s *fakeLinuxCgroupBindingStore) Revoke(_ context.Context, instanceID strin
 	return nil
 }
 func (s *fakeLinuxCgroupBindingStore) MarkRemoved(_ context.Context, instanceID string, generation, revision int64) error {
+	s.marksRemoved++
+	if s.markRemovedErr != nil {
+		return s.markRemovedErr
+	}
 	if instanceID != s.binding.Identity.InstanceID || generation != s.binding.Generation ||
 		revision != s.binding.Revision || s.binding.State != linuxcontainment.CgroupBindingRevoked {
 		return linuxcontainment.ErrCgroupBindingConflict
@@ -148,5 +154,76 @@ func TestLinuxCgroupBindingRevokerFailsClosedOnMissingBinding(t *testing.T) {
 	}
 	if store.revokes != 0 {
 		t.Fatalf("Revoke calls = %d, want 0 for missing binding", store.revokes)
+	}
+}
+
+type fakeLinuxCgroupProvisioningManager struct {
+	removes int
+	err     error
+	request linuxcontainment.CgroupProvisionRequest
+	binding linuxcontainment.ProvisionedCgroup
+}
+
+func (m *fakeLinuxCgroupProvisioningManager) Provision(context.Context, linuxcontainment.CgroupProvisionRequest) (linuxcontainment.ProvisionedCgroup, error) {
+	return linuxcontainment.ProvisionedCgroup{}, errors.New("not used")
+}
+func (m *fakeLinuxCgroupProvisioningManager) Verify(context.Context, linuxcontainment.CgroupProvisionRequest, linuxcontainment.ProvisionedCgroup) error {
+	return errors.New("not used")
+}
+func (m *fakeLinuxCgroupProvisioningManager) Remove(_ context.Context, request linuxcontainment.CgroupProvisionRequest, binding linuxcontainment.ProvisionedCgroup) error {
+	m.removes++
+	m.request, m.binding = request, binding
+	return m.err
+}
+
+func TestLinuxCgroupBindingRevokerRemovesCgroupBeforeMarkingGenerationReusable(t *testing.T) {
+	record := cleanupRecord()
+	record.State = runtimeattachment.StateReleasing
+	binding := readyLinuxBinding(record)
+	binding.DeploymentMode = linuxcontainment.DeploymentSystemdService
+	binding.ManagerUnit = "pride-host.service"
+	binding.RelativePath = "system.slice/pride-host.service/runtime-one/bootstrap"
+	store := &fakeLinuxCgroupBindingStore{binding: binding}
+	manager := &fakeLinuxCgroupProvisioningManager{}
+	revoker, err := NewLinuxCgroupBindingRevoker(store, manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := revoker.RevokeAfterContainmentEmpty(context.Background(), record); err != nil {
+		t.Fatal(err)
+	}
+	if store.binding.State != linuxcontainment.CgroupBindingRevoked || !store.binding.Removed ||
+		store.binding.Revision != 3 || manager.removes != 1 || store.marksRemoved != 1 {
+		t.Fatalf("cleanup state=%+v removes=%d marks=%d", store.binding, manager.removes, store.marksRemoved)
+	}
+	if manager.request.OperationID != record.LaunchOperationID ||
+		manager.request.HostSessionID != record.HostSessionID ||
+		manager.binding.RelativePath != binding.RelativePath {
+		t.Fatalf("manager removal was not bound to exact attachment: request=%+v binding=%+v", manager.request, manager.binding)
+	}
+}
+
+func TestLinuxCgroupBindingRevokerKeepsGenerationBlockedWhenRemovalFails(t *testing.T) {
+	record := cleanupRecord()
+	record.State = runtimeattachment.StateReleasing
+	binding := readyLinuxBinding(record)
+	binding.DeploymentMode = linuxcontainment.DeploymentSystemdService
+	binding.ManagerUnit = "pride-host.service"
+	binding.RelativePath = "system.slice/pride-host.service/runtime-one/bootstrap"
+	store := &fakeLinuxCgroupBindingStore{binding: binding}
+	manager := &fakeLinuxCgroupProvisioningManager{err: errors.New("subtree still populated")}
+	revoker, _ := NewLinuxCgroupBindingRevoker(store, manager)
+	if err := revoker.RevokeAfterContainmentEmpty(context.Background(), record); err == nil {
+		t.Fatal("expected cgroup removal failure")
+	}
+	if store.binding.State != linuxcontainment.CgroupBindingRevoked || store.binding.Removed {
+		t.Fatalf("binding = %+v, want revoked and not removed", store.binding)
+	}
+	manager.err = nil
+	if err := revoker.RevokeAfterContainmentEmpty(context.Background(), record); err != nil {
+		t.Fatalf("removal retry failed: %v", err)
+	}
+	if !store.binding.Removed || manager.removes != 2 {
+		t.Fatalf("retry state=%+v removes=%d", store.binding, manager.removes)
 	}
 }
