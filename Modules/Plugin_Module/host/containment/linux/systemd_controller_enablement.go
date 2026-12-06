@@ -165,8 +165,8 @@ func (osSystemdControllerEnablementBackend) Enable(serviceRoot, hostControl stri
 		return nil, false, errors.New("service root must contain no direct processes before enabling domain controllers")
 	}
 	hostPIDs, err := readCgroupPIDs(hostFD)
-	if err != nil || !containsPID(hostPIDs, hostPID) {
-		return nil, false, errors.New("current Host PID must remain inside host-control")
+	if err != nil || len(hostPIDs) != 1 || hostPIDs[0] != uint32(hostPID) {
+		return nil, false, errors.New("host-control must contain only the current Host PID during controller enablement")
 	}
 
 	availableText, err := readCgroupFile(serviceFD, "cgroup.controllers")
@@ -242,8 +242,8 @@ func (osSystemdControllerEnablementBackend) Enable(serviceRoot, hostControl stri
 		return nil, changed, errors.New("service root is not empty after controller enablement")
 	}
 	hostPIDs, err = readCgroupPIDs(hostFD)
-	if err != nil || !containsPID(hostPIDs, hostPID) {
-		return nil, changed, errors.New("Host PID left host-control during controller enablement")
+	if err != nil || len(hostPIDs) != 1 || hostPIDs[0] != uint32(hostPID) {
+		return nil, changed, errors.New("host-control membership changed during controller enablement")
 	}
 	return append([]string(nil), requiredControllers...), changed, nil
 }
