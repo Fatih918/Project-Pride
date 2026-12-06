@@ -28,9 +28,17 @@ type RuntimeCleanupSupervisor interface {
 	Forget(lifecycle.RuntimeIdentity) error
 }
 
+// RuntimeContainmentBindingRevoker revokes the durable platform containment
+// binding after fresh empty-containment evidence has been obtained. Implementations
+// must validate the exact attachment identity, launch operation, and Host session.
+type RuntimeContainmentBindingRevoker interface {
+	RevokeAfterContainmentEmpty(context.Context, runtimeattachment.Record) error
+}
+
 // RuntimeCleanupCoordinator turns a disconnected authenticated attachment
 // into a durably released attachment. RELEASED requires process reaping,
-// endpoint cleanup, and fresh recursive containment emptiness evidence.
+// endpoint cleanup, fresh recursive containment emptiness evidence, and (when
+// configured) revocation of the platform containment binding.
 type RuntimeCleanupCoordinator struct {
 	mu          sync.Mutex
 	repository  runtimeattachment.Repository
@@ -38,6 +46,7 @@ type RuntimeCleanupCoordinator struct {
 	supervisor  RuntimeCleanupSupervisor
 	endpoints   *bootstrapendpoint.Manager
 	containment runtimeattachment.ContainmentEvidencePort
+	bindingRevoker RuntimeContainmentBindingRevoker
 	now         func() time.Time
 }
 
@@ -63,6 +72,18 @@ func NewRuntimeCleanupCoordinator(
 		containment: evidence,
 		now:         time.Now,
 	}, nil
+}
+
+// SetContainmentBindingRevoker installs the platform binding revoker. It must
+// be called during Host composition before cleanup callbacks can run.
+func (c *RuntimeCleanupCoordinator) SetContainmentBindingRevoker(revoker RuntimeContainmentBindingRevoker) error {
+	if c == nil || revoker == nil {
+		return runtimeattachment.ErrInvalidRecord
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bindingRevoker = revoker
+	return nil
 }
 
 // DisconnectAndCleanup processes a disconnect callback for one exact
@@ -152,6 +173,11 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 	}
 	if err := runtimeattachment.RequireEmptyContainment(snapshot); err != nil {
 		return false, err
+	}
+	if c.bindingRevoker != nil {
+		if err := c.bindingRevoker.RevokeAfterContainmentEmpty(ctx, current); err != nil {
+			return false, err
+		}
 	}
 
 	// Keep the supervisor's exact process/operation registration until the
