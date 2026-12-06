@@ -128,3 +128,94 @@ func validLinuxLaunchRequest(request lifecycle.RuntimeStartRequest) runtimeproce
 		IPCEndpoint:      "/tmp/worker.sock",
 	}
 }
+
+type provisioningOrderWorker struct {
+	store *provisionerTestStore
+	calls int
+	err   error
+}
+
+func (w *provisioningOrderWorker) PrepareWorker(context.Context, lifecycle.RuntimeStartRequest) (runtimeprocess.LaunchRequest, runtimeprocess.IPCListener, error) {
+	w.calls++
+	if !w.store.has || w.store.latest.State != CgroupBindingReady {
+		return runtimeprocess.LaunchRequest{}, nil, errors.New("worker preparation ran before READY cgroup binding")
+	}
+	return runtimeprocess.LaunchRequest{}, nil, w.err
+}
+func (*provisioningOrderWorker) ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error { return nil }
+
+func validSystemdProvisioningPolicy() SystemdRuntimeProvisioningPolicy {
+	return SystemdRuntimeProvisioningPolicy{
+		HostSessionID: "host-session-1",
+		ManagerUnit: "pride-host.service",
+		ResourceLimits: CgroupResourceLimits{
+			CPUQuotaMicros: 50000, CPUPeriodMicros: 100000,
+			MemoryMaxBytes: 536870912, PIDsMax: 128,
+			IODevices: []CgroupIODeviceLimit{{Major: 8, Minor: 0, RBPS: 10485760, WBPS: 10485760}},
+		},
+	}
+}
+
+func TestSystemdLinuxWorkerPreparationProvisionsBeforeDelegating(t *testing.T) {
+	store := &provisionerTestStore{}
+	manager := &provisionerTestManager{result: ProvisionedCgroup{
+		RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
+		ManagerUnit: "pride-host.service",
+	}}
+	provisioner, err := NewCgroupBindingProvisioner(store, manager)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delegate := &provisioningOrderWorker{store: store}
+	adapter, err := NewSystemdLinuxWorkerPreparationAdapter(
+		delegate, &testBootstrapCgroupResolver{}, provisioner, validSystemdProvisioningPolicy(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := adapter.PrepareWorker(context.Background(), validLinuxStartRequest()); err != nil {
+		t.Fatal(err)
+	}
+	if delegate.calls != 1 || !store.has || store.latest.State != CgroupBindingReady {
+		t.Fatalf("delegate calls=%d binding=%+v", delegate.calls, store.latest)
+	}
+	if len(manager.calls) != 2 || manager.calls[0] != "provision" || manager.calls[1] != "verify" {
+		t.Fatalf("manager calls = %v, want provision then verify", manager.calls)
+	}
+}
+
+func TestSystemdLinuxWorkerPreparationAbortsBindingWhenDelegateFails(t *testing.T) {
+	store := &provisionerTestStore{}
+	manager := &provisionerTestManager{result: ProvisionedCgroup{
+		RelativePath: "system.slice/pride-host.service/runtime-abcd/bootstrap",
+		ManagerUnit: "pride-host.service",
+	}}
+	provisioner, _ := NewCgroupBindingProvisioner(store, manager)
+	delegate := &provisioningOrderWorker{store: store, err: errors.New("worker preparation failed")}
+	adapter, err := NewSystemdLinuxWorkerPreparationAdapter(
+		delegate, &testBootstrapCgroupResolver{}, provisioner, validSystemdProvisioningPolicy(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := adapter.PrepareWorker(context.Background(), validLinuxStartRequest()); err == nil {
+		t.Fatal("expected delegated worker preparation failure")
+	}
+	if store.latest.State != CgroupBindingRevoked {
+		t.Fatalf("binding state = %s, want REVOKED", store.latest.State)
+	}
+	if len(manager.calls) != 3 || manager.calls[2] != "remove" {
+		t.Fatalf("manager calls = %v, want provisioning, verification, rollback", manager.calls)
+	}
+}
+
+func TestSystemdLinuxWorkerPreparationRejectsInvalidTrustedPolicy(t *testing.T) {
+	provisioner, _ := NewCgroupBindingProvisioner(&provisionerTestStore{}, &provisionerTestManager{})
+	policy := validSystemdProvisioningPolicy()
+	policy.HostSessionID = ""
+	if _, err := NewSystemdLinuxWorkerPreparationAdapter(
+		&testWorkerPreparation{}, &testBootstrapCgroupResolver{}, provisioner, policy,
+	); !errors.Is(err, ErrLinuxLaunchBoundaryResolution) {
+		t.Fatalf("constructor error = %v, want fail-closed rejection", err)
+	}
+}
