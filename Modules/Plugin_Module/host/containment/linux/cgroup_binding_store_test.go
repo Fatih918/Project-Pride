@@ -125,7 +125,7 @@ err!=nil{t.Fatal(err)}
 		Name:binding.ManagerUnit,ControlGroup:"/system.slice/pride-host.service",ActiveState:"active",
 		Delegate:true,DelegateControllers:[]string{"cpu","memory","pids","io"},
 	}}
-	resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentSystemdService,"/sys/fs/cgroup",reader,nil)
+	resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentSystemdService,"/sys/fs/cgroup","host-session-01",reader,nil)
 	if err!=nil{t.Fatal(err)}
 	got,err:=resolver.ResolveBootstrapCgroupPath(context.Background(),validTestStartRequest())
 	if err!=nil{t.Fatal(err)}
@@ -150,7 +150,7 @@ b:=validTestBinding(DeploymentSystemdService)
 		if err:=store.Create(context.Background(),b)
 err!=nil{t.Fatal(err)}
 		reader:=&bindingTestSystemdReader{snapshot:SystemdUnitSnapshot{Name:b.ManagerUnit,ControlGroup:"/system.slice/pride-host.service",ActiveState:"active",Delegate:true,DelegateControllers:[]string{"cpu","memory","pids","io"}}}
-		resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentSystemdService,"/sys/fs/cgroup",reader,nil)
+		resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentSystemdService,"/sys/fs/cgroup","host-session-01",reader,nil)
 if err!=nil{t.Fatal(err)}
 		request:=validTestStartRequest()
 tc.mutate(&request,reader)
@@ -166,7 +166,7 @@ binding.RelativePath="user.slice/pride-desktop/runtime-01/bootstrap"
 	if err:=store.Create(context.Background(),binding)
 err!=nil{t.Fatal(err)}
 	authority:=&bindingTestDesktopAuthority{}
-	resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentDesktop,"/sys/fs/cgroup",nil,authority)
+	resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentDesktop,"/sys/fs/cgroup","host-session-01",nil,authority)
 if err!=nil{t.Fatal(err)}
 	got,err:=resolver.ResolveBootstrapCgroupPath(context.Background(),validTestStartRequest())
 if err!=nil{t.Fatal(err)}
@@ -182,7 +182,7 @@ func TestResolverRejectsMissingRevokedAndWrongDeploymentBindings(t *testing.T) {
 reader:=&bindingTestSystemdReader{snapshot:SystemdUnitSnapshot{
 		Name:"pride-host.service",ControlGroup:"/system.slice/pride-host.service",ActiveState:"active",Delegate:true,DelegateControllers:[]string{"cpu","memory","pids","io"},
 	}}
-	resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentSystemdService,"/sys/fs/cgroup",reader,nil)
+	resolver,err:=NewSQLiteBootstrapCgroupPathResolver(store,DeploymentSystemdService,"/sys/fs/cgroup","host-session-01",reader,nil)
 if err!=nil{t.Fatal(err)}
 	if _,err:=resolver.ResolveBootstrapCgroupPath(context.Background(),validTestStartRequest())
 !errors.Is(err,ErrCgroupBindingNotAuthorized){t.Fatalf("missing binding error=%v",err)}
