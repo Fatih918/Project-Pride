@@ -110,8 +110,15 @@ func TestSQLiteCgroupBindingStorePersistsAndRevokesMonotonicGenerations(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != CgroupBindingRevoked || got.Revision != 2 {
+	if got.State != CgroupBindingRevoked || got.Revision != 2 || got.Removed {
 		t.Fatalf("revoked binding=%+v", got)
+	}
+	if err := store.MarkRemoved(ctx, first.Identity.InstanceID, 1, 2); err != nil {
+		t.Fatalf("record cgroup removal: %v", err)
+	}
+	got, err = store.GetLatest(ctx, first.Identity.InstanceID)
+	if err != nil || !got.Removed || got.Revision != 3 {
+		t.Fatalf("removed binding=%+v err=%v", got, err)
 	}
 	second := first
 	second.Generation = 2
@@ -289,5 +296,57 @@ func TestResolverRejectsBindingFromPreviousHostSession(t *testing.T) {
 	}
 	if _, err := resolver.ResolveBootstrapCgroupPath(context.Background(), validTestStartRequest()); !errors.Is(err, ErrCgroupBindingNotAuthorized) {
 		t.Fatalf("previous Host session binding error = %v, want fail closed", err)
+	}
+}
+
+func TestSQLiteCgroupBindingStoreMigratesVersionOneRemovalEvidence(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	defer db.Close()
+	statements := []string{
+		`CREATE TABLE host_linux_cgroup_binding_schema (
+			singleton INTEGER PRIMARY KEY CHECK(singleton=1), version INTEGER NOT NULL CHECK(version>0)
+		)`,
+		`INSERT INTO host_linux_cgroup_binding_schema(singleton,version) VALUES(1,1)`,
+		`CREATE TABLE host_linux_cgroup_bindings (
+			instance_id TEXT NOT NULL, generation INTEGER NOT NULL, plugin_id TEXT NOT NULL,
+			plugin_version TEXT NOT NULL, artifact_sha256 TEXT NOT NULL, operation_id TEXT NOT NULL,
+			host_session_id TEXT NOT NULL, deployment_mode TEXT NOT NULL, manager_unit TEXT NOT NULL,
+			relative_path TEXT NOT NULL, state TEXT NOT NULL, revision INTEGER NOT NULL,
+			created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(instance_id,generation)
+		)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := NewSQLiteCgroupBindingStore(context.Background(), db)
+	if err != nil {
+		t.Fatalf("migrate v1 binding schema: %v", err)
+	}
+	binding := validTestBinding(DeploymentSystemdService)
+	if err := store.Create(context.Background(), binding); err != nil {
+		t.Fatalf("create binding after migration: %v", err)
+	}
+	got, err := store.GetLatest(context.Background(), binding.Identity.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Removed {
+		t.Fatal("new binding unexpectedly marked removed")
+	}
+	if err := store.Revoke(context.Background(), binding.Identity.InstanceID, binding.Generation, binding.Revision); err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := store.GetLatest(context.Background(), binding.Identity.InstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MarkRemoved(context.Background(), binding.Identity.InstanceID, binding.Generation, revoked.Revision); err != nil {
+		t.Fatal(err)
 	}
 }
