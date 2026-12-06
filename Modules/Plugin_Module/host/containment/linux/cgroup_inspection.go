@@ -32,7 +32,7 @@ type CgroupV2LayoutInspection struct {
 	InternalProcessPlacement Evidence
 	ControllerPropagation    Evidence
 	ReadOnly                 bool
-	ActivationAuthorized    bool
+	ActivationAuthorized     bool
 }
 
 // InspectCgroupV2Layout reads the live cgroupfs nodes described by layout.
@@ -95,7 +95,7 @@ func InspectCgroupV2Layout(
 		}
 	}
 	result.InternalProcessPlacement = Evidence{
-		State: placementState,
+		State:  placementState,
 		Detail: placementDetail + "; this non-atomic snapshot is not a placement proof",
 	}
 
@@ -112,7 +112,7 @@ func InspectCgroupV2Layout(
 		controllerDetails = append(controllerDetails, name+"="+observation.SubtreeControl.Detail)
 	}
 	result.ControllerPropagation = Evidence{
-		State: controllerState,
+		State:  controllerState,
 		Detail: strings.Join(controllerDetails, "; "),
 	}
 	return result, nil
