@@ -107,7 +107,7 @@ func (s *SQLiteCgroupBindingStore) migrate(ctx context.Context) error {
 	var version int
 	err = tx.QueryRowContext(ctx, "SELECT version FROM host_linux_cgroup_binding_schema WHERE singleton=1").Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) { version = 0 } else if err != nil { return fmt.Errorf("read cgroup binding schema version: %w", err) }
-	if version > cgroupBindingSchemaVersion { return fmt.Errorf("%w: found %d, supported %d", ErrSchemaVersion, version, cgroupBindingSchemaVersion) }
+	if version > cgroupBindingSchemaVersion { return fmt.Errorf("%w: found %d, supported %d", ErrCgroupBindingSchemaVersion, version, cgroupBindingSchemaVersion) }
 	if version == 0 {
 		statements := []string{
 			`CREATE TABLE host_linux_cgroup_bindings (
