@@ -12,8 +12,12 @@ import (
 type placementReader struct { unit SystemdUnitSnapshot; err error }
 func (r placementReader) ReadUnit(context.Context, string) (SystemdUnitSnapshot, error) { return r.unit, r.err }
 
-type placementBackend struct { calls int; already bool; err error }
-func (b *placementBackend) Place(_, _ string, _ int, already bool) error { b.calls++; b.already = already; return b.err }
+type placementBackend struct { calls int; already bool; err error; onPlace func(bool) }
+func (b *placementBackend) Place(_, _ string, _ int, already bool) error {
+	b.calls++; b.already = already
+	if b.onPlace != nil { b.onPlace(already) }
+	return b.err
+}
 
 func placementUnit() SystemdUnitSnapshot {
 	return SystemdUnitSnapshot{
@@ -38,7 +42,14 @@ func placementFiles(current string) hostControlReadFile {
 
 func TestPlaceCurrentHostInSystemdControlMovesAndVerifies(t *testing.T) {
 	backend := &placementBackend{}
-	result, err := placeCurrentHostInSystemdControl(context.Background(), placementReader{unit: placementUnit()}, "pride-host.service", 1234, placementFiles("/system.slice/pride-host.service/host-control"), backend)
+	current := "/system.slice/pride-host.service"
+	backend.onPlace = func(already bool) { if !already { current = "/system.slice/pride-host.service/host-control" } }
+	readFile := func(name string) ([]byte, error) {
+		if name == "/proc/self/mountinfo" { return []byte("29 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup rw\\n"), nil }
+		if name == "/proc/self/cgroup" { return []byte("0::" + current + "\\n"), nil }
+		return nil, errors.New("unexpected proc path")
+	}
+	result, err := placeCurrentHostInSystemdControl(context.Background(), placementReader{unit: placementUnit()}, "pride-host.service", 1234, readFile, backend)
 	if err != nil { t.Fatal(err) }
 	if backend.calls != 1 || backend.already || !result.PlacementVerified || result.ActivationAuthorized || result.AlreadyPlaced {
 		t.Fatalf("unexpected placement result: backend=%+v result=%+v", backend, result)
