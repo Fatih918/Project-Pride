@@ -4,7 +4,8 @@ import (
 	"context"
 	"errors"
 	"net"
-	"testing"\n\t"time"
+	"testing"
+\t"time"
 
 	"pride-plugin-module/host/bootstrapendpoint"
 	"pride-plugin-module/host/bootstraptransport"
@@ -129,7 +130,8 @@ func newCleanupCoordinator(t *testing.T, record runtimeattachment.Record, superv
 	}); err != nil {
 		t.Fatal(err)
 	}
-	containment := &cleanupContainmentPort{snapshot: emptyCleanupContainment()}\n\tcoordinator, err := NewRuntimeCleanupCoordinator(repository, sessions, supervisor, endpoints, containment)
+	containment := &cleanupContainmentPort{snapshot: emptyCleanupContainment()}
+\tcoordinator, err := NewRuntimeCleanupCoordinator(repository, sessions, supervisor, endpoints, containment)
 	if err != nil {
 		t.Fatal(err)
 	}
