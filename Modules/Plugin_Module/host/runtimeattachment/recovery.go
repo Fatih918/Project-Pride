@@ -13,8 +13,8 @@ var ErrAttachmentRecoveryRequired = errors.New("runtime attachment requires manu
 // It only finalizes a release when exact process absence and fresh, recursive
 // containment emptiness are both independently verified.
 type AttachmentRecovery struct {
-	repository  Repository
-	identity    ProcessIdentityPort
+	repository     Repository
+	identity       ProcessIdentityPort
 	containment    ContainmentEvidencePort
 	bindingRevoker ContainmentBindingRevoker
 	now            func() time.Time
