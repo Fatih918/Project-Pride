@@ -145,3 +145,60 @@ func (p *CgroupBindingProvisioner) rollback(ctx context.Context, request CgroupP
 	}
 	return cause
 }
+
+ 
+// AbortUnlaunched revokes and removes the latest generation after a Runtime
+// Start attempt fails before ownership is handed to a running worker. The
+// manager's Remove operation must independently prove the complete subtree is
+// empty; a populated or ambiguous cgroup is never removed. A revoked binding
+// is retained as durable evidence if removal fails, allowing an idempotent
+// retry without restoring launch authority.
+func (p *CgroupBindingProvisioner) AbortUnlaunched(
+	ctx context.Context,
+	identity lifecycle.RuntimeIdentity,
+	hostSessionID string,
+) error {
+	if p == nil || p.store == nil || p.manager == nil || ctx == nil ||
+		identity.Validate() != nil || strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 {
+		return ErrCgroupProvisioningInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	binding, err := p.store.GetLatest(ctx, identity.InstanceID)
+	if errors.Is(err, ErrCgroupBindingMissing) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if binding.Validate() != nil || binding.Identity != identity || binding.HostSessionID != hostSessionID {
+		return ErrCgroupProvisioningConflict
+	}
+	request := CgroupProvisionRequest{
+		Identity: binding.Identity, OperationID: binding.OperationID,
+		HostSessionID: binding.HostSessionID, Generation: binding.Generation,
+		DeploymentMode: binding.DeploymentMode, ManagerUnit: binding.ManagerUnit,
+	}
+	provisioned := ProvisionedCgroup{RelativePath: binding.RelativePath, ManagerUnit: binding.ManagerUnit}
+	switch binding.State {
+	case CgroupBindingReady:
+		if err := p.store.Revoke(ctx, identity.InstanceID, binding.Generation, binding.Revision); err != nil {
+			latest, readErr := p.store.GetLatest(ctx, identity.InstanceID)
+			if readErr != nil || latest.Generation != binding.Generation || latest.State != CgroupBindingRevoked {
+				return fmt.Errorf("revoke unlaunched cgroup binding: %w", err)
+			}
+		}
+	case CgroupBindingRevoked:
+		// Continue with idempotent manager removal.
+	default:
+		return ErrCgroupProvisioningConflict
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := p.manager.Remove(ctx, request, provisioned); err != nil {
+		return fmt.Errorf("remove revoked unlaunched cgroup boundary: %w", err)
+	}
+	return nil
+}
