@@ -255,9 +255,17 @@ func (s *Supervisor) launch(ctx context.Context, request LaunchRequest, launchBo
 	var boundary ProcessBoundary
 	if launchBoundary != nil {
 		if err := launchBoundary.Attach(command); err != nil {
-			_ = command.Process.Kill()
+			terminateErr := launchBoundary.Terminate()
+			killErr := command.Process.Kill()
 			_ = command.Wait()
-			return nil, fmt.Errorf("attach Plugin worker process to prepared boundary: %w", err)
+			if errors.Is(killErr, os.ErrProcessDone) {
+				killErr = nil
+			}
+			return nil, errors.Join(
+				fmt.Errorf("attach Plugin worker process to prepared boundary: %w", err),
+				wrapBoundaryCleanupError("terminate failed-attachment cgroup", terminateErr),
+				wrapBoundaryCleanupError("kill failed-attachment process", killErr),
+			)
 		}
 		boundary = launchBoundary
 	} else {
@@ -292,6 +300,13 @@ func (s *Supervisor) launch(ctx context.Context, request LaunchRequest, launchBo
 
 // Terminate kills the owned process boundary and waits for confirmed reaping.
 // It never targets an arbitrary PID supplied by the caller.
+func wrapBoundaryCleanupError(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", operation, err)
+}
+
 func (s *Supervisor) Terminate(ctx context.Context, identity lifecycle.RuntimeIdentity) error {
 	if s == nil || ctx == nil || identity.Validate() != nil {
 		return ErrInvalidLaunchRequest

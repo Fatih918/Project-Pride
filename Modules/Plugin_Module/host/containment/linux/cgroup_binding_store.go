@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	cgroupBindingSchemaVersion = 1
+	cgroupBindingSchemaVersion = 2
 	CgroupBindingReady         = "READY"
 	CgroupBindingRevoked       = "REVOKED"
 )
@@ -40,6 +40,7 @@ type CgroupBinding struct {
 	ManagerUnit    string
 	RelativePath   string
 	State          string
+	Removed        bool
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }
@@ -52,6 +53,7 @@ func (b CgroupBinding) Validate() error {
 		(b.DeploymentMode != DeploymentSystemdService && b.DeploymentMode != DeploymentDesktop) ||
 		!validCgroupRelativePath(b.RelativePath) ||
 		(b.State != CgroupBindingReady && b.State != CgroupBindingRevoked) ||
+		(b.Removed && b.State != CgroupBindingRevoked) ||
 		b.CreatedAt.IsZero() || b.UpdatedAt.IsZero() || b.UpdatedAt.Before(b.CreatedAt) {
 		return ErrCgroupBindingInvalid
 	}
@@ -84,6 +86,7 @@ type CgroupBindingStore interface {
 	Create(context.Context, CgroupBinding) error
 	GetLatest(context.Context, string) (CgroupBinding, error)
 	Revoke(context.Context, string, int64, int64) error
+	MarkRemoved(context.Context, string, int64, int64) error
 }
 
 type SQLiteCgroupBindingStore struct{ db *sql.DB }
@@ -120,6 +123,15 @@ func (s *SQLiteCgroupBindingStore) migrate(ctx context.Context) error {
 	if version > cgroupBindingSchemaVersion {
 		return fmt.Errorf("%w: found %d, supported %d", ErrCgroupBindingSchemaVersion, version, cgroupBindingSchemaVersion)
 	}
+	if version == 1 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE host_linux_cgroup_bindings ADD COLUMN removed INTEGER NOT NULL DEFAULT 0 CHECK(removed IN (0,1))`); err != nil {
+			return fmt.Errorf("add cgroup binding removal evidence: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE host_linux_cgroup_binding_schema SET version=? WHERE singleton=1", cgroupBindingSchemaVersion); err != nil {
+			return fmt.Errorf("record cgroup binding schema version: %w", err)
+		}
+		version = cgroupBindingSchemaVersion
+	}
 	if version == 0 {
 		statements := []string{
 			`CREATE TABLE host_linux_cgroup_bindings (
@@ -129,6 +141,7 @@ func (s *SQLiteCgroupBindingStore) migrate(ctx context.Context) error {
 				deployment_mode TEXT NOT NULL CHECK(deployment_mode IN ('systemd-service','desktop')),
 				manager_unit TEXT NOT NULL, relative_path TEXT NOT NULL,
 				state TEXT NOT NULL CHECK(state IN ('READY','REVOKED')),
+				removed INTEGER NOT NULL DEFAULT 0 CHECK(removed IN (0,1)),
 				revision INTEGER NOT NULL CHECK(revision>0), created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
 				PRIMARY KEY(instance_id,generation)
 			)`,
@@ -170,12 +183,12 @@ func (s *SQLiteCgroupBindingStore) Create(ctx context.Context, binding CgroupBin
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO host_linux_cgroup_bindings (
 		instance_id,generation,plugin_id,plugin_version,artifact_sha256,operation_id,host_session_id,
-		deployment_mode,manager_unit,relative_path,state,revision,created_at,updated_at
-	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		deployment_mode,manager_unit,relative_path,state,removed,revision,created_at,updated_at
+	) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		binding.Identity.InstanceID, binding.Generation, binding.Identity.Artifact.PluginID,
 		binding.Identity.Artifact.PluginVersion, binding.Identity.Artifact.SHA256, binding.OperationID,
 		binding.HostSessionID, binding.DeploymentMode, binding.ManagerUnit, binding.RelativePath,
-		binding.State, binding.Revision, formatBindingTime(binding.CreatedAt), formatBindingTime(binding.UpdatedAt))
+		binding.State, 0, binding.Revision, formatBindingTime(binding.CreatedAt), formatBindingTime(binding.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert Host cgroup binding: %w", err)
 	}
@@ -192,11 +205,11 @@ func (s *SQLiteCgroupBindingStore) GetLatest(ctx context.Context, instanceID str
 	var b CgroupBinding
 	var created, updated string
 	err := s.db.QueryRowContext(ctx, `SELECT instance_id,generation,plugin_id,plugin_version,artifact_sha256,
-		operation_id,host_session_id,deployment_mode,manager_unit,relative_path,state,revision,created_at,updated_at
+		operation_id,host_session_id,deployment_mode,manager_unit,relative_path,state,removed,revision,created_at,updated_at
 		FROM host_linux_cgroup_bindings WHERE instance_id=? ORDER BY generation DESC LIMIT 1`, instanceID).Scan(
 		&b.Identity.InstanceID, &b.Generation, &b.Identity.Artifact.PluginID, &b.Identity.Artifact.PluginVersion,
 		&b.Identity.Artifact.SHA256, &b.OperationID, &b.HostSessionID, &b.DeploymentMode, &b.ManagerUnit,
-		&b.RelativePath, &b.State, &b.Revision, &created, &updated)
+		&b.RelativePath, &b.State, &b.Removed, &b.Revision, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CgroupBinding{}, ErrCgroupBindingMissing
 	}
@@ -232,6 +245,30 @@ func (s *SQLiteCgroupBindingStore) Revoke(ctx context.Context, instanceID string
 		return ErrCgroupBindingConflict
 	}
 	return nil
+}
+
+func (s *SQLiteCgroupBindingStore) MarkRemoved(ctx context.Context, instanceID string, generation, expectedRevision int64) error {
+	if ctx == nil || strings.TrimSpace(instanceID) == "" || generation < 1 || expectedRevision < 1 {
+		return ErrCgroupBindingInvalid
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE host_linux_cgroup_bindings SET removed=1,revision=revision+1
+		WHERE instance_id=? AND generation=? AND revision=? AND state='REVOKED' AND removed=0`,
+		instanceID, generation, expectedRevision)
+	if err != nil {
+		return fmt.Errorf("record Host cgroup removal: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("inspect cgroup removal record: %w", err)
+	}
+	if changed == 1 {
+		return nil
+	}
+	current, readErr := s.GetLatest(ctx, instanceID)
+	if readErr == nil && current.Generation == generation && current.State == CgroupBindingRevoked && current.Removed {
+		return nil
+	}
+	return ErrCgroupBindingConflict
 }
 
 func formatBindingTime(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }

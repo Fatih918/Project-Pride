@@ -99,6 +99,31 @@ func (p *CgroupBindingProvisioner) ProvisionAndBind(ctx context.Context, request
 		if previous.Validate() != nil || previous.State == CgroupBindingReady {
 			return CgroupBinding{}, ErrCgroupProvisioningConflict
 		}
+		if previous.State == CgroupBindingRevoked && !previous.Removed {
+			previousRequest := CgroupProvisionRequest{
+				Identity: previous.Identity, OperationID: previous.OperationID,
+				HostSessionID: previous.HostSessionID, Generation: previous.Generation,
+				DeploymentMode: previous.DeploymentMode, ManagerUnit: previous.ManagerUnit,
+			}
+			previousCgroup := ProvisionedCgroup{
+				RelativePath: previous.RelativePath, ManagerUnit: previous.ManagerUnit,
+			}
+			if err := p.manager.Remove(ctx, previousRequest, previousCgroup); err != nil {
+				return CgroupBinding{}, fmt.Errorf("%w: previous generation removal failed: %v",
+					ErrCgroupProvisioningConflict, err)
+			}
+			if err := p.store.MarkRemoved(ctx, previous.Identity.InstanceID, previous.Generation, previous.Revision); err != nil {
+				latest, readErr := p.store.GetLatest(ctx, previous.Identity.InstanceID)
+				if readErr != nil || latest.Generation != previous.Generation ||
+					latest.State != CgroupBindingRevoked || !latest.Removed {
+					return CgroupBinding{}, errors.Join(ErrCgroupProvisioningConflict, err)
+				}
+				previous = latest
+			} else {
+				previous.Removed = true
+				previous.Revision++
+			}
+		}
 		generation = previous.Generation + 1
 	} else if !errors.Is(err, ErrCgroupBindingMissing) {
 		return CgroupBinding{}, fmt.Errorf("read previous cgroup binding: %w", err)
@@ -144,4 +169,82 @@ func (p *CgroupBindingProvisioner) rollback(ctx context.Context, request CgroupP
 		return errors.Join(cause, fmt.Errorf("%w: %v", ErrCgroupProvisioningRollback, err))
 	}
 	return cause
+}
+
+// AbortStartAttempt revokes and removes the latest generation after a Runtime
+// Start attempt fails before ownership is handed to a running worker. The
+// manager terminates only the exact revoked generation, waits for recursive
+// emptiness, and then removes the Host-derived path. A revoked binding
+// is retained as durable evidence if removal fails, allowing an idempotent
+// retry without restoring launch authority.
+func (p *CgroupBindingProvisioner) AbortStartAttempt(
+	ctx context.Context,
+	identity lifecycle.RuntimeIdentity,
+	operationID string,
+	hostSessionID string,
+) error {
+	if p == nil || p.store == nil || p.manager == nil || ctx == nil ||
+		identity.Validate() != nil || strings.TrimSpace(operationID) == "" || len(operationID) > 128 ||
+		strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 {
+		return ErrCgroupProvisioningInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	binding, err := p.store.GetLatest(ctx, identity.InstanceID)
+	if errors.Is(err, ErrCgroupBindingMissing) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if binding.Validate() != nil {
+		return ErrCgroupBindingInvalid
+	}
+	if binding.Identity != identity || binding.OperationID != operationID ||
+		binding.HostSessionID != hostSessionID {
+		return ErrCgroupProvisioningConflict
+	}
+	request := CgroupProvisionRequest{
+		Identity: binding.Identity, OperationID: binding.OperationID,
+		HostSessionID: binding.HostSessionID, Generation: binding.Generation,
+		DeploymentMode: binding.DeploymentMode, ManagerUnit: binding.ManagerUnit,
+	}
+	provisioned := ProvisionedCgroup{RelativePath: binding.RelativePath, ManagerUnit: binding.ManagerUnit}
+	if binding.Removed {
+		return nil
+	}
+	switch binding.State {
+	case CgroupBindingReady:
+		if err := p.store.Revoke(ctx, identity.InstanceID, binding.Generation, binding.Revision); err != nil {
+			latest, readErr := p.store.GetLatest(ctx, identity.InstanceID)
+			if readErr != nil || latest.Generation != binding.Generation || latest.State != CgroupBindingRevoked {
+				return fmt.Errorf("revoke failed-start cgroup binding: %w", err)
+			}
+		}
+	case CgroupBindingRevoked:
+		// Continue with idempotent manager removal.
+	default:
+		return ErrCgroupProvisioningConflict
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := p.manager.Remove(ctx, request, provisioned); err != nil {
+		return fmt.Errorf("remove revoked failed-start cgroup boundary: %w", err)
+	}
+	latest, err := p.store.GetLatest(ctx, identity.InstanceID)
+	if err != nil {
+		return fmt.Errorf("read revoked cgroup binding after removal: %w", err)
+	}
+	if latest.Generation != binding.Generation || latest.State != CgroupBindingRevoked {
+		return ErrCgroupProvisioningConflict
+	}
+	if latest.Removed {
+		return nil
+	}
+	if err := p.store.MarkRemoved(ctx, identity.InstanceID, latest.Generation, latest.Revision); err != nil {
+		return fmt.Errorf("persist verified cgroup removal: %w", err)
+	}
+	return nil
 }

@@ -255,11 +255,11 @@ input. IO limits identify block devices by kernel major/minor numbers.
 
 Provisioning uses descriptor-relative `mkdirat` and `openat` with
 `O_NOFOLLOW`. Verification reads back effective kernel values, checks domain
-cgroup types and empty subtree state, and requires a writable `cgroup.kill`
-on Bootstrap before the durable READY binding can be published. The exact
-systemd unit identity is re-read after provisioning and verification.
-Generation-scoped rollback removes only the known topology and refuses to
-remove populated cgroups.
+cgroup types and empty subtree state, and requires writable `cgroup.kill`
+controls on both runtime-root and Bootstrap before the durable READY binding
+can be published. The exact systemd unit identity is re-read after provisioning
+and verification. Generation-scoped removal writes only to that runtime-root's
+`cgroup.kill`, waits for recursive emptiness, and removes only the known topology.
 
 This implementation deliberately does not change cgroup ownership or
 permissions, enable additional controllers below runtime-root, delegate
@@ -268,3 +268,49 @@ implement the desktop broker, owner-death cleanup, resource-policy sourcing,
 or end-to-end runtime activation. The activation authorizer remains
 deny-by-default; the next gates are payload delegation/authority isolation and
 owner-death cleanup proof.
+
+
+## Runtime Start provisioning gate
+
+`NewSystemdLinuxWorkerPreparationAdapter` is the concrete composition path
+for systemd-service Runtime Start. It receives a trusted Host policy
+(`HostSessionID`, exact systemd unit, and resource limits), a
+`CgroupBindingProvisioner`, and the independently validating Bootstrap path
+resolver. On each start attempt it:
+
+1. Derives the request from the immutable Runtime identity and operation ID;
+   policy values come only from Host composition.
+2. Provisions the generation-scoped runtime subtree, applies limits, verifies
+   kernel read-back, and persists the READY binding.
+3. Only then delegates executable/workspace/IPC preparation.
+4. The launch-boundary provider resolves the just-published binding again and
+   opens the exact Bootstrap cgroup for atomic `CLONE_INTO_CGROUP` placement.
+
+If worker preparation or a later pre-execution launch step fails, the adapter
+revokes the READY binding and asks the manager to terminate and remove the exact
+generation. The manager uses that generation's `cgroup.kill`, waits for the
+complete subtree to become empty, and then removes only the Host-derived
+generation path. Failed removal leaves a durable REVOKED-but-not-REMOVED
+binding; the provisioner blocks a new generation until removal succeeds and
+is recorded. The binding
+schema migration adds this removal evidence without rewriting existing
+generation history.
+
+The Linux RuntimePortAdapter now invokes `ReleaseWorker` on preparation,
+descriptor-validation, boundary-resolution, and process-launch failures. If
+cleanup cannot prove and remove the unlaunched cgroup, Runtime Start reports
+`OUTCOME_UNKNOWN` rather than a clean start rejection.
+
+Runtime cleanup after a running worker has exited follows the same ordering:
+fresh containment emptiness, binding revocation, manager-owned cgroup removal,
+durable REMOVED evidence, then supervisor release and attachment RELEASED.
+The Linux binding revoker requires a concrete cgroup provisioning manager.
+It removes the exact empty generation after revocation and persists REMOVED
+evidence. A failed removal leaves the binding REVOKED but not REMOVED, keeps
+cleanup in RELEASING, and blocks the next generation. The systemd manager is
+the only concrete manager currently implemented; desktop still needs its
+separate trusted broker/authority.
+
+This gate does not authorize activation by itself. The RuntimePortAdapter's
+separate activation authorizer remains deny-by-default until all required
+payload identity, delegation, and platform containment guarantees are proven.

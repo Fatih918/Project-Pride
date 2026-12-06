@@ -27,6 +27,19 @@ type WorkerLaunchBoundaryProvider interface {
 	PrepareLaunchBoundary(context.Context, lifecycle.RuntimeStartRequest, LaunchRequest) (ProcessLaunchBoundary, error)
 }
 
+// OperationScopedWorkerReleaser lets Host preparation adapters release only
+// resources created for the exact Runtime Start operation. It prevents a
+// failed retry from revoking a different operation's existing binding.
+type OperationScopedWorkerReleaser interface {
+	ReleaseWorkerForOperation(context.Context, lifecycle.RuntimeIdentity, string) error
+}
+
+// WorkerLaunchCommitter releases preparation-only bookkeeping once the
+// supervisor has accepted ownership of the launched process and its boundary.
+type WorkerLaunchCommitter interface {
+	CommitWorkerLaunch(context.Context, lifecycle.RuntimeIdentity, string) error
+}
+
 // RuntimeActivationAuthorizer is a host-owned security gate. It must verify
 // that the selected platform profile can establish both required nested
 // containment boundaries and all mandatory authority/resource restrictions
@@ -35,7 +48,10 @@ type RuntimeActivationAuthorizer interface {
 	AuthorizeRuntimeActivation(context.Context, lifecycle.RuntimeStartRequest) error
 }
 
-var ErrRuntimeActivationNotAuthorized = errors.New("runtime activation is not authorized by the platform containment profile")
+var (
+	ErrRuntimeActivationNotAuthorized    = errors.New("runtime activation is not authorized by the platform containment profile")
+	ErrWorkerPreparationCleanupUncertain = errors.New("worker preparation cleanup could not be proven complete")
+)
 
 type denyRuntimeActivation struct{}
 
@@ -100,12 +116,22 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 
 	launch, listener, err := a.preparation.PrepareWorker(ctx, request)
 	if err != nil {
+		if listener != nil {
+			_ = listener.Close()
+		}
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil ||
+			errors.Is(err, ErrWorkerPreparationCleanupUncertain) {
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 	}
 	if listener == nil || launch.Validate() != nil ||
 		launch.OperationID != request.OperationID || launch.Identity != request.Identity {
 		if listener != nil {
 			_ = listener.Close()
+		}
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
 		}
 		return lifecycle.RuntimeInstance{}, ErrInvalidLaunchRequest
 	}
@@ -118,7 +144,9 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 				_ = boundary.Close()
 			}
 			_ = listener.Close()
-			_ = a.preparation.ReleaseWorker(ctx, request.Identity)
+			if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
+				return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+			}
 			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
 		}
 		process, err = a.supervisor.LaunchWithBoundary(ctx, launch, boundary)
@@ -127,8 +155,16 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	}
 	if err != nil {
 		_ = listener.Close()
-		_ = a.preparation.ReleaseWorker(ctx, request.Identity)
+		if cleanupErr := a.releasePreparedWorker(ctx, request.Identity, request.OperationID); cleanupErr != nil {
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+		}
 		return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureStartRejected}
+	}
+	if committer, ok := a.preparation.(WorkerLaunchCommitter); ok {
+		if err := committer.CommitWorkerLaunch(ctx, request.Identity, request.OperationID); err != nil {
+			_ = listener.Close()
+			return lifecycle.RuntimeInstance{}, lifecycle.RuntimeFailure{Code: lifecycle.RuntimeFailureOutcomeUnknown}
+		}
 	}
 	if err := a.supervisor.Authenticate(ctx, request.OperationID, request.Identity, listener); err != nil {
 		// Keep the process and boundary owned. Even if the worker has exited,
@@ -141,6 +177,17 @@ func (a *RuntimePortAdapter) Start(ctx context.Context, request lifecycle.Runtim
 	default:
 	}
 	return lifecycle.RuntimeInstance{Identity: request.Identity, Observation: domain.RuntimeObservationRunning}, nil
+}
+
+func (a *RuntimePortAdapter) releasePreparedWorker(ctx context.Context, identity lifecycle.RuntimeIdentity, operationID string) error {
+	if a == nil || a.preparation == nil || ctx == nil || operationID == "" {
+		return ErrInvalidLaunchRequest
+	}
+	cleanupContext := context.WithoutCancel(ctx)
+	if scoped, ok := a.preparation.(OperationScopedWorkerReleaser); ok {
+		return scoped.ReleaseWorkerForOperation(cleanupContext, identity, operationID)
+	}
+	return a.preparation.ReleaseWorker(cleanupContext, identity)
 }
 
 func (a *RuntimePortAdapter) Stop(ctx context.Context, request lifecycle.RuntimeStopRequest) (domain.RuntimeObservation, error) {
