@@ -19,14 +19,13 @@ var ErrSystemdHostControlPlacement = errors.New("systemd Host-control placement 
 
 // SystemdHostControlPlacement reports the verified location of the current Host
 // process. It is a startup prerequisite, never an activation authorization.
-type SystemdHostControlPlacement struct {
-	UnitName string
-	ServiceRoot string
-	HostControl string
-	HostPID int
-	AlreadyPlaced bool
-	PlacementVerified bool
-	ActivationAuthorized bool
+type SystemdHostControlPlacement struct {	UnitName		string
+	ServiceRoot		string
+	HostControl		string
+	HostPID		int
+	AlreadyPlaced	bool
+	PlacementVerified	bool
+	ActivationAuthorized	bool
 }
 
 type hostControlPlacementBackend interface {
