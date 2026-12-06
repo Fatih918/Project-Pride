@@ -50,7 +50,14 @@ func InitializeSystemdHostWithRuntimeAttachmentRecovery(
 			if err != nil {
 				return containmentlinux.SystemdHostControlPlacement{}, err
 			}
-			placement.ControllersEnabled = controllers.Verified && !controllers.ActivationAuthorized
+			if !controllers.Verified || controllers.ActivationAuthorized ||
+				controllers.UnitName != placement.UnitName ||
+				controllers.ServiceRoot != placement.ServiceRoot ||
+				controllers.HostControl != placement.HostControl ||
+				controllers.HostPID != placement.HostPID {
+				return containmentlinux.SystemdHostControlPlacement{}, containmentlinux.ErrSystemdControllerEnablement
+			}
+			placement.ControllersEnabled = true
 			placement.EnabledControllers = append([]string(nil), controllers.EnabledControllers...)
 			if !placement.ControllersEnabled {
 				return containmentlinux.SystemdHostControlPlacement{}, containmentlinux.ErrSystemdControllerEnablement
