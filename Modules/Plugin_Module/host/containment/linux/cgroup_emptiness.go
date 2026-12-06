@@ -12,10 +12,10 @@ import (
 // boundary and Bootstrap-owned payload boundary were empty in one prior
 // read-only cgroup.events snapshot. It is diagnostic evidence only.
 type CgroupV2EmptinessInspection struct {
-	RuntimeBoundary       Evidence
-	PayloadBoundary       Evidence
-	ReadOnly              bool
-	ActivationAuthorized  bool
+	RuntimeBoundary      Evidence
+	PayloadBoundary      Evidence
+	ReadOnly             bool
+	ActivationAuthorized bool
 }
 
 // EvaluateCgroupV2Emptiness derives recursive subtree-emptiness evidence from
