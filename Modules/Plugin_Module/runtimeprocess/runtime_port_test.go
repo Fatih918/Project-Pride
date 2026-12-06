@@ -130,3 +130,68 @@ func validStartRequest() lifecycle.RuntimeStartRequest {
 		IsolationProfileRef: "isolation-profile-001",
 	}
 }
+
+type closeOnlyIPCListener struct {
+	closed bool
+}
+
+func (*closeOnlyIPCListener) Accept(context.Context, int) (IPCConn, error) {
+	return nil, errors.New("accept must not be reached")
+}
+func (l *closeOnlyIPCListener) Close() error {
+	l.closed = true
+	return nil
+}
+
+type prelaunchFailurePreparation struct {
+	prepareErr  error
+	launch      LaunchRequest
+	listener    *closeOnlyIPCListener
+	releaseCalls int
+}
+
+func (p *prelaunchFailurePreparation) PrepareWorker(context.Context, lifecycle.RuntimeStartRequest) (LaunchRequest, IPCListener, error) {
+	return p.launch, p.listener, p.prepareErr
+}
+func (p *prelaunchFailurePreparation) ReleaseWorker(context.Context, lifecycle.RuntimeIdentity) error {
+	p.releaseCalls++
+	return nil
+}
+func (*prelaunchFailurePreparation) PrepareLaunchBoundary(context.Context, lifecycle.RuntimeStartRequest, LaunchRequest) (ProcessLaunchBoundary, error) {
+	return nil, errors.New("launch boundary must not be reached")
+}
+
+func TestRuntimePortAdapterReleasesWorkerResourcesOnPrelaunchFailures(t *testing.T) {
+	cases := []struct {
+		name       string
+		prepareErr error
+		launch     LaunchRequest
+	}{
+		{name: "preparation error", prepareErr: errors.New("workspace preparation failed")},
+		{name: "invalid launch descriptor", launch: LaunchRequest{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			listener := &closeOnlyIPCListener{}
+			preparation := &prelaunchFailurePreparation{
+				prepareErr: tc.prepareErr, launch: tc.launch, listener: listener,
+			}
+			adapter, err := NewRuntimePortAdapterWithAuthorizer(
+				NewSupervisor(), preparation,
+				runtimeActivationAuthorizerFunc(func(context.Context, lifecycle.RuntimeStartRequest) error { return nil }),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := adapter.Start(context.Background(), validStartRequest()); err == nil {
+				t.Fatal("Start() unexpectedly succeeded")
+			}
+			if preparation.releaseCalls != 1 {
+				t.Fatalf("ReleaseWorker calls = %d, want 1", preparation.releaseCalls)
+			}
+			if !listener.closed {
+				t.Fatal("prepared IPC listener was not closed")
+			}
+		})
+	}
+}
