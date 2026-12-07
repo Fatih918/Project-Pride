@@ -138,14 +138,14 @@ func RunSystemdPayloadBroker(ctx context.Context, config PayloadBrokerProcessCon
 }
 
 func verifyPayloadBrokerDatabaseFile(path string) error {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	fd, err := openPayloadBrokerTrustedFile(path, 0)
 	if err != nil {
 		return errors.Join(ErrPayloadBrokerProcess, err)
 	}
 	defer unix.Close(fd)
 	var stat unix.Stat_t
 	if err := unix.Fstat(fd, &stat); err != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG ||
-		stat.Uid != 0 || stat.Mode&0022 != 0 {
+		stat.Uid != 0 || stat.Nlink != 1 || stat.Mode&0400 == 0 || stat.Mode&0022 != 0 {
 		return errors.Join(ErrPayloadBrokerProcess, err)
 	}
 	return nil
@@ -203,6 +203,16 @@ func systemdActivatedPayloadBrokerListenerFor(socketPath string, ownerUID, boots
 		_ = unixListener.Close()
 		return nil, errors.Join(ErrPayloadBrokerProcess, err, controlErr)
 	}
+	parentPath := socketPath[:strings.LastIndex(socketPath, "/")]
+	if parentPath == "" {
+		parentPath = "/"
+	}
+	parentFD, err := openPayloadBrokerTrustedDirectory(parentPath, 0)
+	if err != nil {
+		_ = unixListener.Close()
+		return nil, errors.Join(ErrPayloadBrokerProcess, err)
+	}
+	_ = unix.Close(parentFD)
 	info, err := os.Lstat(socketPath)
 	if err != nil || info.Mode()&os.ModeSocket == 0 || info.Mode().Perm() != 0660 {
 		_ = unixListener.Close()
