@@ -114,7 +114,7 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 		Version: 1,
 		Identities: []payloadBrokerIdentityRecord{{
 			InstanceID:     binding.Identity.InstanceID,
-			PluginID:       binding.Identity.Artifact.PluginID,
+			PluginID:       string(binding.Identity.Artifact.PluginID),
 			PluginVersion:  binding.Identity.Artifact.PluginVersion,
 			ArtifactSHA256: binding.Identity.Artifact.SHA256,
 			BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
@@ -149,7 +149,7 @@ func TestFilePayloadBrokerIdentityProviderRejectsDuplicateAndSharedUID(t *testin
 	binding := readySystemdPayloadBrokerBinding()
 	record := payloadBrokerIdentityRecord{
 		InstanceID:     binding.Identity.InstanceID,
-		PluginID:       binding.Identity.Artifact.PluginID,
+		PluginID:       string(binding.Identity.Artifact.PluginID),
 		PluginVersion:  binding.Identity.Artifact.PluginVersion,
 		ArtifactSHA256: binding.Identity.Artifact.SHA256,
 		BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
