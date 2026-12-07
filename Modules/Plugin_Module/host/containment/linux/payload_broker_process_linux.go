@@ -181,6 +181,7 @@ func systemdActivatedPayloadBrokerListenerFor(socketPath string, ownerUID, boots
 		_ = listener.Close()
 		return nil, ErrPayloadBrokerProcess
 	}
+	unixListener.SetUnlinkOnClose(false)
 	address, ok := unixListener.Addr().(*net.UnixAddr)
 	if !ok || address.Name != socketPath || address.Net != "unix" {
 		_ = unixListener.Close()
@@ -235,4 +236,3 @@ func ServePayloadBrokerListener(ctx context.Context, listener *net.UnixListener,
 		_ = broker.ServeConn(ctx, conn)
 	}
 }
-
