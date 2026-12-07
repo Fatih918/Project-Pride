@@ -129,6 +129,29 @@ func TestSQLitePayloadBrokerBindingResolverRejectsRootBootstrapIdentity(t *testi
 	}
 }
 
+func TestSQLitePayloadBrokerBindingResolverRejectsSharedBootstrapPayloadUID(t *testing.T) {
+	binding := readySystemdPayloadBrokerBinding()
+	store := &provisionerTestStore{latest: binding, has: true}
+	reader := payloadBrokerSystemdReaderStub{snapshot: SystemdUnitSnapshot{
+		Name: binding.ManagerUnit, ControlGroup: "/system.slice/pride-host.service",
+		ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
+	}}
+	resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID, reader,
+		payloadBrokerIdentityStub{identity: PayloadBrokerIdentity{
+			BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resolver.ResolvePayloadBrokerRuntime(context.Background(), PayloadBrokerRequest{
+		Version: payloadBrokerProtocolVersion, Action: PayloadBrokerCreatePayload,
+		InstanceID: binding.Identity.InstanceID, OperationID: binding.OperationID, Generation: binding.Generation,
+	})
+	if !errors.Is(err, ErrPayloadBrokerBinding) {
+		t.Fatalf("resolver error = %v, want shared-UID rejection", err)
+	}
+}
+
 func TestSQLitePayloadBrokerBindingResolverRequiresLiveDelegatedUnit(t *testing.T) {
 	binding := readySystemdPayloadBrokerBinding()
 	store := &provisionerTestStore{latest: binding, has: true}
@@ -144,7 +167,7 @@ func TestSQLitePayloadBrokerBindingResolverRequiresLiveDelegatedUnit(t *testing.
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID,
-				payloadBrokerSystemdReaderStub{snapshot: tc.snapshot}, payloadBrokerIdentityStub{uid: 1, gid: 1})
+				payloadBrokerSystemdReaderStub{snapshot: tc.snapshot}, payloadBrokerIdentityStub{identity: PayloadBrokerIdentity{BootstrapUID: 1, BootstrapGID: 1, PayloadUID: 2, PayloadGID: 2}})
 			if err != nil {
 				t.Fatal(err)
 			}
