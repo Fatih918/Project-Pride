@@ -207,7 +207,7 @@ func systemdActivatedPayloadBrokerListenerFor(socketPath string, ownerUID, boots
 	if parentPath == "" {
 		parentPath = "/"
 	}
-	parentFD, err := openPayloadBrokerTrustedDirectory(parentPath, 0)
+	parentFD, err := openPayloadBrokerTrustedDirectory(parentPath, ownerUID)
 	if err != nil {
 		_ = unixListener.Close()
 		return nil, errors.Join(ErrPayloadBrokerProcess, err)
