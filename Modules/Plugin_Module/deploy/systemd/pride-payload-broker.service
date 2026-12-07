@@ -26,8 +26,8 @@ RestrictAddressFamilies=AF_UNIX
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictSUIDSGID=yes
-ReadWritePaths=/sys/fs/cgroup
-ReadOnlyPaths=/etc/pride /run/pride-host /var/lib/pride
+ReadWritePaths=/sys/fs/cgroup /var/lib/pride
+ReadOnlyPaths=/etc/pride /run/pride-host
 
 [Install]
 # Activated by pride-payload-broker.socket. Do not bind this service lifetime
