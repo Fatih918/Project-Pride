@@ -75,7 +75,7 @@ func TestSystemdPayloadBrokerOperationsDelegatesExactPayloadSubtree(t *testing.T
 func TestSystemdPayloadBrokerOperationsKillsExactPayloadSubtree(t *testing.T) {
 	backend := &payloadBrokerCgroupBackendStub{}
 	operations := &SystemdPayloadBrokerOperations{
-		reader: payloadBrokerSystemdReaderStub{snapshot: validPayloadBrokerUnit()},
+		reader:     payloadBrokerSystemdReaderStub{snapshot: validPayloadBrokerUnit()},
 		cgroupRoot: "/sys/fs/cgroup", backend: backend, killTimeout: 2 * time.Second,
 	}
 	runtime := validSystemdPayloadBrokerRuntime()
