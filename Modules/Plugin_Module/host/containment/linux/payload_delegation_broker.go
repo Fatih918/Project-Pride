@@ -141,13 +141,21 @@ func (r *SQLitePayloadBrokerBindingResolver) ResolvePayloadBrokerRuntime(
 		}
 	}
 	unitRelative := strings.TrimPrefix(snapshot.ControlGroup, "/")
-	bootstrapRelative := binding.RelativePath
-	if bootstrapRelative == unitRelative || !strings.HasPrefix(bootstrapRelative, strings.TrimSuffix(unitRelative, "/")+"/") {
+	expectedRuntimeName := runtimeCgroupName(CgroupProvisionRequest{
+		Identity: binding.Identity, OperationID: binding.OperationID,
+		HostSessionID: binding.HostSessionID, Generation: binding.Generation,
+		DeploymentMode: binding.DeploymentMode, ManagerUnit: binding.ManagerUnit,
+	})
+	expectedBootstrapPath := strings.Join([]string{unitRelative, expectedRuntimeName, "bootstrap"}, "/")
+	if binding.RelativePath != expectedBootstrapPath {
 		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
 	}
 	uid, gid, err := r.identity.ResolveBootstrapIdentity(ctx, binding)
 	if err != nil {
 		return PayloadBrokerRuntime{}, errors.Join(ErrPayloadBrokerBinding, err)
+	}
+	if uid == 0 || gid == 0 {
+		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
 	}
 	if err := ctx.Err(); err != nil {
 		return PayloadBrokerRuntime{}, err
