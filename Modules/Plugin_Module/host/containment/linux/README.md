@@ -333,3 +333,12 @@ This is the protocol/authentication foundation, **not yet a production-ready del
 Tests exercise the real Unix socket transport using kernel peer credentials, exact-generation matching, caller-supplied path rejection, malformed/trailing and oversized request rejection, invalid actions, and dependency validation. These tests prove protocol behavior only; they do not prove cgroup authority isolation or owner-death cleanup.
 
 **Activation remains deny-by-default.** Do not connect this broker protocol to the Runtime Start activation path until the durable resolver, concrete cgroup backend, independent broker lifecycle, payload launch boundary, and native adversarial integration tests are complete.
+
+
+## Payload broker Unix socket lifecycle (initial Host-side listener)
+
+`PayloadBrokerUnixServer` adds the filesystem Unix-socket lifecycle around the peer-authenticated broker protocol. Host composition must pre-create the socket parent directory; the listener refuses a symlink/non-directory parent, a parent not owned by the configured broker UID, group/world-writable parent permissions, and any pre-existing socket path. It binds the socket before applying the configured broker UID and Bootstrap peer GID, enforces mode `0660`, and reads ownership/type/mode back before returning a usable listener.
+
+The server dispatches one accepted connection at a time. This deliberately bounds concurrent privileged broker operations while the protocol already bounds each request size and connection deadline. Cancellation is observed through a short accept deadline. Close removes the socket only if the path still refers to the exact inode created by this listener; a replacement path is never unlinked.
+
+This is a listener primitive, not an independently supervised broker service. Host composition must still provide a separately managed broker process/unit, ensure the configured parent directory is provisioned securely, coordinate Bootstrap group membership, and implement crash/owner-death cleanup. The listener does not create cgroups, transfer cgroup authority, launch payloads, or authorize Runtime Start. Activation remains deny-by-default.
