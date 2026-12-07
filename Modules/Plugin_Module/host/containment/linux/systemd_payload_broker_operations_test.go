@@ -63,8 +63,8 @@ func TestSystemdPayloadBrokerOperationsDelegatesExactPayloadSubtree(t *testing.T
 	if err := operations.CreatePayload(context.Background(), runtime); err != nil {
 		t.Fatal(err)
 	}
-	if backend.delegateCalls != 1 || backend.delegateUID != runtime.BootstrapUID ||
-		backend.delegateGID != runtime.BootstrapGID ||
+	if backend.delegateCalls != 1 || backend.delegatedUID != runtime.BootstrapUID ||
+		backend.delegatedGID != runtime.BootstrapGID ||
 		backend.delegatedPath != "system.slice/pride-host.service/runtime-0123456789abcdef01234567/payload-delegation/payload" {
 		t.Fatalf("unexpected delegation request: %+v", backend)
 	}
