@@ -145,6 +145,7 @@ type payloadCgroupOwnerTarget struct {
 	fd   int
 	uid  uint32
 	gid  uint32
+	mode uint32
 }
 
 func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
@@ -155,6 +156,9 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 		!validCgroupRelativePath(relativePath) || bootstrapUID == 0 || bootstrapGID == 0 ||
 		payloadUID == 0 || payloadUID == bootstrapUID {
 		return ErrSystemdPayloadBrokerOperations
+	}
+	if err := verifyPayloadCgroupParentBoundary(cgroupRoot, relativePath, bootstrapUID, payloadUID); err != nil {
+		return err
 	}
 	fd, err := openPayloadCgroup(cgroupRoot, relativePath)
 	if err != nil {
@@ -184,7 +188,7 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 			closePayloadOwnerTargets(targets)
 			return errors.Join(ErrPayloadBrokerDelegationState, statErr)
 		}
-		targets = append(targets, payloadCgroupOwnerTarget{name: name, fd: controlFD, uid: stat.Uid, gid: stat.Gid})
+		targets = append(targets, payloadCgroupOwnerTarget{name: name, fd: controlFD, uid: stat.Uid, gid: stat.Gid, mode: stat.Mode})
 	}
 	defer closePayloadOwnerTargets(targets)
 
@@ -251,6 +255,9 @@ func (osSystemdPayloadBrokerCgroupBackend) KillPayload(
 		!validCgroupRelativePath(relativePath) || bootstrapUID == 0 || bootstrapGID == 0 ||
 		payloadUID == 0 || payloadUID == bootstrapUID || timeout <= 0 {
 		return ErrSystemdPayloadBrokerOperations
+	}
+	if err := verifyPayloadCgroupParentBoundary(cgroupRoot, relativePath, bootstrapUID, payloadUID); err != nil {
+		return err
 	}
 	fd, err := openPayloadCgroup(cgroupRoot, relativePath)
 	if err != nil {
@@ -319,6 +326,60 @@ func openPayloadCgroup(cgroupRoot, relativePath string) (int, error) {
 	}
 	_ = unix.Close(rootFD)
 	return currentFD, nil
+}
+
+func verifyPayloadCgroupParentBoundary(cgroupRoot, relativePath string, bootstrapUID, payloadUID uint32) error {
+	parentPath := path.Dir(relativePath)
+	if parentPath == "." || !validCgroupRelativePath(parentPath) {
+		return ErrPayloadBrokerDelegationState
+	}
+	parentFD, err := openPayloadCgroup(cgroupRoot, parentPath)
+	if err != nil {
+		return errors.Join(ErrPayloadBrokerDelegationState, err)
+	}
+	defer unix.Close(parentFD)
+
+	var directoryStat unix.Stat_t
+	if err := unix.Fstat(parentFD, &directoryStat); err != nil {
+		return errors.Join(ErrPayloadBrokerDelegationState, err)
+	}
+	targets := make([]payloadCgroupOwnerTarget, 0, 3)
+	for _, name := range []string{"cgroup.procs", "cgroup.threads", "cgroup.subtree_control"} {
+		controlFD, openErr := unix.Openat(parentFD, name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+		if openErr != nil {
+			closePayloadOwnerTargets(targets)
+			return errors.Join(ErrPayloadBrokerDelegationState, openErr)
+		}
+		var stat unix.Stat_t
+		if statErr := unix.Fstat(controlFD, &stat); statErr != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG {
+			_ = unix.Close(controlFD)
+			closePayloadOwnerTargets(targets)
+			return errors.Join(ErrPayloadBrokerDelegationState, statErr)
+		}
+		targets = append(targets, payloadCgroupOwnerTarget{name: name, fd: controlFD, uid: stat.Uid, gid: stat.Gid, mode: stat.Mode})
+	}
+	defer closePayloadOwnerTargets(targets)
+	if !payloadCgroupParentBoundarySafe(directoryStat.Uid, directoryStat.Mode, bootstrapUID, payloadUID, targets) {
+		return ErrPayloadBrokerDelegationState
+	}
+	return nil
+}
+
+func payloadCgroupParentBoundarySafe(
+	directoryUID, directoryMode, bootstrapUID, payloadUID uint32,
+	targets []payloadCgroupOwnerTarget,
+) bool {
+	if directoryUID == bootstrapUID || directoryUID == payloadUID ||
+		directoryMode&unix.S_IFMT != unix.S_IFDIR || directoryMode&0022 != 0 || directoryMode&0300 != 0300 {
+		return false
+	}
+	for _, target := range targets {
+		if target.uid == bootstrapUID || target.uid == payloadUID ||
+			target.mode&unix.S_IFMT != unix.S_IFREG || target.mode&0022 != 0 || target.mode&0200 == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func verifyPayloadCgroupDelegation(fd int, bootstrapUID, bootstrapGID, payloadUID uint32) error {
