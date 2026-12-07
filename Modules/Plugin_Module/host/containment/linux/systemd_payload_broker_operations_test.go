@@ -44,7 +44,7 @@ func validSystemdPayloadBrokerRuntime() PayloadBrokerRuntime {
 		InstanceID: "runtime-1", OperationID: "operation-1", HostSessionID: "host-session-1",
 		Generation: 3, DeploymentMode: DeploymentSystemdService, ManagerUnit: "pride-host.service",
 		BootstrapPath: "system.slice/pride-host.service/runtime-0123456789abcdef01234567/bootstrap",
-		BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
+		BootstrapUID:  1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
 	}
 }
 
@@ -58,7 +58,7 @@ func validPayloadBrokerUnit() SystemdUnitSnapshot {
 func TestSystemdPayloadBrokerOperationsDelegatesExactPayloadSubtree(t *testing.T) {
 	backend := &payloadBrokerCgroupBackendStub{}
 	operations := &SystemdPayloadBrokerOperations{
-		reader: payloadBrokerSystemdReaderStub{snapshot: validPayloadBrokerUnit()},
+		reader:     payloadBrokerSystemdReaderStub{snapshot: validPayloadBrokerUnit()},
 		cgroupRoot: "/sys/fs/cgroup", backend: backend,
 	}
 	runtime := validSystemdPayloadBrokerRuntime()
@@ -98,8 +98,12 @@ func TestSystemdPayloadBrokerOperationsRejectsUnsafeRuntimeBeforeBackend(t *test
 	}{
 		{"desktop deployment", func(r *PayloadBrokerRuntime) { r.DeploymentMode = DeploymentDesktop }},
 		{"path traversal", func(r *PayloadBrokerRuntime) { r.BootstrapPath = "../attacker/bootstrap" }},
-		{"wrong unit subtree", func(r *PayloadBrokerRuntime) { r.BootstrapPath = "system.slice/other.service/runtime-0123456789abcdef01234567/bootstrap" }},
-		{"invalid runtime name", func(r *PayloadBrokerRuntime) { r.BootstrapPath = "system.slice/pride-host.service/runtime-zzzzzzzzzzzzzzzzzzzzzzzz/bootstrap" }},
+		{"wrong unit subtree", func(r *PayloadBrokerRuntime) {
+			r.BootstrapPath = "system.slice/other.service/runtime-0123456789abcdef01234567/bootstrap"
+		}},
+		{"invalid runtime name", func(r *PayloadBrokerRuntime) {
+			r.BootstrapPath = "system.slice/pride-host.service/runtime-zzzzzzzzzzzzzzzzzzzzzzzz/bootstrap"
+		}},
 		{"shared bootstrap and payload uid", func(r *PayloadBrokerRuntime) { r.PayloadUID = r.BootstrapUID }},
 		{"root payload uid", func(r *PayloadBrokerRuntime) { r.PayloadUID = 0 }},
 		{"zero generation", func(r *PayloadBrokerRuntime) { r.Generation = 0 }},
@@ -128,7 +132,7 @@ func TestSystemdPayloadBrokerOperationsRequiresLiveDelegatedUnit(t *testing.T) {
 	unit := validPayloadBrokerUnit()
 	unit.ActiveState = "inactive"
 	operations := &SystemdPayloadBrokerOperations{
-		reader: payloadBrokerSystemdReaderStub{snapshot: unit},
+		reader:     payloadBrokerSystemdReaderStub{snapshot: unit},
 		cgroupRoot: "/sys/fs/cgroup", backend: backend,
 	}
 	if err := operations.CreatePayload(context.Background(), validSystemdPayloadBrokerRuntime()); !errors.Is(err, ErrSystemdPayloadBrokerOperations) {
