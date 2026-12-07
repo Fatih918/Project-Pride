@@ -18,17 +18,19 @@ type payloadBrokerCgroupBackendStub struct {
 	killedPath    string
 	killedUID     uint32
 	killedGID     uint32
-	payloadUID    uint32
-	killTimeout   time.Duration
+	delegatedPayloadUID uint32
+	payloadUID          uint32
+	killTimeout          time.Duration
 	delegateCalls int
 	killCalls     int
 	delegateErr   error
 	killErr       error
 }
 
-func (s *payloadBrokerCgroupBackendStub) DelegatePayload(_, relativePath string, uid, gid uint32) error {
+func (s *payloadBrokerCgroupBackendStub) DelegatePayload(_, relativePath string, uid, gid, payloadUID uint32) error {
 	s.delegateCalls++
 	s.delegatedPath, s.delegatedUID, s.delegatedGID = relativePath, uid, gid
+	s.delegatedPayloadUID = payloadUID
 	return s.delegateErr
 }
 
@@ -66,7 +68,7 @@ func TestSystemdPayloadBrokerOperationsDelegatesExactPayloadSubtree(t *testing.T
 		t.Fatal(err)
 	}
 	if backend.delegateCalls != 1 || backend.delegatedUID != runtime.BootstrapUID ||
-		backend.delegatedGID != runtime.BootstrapGID ||
+		backend.delegatedGID != runtime.BootstrapGID || backend.delegatedPayloadUID != runtime.PayloadUID ||
 		backend.delegatedPath != "system.slice/pride-host.service/runtime-0123456789abcdef01234567/payload-delegation/payload" {
 		t.Fatalf("unexpected delegation request: %+v", backend)
 	}
@@ -149,7 +151,7 @@ func TestSystemdPayloadCgroupBackendRejectsNonCgroup2Filesystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := (osSystemdPayloadBrokerCgroupBackend{}).DelegatePayload(
-		root, "runtime", 1200, 1200,
+		root, "runtime", 1200, 1200, 1201,
 	)
 	if err == nil {
 		t.Fatal("DelegatePayload() unexpectedly accepted a non-cgroup2 filesystem")
