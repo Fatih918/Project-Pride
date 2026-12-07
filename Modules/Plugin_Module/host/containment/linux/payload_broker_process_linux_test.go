@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 )
 
 func newPayloadBrokerSecureTempDir(t *testing.T) string {
@@ -233,7 +234,9 @@ func TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket(t *testing.T) {
 	}
 	defer socketFile.Close()
 
-	command := exec.Command(os.Args[0], "-test.run=^TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket$")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket$")
 	command.ExtraFiles = []*os.File{socketFile}
 	command.Env = append(os.Environ(),
 		helperEnv+"=1",
