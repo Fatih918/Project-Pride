@@ -29,6 +29,19 @@ func newPayloadBrokerSecureTempDir(t *testing.T) string {
 	return absolute
 }
 
+func newPayloadBrokerSocketTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "pb-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 func writePayloadBrokerTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
@@ -214,7 +227,7 @@ func TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket(t *testing.T) {
 		return
 	}
 
-	dir := newPayloadBrokerSecureTempDir(t)
+	dir := newPayloadBrokerSocketTempDir(t)
 	socketPath := filepath.Join(dir, "broker.sock")
 	original, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
 	if err != nil {
