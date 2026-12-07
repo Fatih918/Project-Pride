@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -104,6 +105,13 @@ func (b *PayloadDelegationBroker) ServeConn(ctx context.Context, conn *net.UnixC
 		return ErrPayloadBrokerRequest
 	}
 	defer conn.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	if contextDeadline, ok := ctx.Deadline(); ok && contextDeadline.Before(deadline) {
+		deadline = contextDeadline
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		return err
+	}
 
 	uid, gid, err := unixPeerCredentials(conn)
 	if err != nil {
