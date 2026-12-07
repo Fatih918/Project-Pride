@@ -80,6 +80,7 @@ func TestSQLitePayloadBrokerBindingResolverRejectsStaleOrRevokedBinding(t *testi
 		{"stale generation", func(b *CgroupBinding) { b.Generation++ }},
 		{"wrong operation", func(b *CgroupBinding) { b.OperationID = "other-operation" }},
 		{"wrong Host session", func(b *CgroupBinding) { b.HostSessionID = "other-session" }},
+		{"wrong runtime path", func(b *CgroupBinding) { b.RelativePath = "system.slice/pride-host.service/runtime-attacker/bootstrap" }},
 		{"revoked", func(b *CgroupBinding) { b.State = CgroupBindingRevoked }},
 		{"removed", func(b *CgroupBinding) { b.State = CgroupBindingRevoked; b.Removed = true }},
 	} {
@@ -104,6 +105,27 @@ func TestSQLitePayloadBrokerBindingResolverRejectsStaleOrRevokedBinding(t *testi
 				t.Fatalf("resolver error = %v, want binding rejection", err)
 			}
 		})
+	}
+}
+
+func TestSQLitePayloadBrokerBindingResolverRejectsRootBootstrapIdentity(t *testing.T) {
+	binding := readySystemdPayloadBrokerBinding()
+	store := &provisionerTestStore{latest: binding, has: true}
+	reader := payloadBrokerSystemdReaderStub{snapshot: SystemdUnitSnapshot{
+		Name: binding.ManagerUnit, ControlGroup: "/system.slice/pride-host.service",
+		ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
+	}}
+	resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID, reader,
+		payloadBrokerIdentityStub{uid: 0, gid: 1200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resolver.ResolvePayloadBrokerRuntime(context.Background(), PayloadBrokerRequest{
+		Version: payloadBrokerProtocolVersion, Action: PayloadBrokerCreatePayload,
+		InstanceID: binding.Identity.InstanceID, OperationID: binding.OperationID, Generation: binding.Generation,
+	})
+	if !errors.Is(err, ErrPayloadBrokerBinding) {
+		t.Fatalf("resolver error = %v, want root identity rejection", err)
 	}
 }
 
