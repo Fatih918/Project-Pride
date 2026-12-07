@@ -36,9 +36,9 @@ func readySystemdPayloadBrokerBinding() CgroupBinding {
 	return CgroupBinding{
 		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
 		Generation: 3, Revision: 1, DeploymentMode: DeploymentSystemdService,
-		ManagerUnit: "pride-host.service",
+		ManagerUnit:  "pride-host.service",
 		RelativePath: "system.slice/pride-host.service/runtime-abc/bootstrap",
-		State: CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+		State:        CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 }
 
@@ -107,7 +107,7 @@ func TestSQLitePayloadBrokerBindingResolverRequiresLiveDelegatedUnit(t *testing.
 	binding := readySystemdPayloadBrokerBinding()
 	store := &provisionerTestStore{latest: binding, has: true}
 	cases := []struct {
-		name string
+		name     string
 		snapshot SystemdUnitSnapshot
 	}{
 		{"inactive", SystemdUnitSnapshot{Name: binding.ManagerUnit, ControlGroup: "/system.slice/pride-host.service", ActiveState: "inactive", Delegate: true, DelegateControllers: requiredControllers}},
