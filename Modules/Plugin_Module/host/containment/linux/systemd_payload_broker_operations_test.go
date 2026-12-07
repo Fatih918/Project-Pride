@@ -57,6 +57,54 @@ func validPayloadBrokerUnit() SystemdUnitSnapshot {
 	}
 }
 
+func TestPayloadCgroupOwnershipStateRejectsPartialBootstrapOwnership(t *testing.T) {
+	cases := []struct {
+		name          string
+		directoryUID  uint32
+		directoryGID  uint32
+		targets       []payloadCgroupOwnerTarget
+		wantAll       bool
+		wantNone      bool
+	}{
+		{
+			name: "fully delegated",
+			directoryUID: 1200, directoryGID: 1200,
+			targets: []payloadCgroupOwnerTarget{{uid: 1200, gid: 1200}, {uid: 1200, gid: 1200}},
+			wantAll: true,
+		},
+		{
+			name: "not delegated",
+			directoryUID: 1000, directoryGID: 1000,
+			targets: []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000}, {uid: 1000, gid: 1000}},
+			wantNone: true,
+		},
+		{
+			name: "directory partially owned by bootstrap",
+			directoryUID: 1200, directoryGID: 1000,
+			targets: []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000}, {uid: 1000, gid: 1000}},
+		},
+		{
+			name: "control partially owned by bootstrap",
+			directoryUID: 1000, directoryGID: 1000,
+			targets: []payloadCgroupOwnerTarget{{uid: 1200, gid: 1000}, {uid: 1000, gid: 1000}},
+		},
+		{
+			name: "matching group without bootstrap ownership",
+			directoryUID: 1000, directoryGID: 1200,
+			targets: []payloadCgroupOwnerTarget{{uid: 1000, gid: 1200}, {uid: 1000, gid: 1000}},
+			wantNone: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotAll, gotNone := payloadCgroupOwnershipState(tc.directoryUID, tc.directoryGID, 1200, 1200, tc.targets)
+			if gotAll != tc.wantAll || gotNone != tc.wantNone {
+				t.Fatalf("ownership state = all:%t none:%t, want all:%t none:%t", gotAll, gotNone, tc.wantAll, tc.wantNone)
+			}
+		})
+	}
+}
+
 func TestSystemdPayloadBrokerOperationsDelegatesExactPayloadSubtree(t *testing.T) {
 	backend := &payloadBrokerCgroupBackendStub{}
 	operations := &SystemdPayloadBrokerOperations{
