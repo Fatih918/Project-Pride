@@ -320,3 +320,16 @@ separate trusted broker/authority.
 This gate does not authorize activation by itself. The RuntimePortAdapter's
 separate activation authorizer remains deny-by-default until all required
 payload identity, delegation, and platform containment guarantees are proven.
+
+
+## Peer-authenticated payload delegation broker (initial implementation)
+
+`PayloadDelegationBroker` introduces a narrow Unix stream protocol for the selected Linux Candidate B authority model. It obtains the connecting process UID/GID from kernel `SO_PEERCRED`, resolves the exact runtime identity, operation ID, and generation through a Host-owned `PayloadBrokerBindingResolver`, and accepts only two fixed operations: `create-payload` and `kill-payload`.
+
+The wire request deliberately has no cgroup path, executable path, PID, file descriptor number, resource policy, or arbitrary control-file operation. Unknown JSON fields, trailing JSON values, oversized requests, unsupported protocol versions, stale generations, and peer UID/GID mismatches fail closed. Each connection handles exactly one request and has a bounded deadline. The broker operation adapter receives only the resolved runtime binding, not caller-selected paths.
+
+This is the protocol/authentication foundation, **not yet a production-ready delegation service**. Host-owned durable binding resolution and a concrete descriptor-relative cgroup operations backend still need to be wired. The broker listener lifecycle, socket filesystem ownership/mode, systemd-managed independent lifetime, crash cleanup, and Bootstrap-to-payload process launch path are also not yet implemented. In particular, the current operations interface does not hand Bootstrap a writable cgroupfs descriptor; that capability must be designed without exposing ancestor or sibling controls.
+
+Tests exercise the real Unix socket transport using kernel peer credentials, exact-generation matching, caller-supplied path rejection, malformed/trailing and oversized request rejection, invalid actions, and dependency validation. These tests prove protocol behavior only; they do not prove cgroup authority isolation or owner-death cleanup.
+
+**Activation remains deny-by-default.** Do not connect this broker protocol to the Runtime Start activation path until the durable resolver, concrete cgroup backend, independent broker lifecycle, payload launch boundary, and native adversarial integration tests are complete.
