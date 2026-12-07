@@ -64,6 +64,8 @@ type PayloadBrokerRuntime struct {
 	BootstrapPath  string
 	BootstrapUID   uint32
 	BootstrapGID   uint32
+	PayloadUID     uint32
+	PayloadGID     uint32
 }
 
 // PayloadBrokerBindingResolver must return only an exact, current, READY
@@ -76,8 +78,26 @@ type PayloadBrokerBindingResolver interface {
 // PayloadBrokerOperations executes fixed operations against the resolved
 // generation. Implementations derive all cgroup paths from Host-owned bindings.
 
-type PayloadBrokerBootstrapIdentityProvider interface {
-	ResolveBootstrapIdentity(context.Context, CgroupBinding) (uint32, uint32, error)
+type PayloadBrokerIdentity struct {
+	BootstrapUID uint32
+	BootstrapGID uint32
+	PayloadUID   uint32
+	PayloadGID   uint32
+}
+
+func (i PayloadBrokerIdentity) Validate() error {
+	if i.BootstrapUID == 0 || i.BootstrapGID == 0 || i.PayloadUID == 0 || i.PayloadGID == 0 ||
+		i.BootstrapUID == i.PayloadUID {
+		return ErrPayloadBrokerBinding
+	}
+	return nil
+}
+
+// PayloadBrokerIdentityProvider resolves separate trusted Bootstrap and
+// payload credentials. A shared UID would let hostile payload code modify
+// Bootstrap-owned delegated cgroup controls.
+type PayloadBrokerIdentityProvider interface {
+	ResolvePayloadBrokerIdentity(context.Context, CgroupBinding) (PayloadBrokerIdentity, error)
 }
 
 // SQLitePayloadBrokerBindingResolver authorizes only the latest durable READY
@@ -87,14 +107,14 @@ type SQLitePayloadBrokerBindingResolver struct {
 	store         CgroupBindingStore
 	hostSessionID string
 	systemdReader SystemdUnitReader
-	identity      PayloadBrokerBootstrapIdentityProvider
+	identity      PayloadBrokerIdentityProvider
 }
 
 func NewSQLitePayloadBrokerBindingResolver(
 	store CgroupBindingStore,
 	hostSessionID string,
 	systemdReader SystemdUnitReader,
-	identity PayloadBrokerBootstrapIdentityProvider,
+	identity PayloadBrokerIdentityProvider,
 ) (*SQLitePayloadBrokerBindingResolver, error) {
 	if store == nil || strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 ||
 		systemdReader == nil || identity == nil {
@@ -150,11 +170,11 @@ func (r *SQLitePayloadBrokerBindingResolver) ResolvePayloadBrokerRuntime(
 	if binding.RelativePath != expectedBootstrapPath {
 		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
 	}
-	uid, gid, err := r.identity.ResolveBootstrapIdentity(ctx, binding)
+	identity, err := r.identity.ResolvePayloadBrokerIdentity(ctx, binding)
 	if err != nil {
 		return PayloadBrokerRuntime{}, errors.Join(ErrPayloadBrokerBinding, err)
 	}
-	if uid == 0 || gid == 0 {
+	if identity.Validate() != nil {
 		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
 	}
 	if err := ctx.Err(); err != nil {
@@ -164,7 +184,8 @@ func (r *SQLitePayloadBrokerBindingResolver) ResolvePayloadBrokerRuntime(
 		InstanceID: binding.Identity.InstanceID, OperationID: binding.OperationID,
 		HostSessionID: binding.HostSessionID, Generation: binding.Generation,
 		DeploymentMode: binding.DeploymentMode, ManagerUnit: binding.ManagerUnit,
-		BootstrapPath: binding.RelativePath, BootstrapUID: uid, BootstrapGID: gid,
+		BootstrapPath: binding.RelativePath, BootstrapUID: identity.BootstrapUID, BootstrapGID: identity.BootstrapGID,
+		PayloadUID: identity.PayloadUID, PayloadGID: identity.PayloadGID,
 	}, nil
 }
 
