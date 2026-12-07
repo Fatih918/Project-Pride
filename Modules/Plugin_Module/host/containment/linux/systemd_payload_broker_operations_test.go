@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 type payloadBrokerCgroupBackendStub struct {
@@ -54,6 +56,41 @@ func validPayloadBrokerUnit() SystemdUnitSnapshot {
 	return SystemdUnitSnapshot{
 		Name: "pride-host.service", ControlGroup: "/system.slice/pride-host.service",
 		ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
+	}
+}
+
+func TestPayloadCgroupParentBoundaryRequiresHostOwnedNonWritableAnchor(t *testing.T) {
+	directoryMode := uint32(unix.S_IFDIR | 0755)
+	controlMode := uint32(unix.S_IFREG | 0644)
+	targets := []payloadCgroupOwnerTarget{
+		{uid: 1000, gid: 1000, mode: controlMode},
+		{uid: 1000, gid: 1000, mode: controlMode},
+		{uid: 1000, gid: 1000, mode: controlMode},
+	}
+	if !payloadCgroupParentBoundarySafe(1000, directoryMode, 1200, 1201, targets) {
+		t.Fatal("safe Host-owned parent was rejected")
+	}
+	cases := []struct {
+		name         string
+		directoryUID uint32
+		directoryMode uint32
+		targets      []payloadCgroupOwnerTarget
+	}{
+		{"Bootstrap owns parent directory", 1200, directoryMode, targets},
+		{"payload owns parent directory", 1201, directoryMode, targets},
+		{"parent directory is group writable", 1000, uint32(unix.S_IFDIR | 0775), targets},
+		{"parent directory is not writable by owner", 1000, uint32(unix.S_IFDIR | 0555), targets},
+		{"Bootstrap owns parent control", 1000, directoryMode, []payloadCgroupOwnerTarget{{uid: 1200, gid: 1000, mode: controlMode}}},
+		{"payload owns parent control", 1000, directoryMode, []payloadCgroupOwnerTarget{{uid: 1201, gid: 1000, mode: controlMode}}},
+		{"parent control is group writable", 1000, directoryMode, []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000, mode: uint32(unix.S_IFREG | 0664)}}},
+		{"parent control is not owner writable", 1000, directoryMode, []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000, mode: uint32(unix.S_IFREG | 0444)}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if payloadCgroupParentBoundarySafe(tc.directoryUID, tc.directoryMode, 1200, 1201, tc.targets) {
+				t.Fatal("unsafe parent boundary was accepted")
+			}
+		})
 	}
 }
 
