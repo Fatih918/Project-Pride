@@ -117,7 +117,7 @@ func (p *FilePayloadBrokerIdentityProvider) ResolvePayloadBrokerIdentity(ctx con
 			found = record
 		}
 	}
-	if found == nil || found.PluginID != binding.Identity.Artifact.PluginID ||
+	if found == nil || found.PluginID != string(binding.Identity.Artifact.PluginID) ||
 		found.PluginVersion != binding.Identity.Artifact.PluginVersion ||
 		found.ArtifactSHA256 != binding.Identity.Artifact.SHA256 ||
 		found.BootstrapUID == 0 || found.BootstrapGID != p.bootstrapGID ||
