@@ -82,11 +82,28 @@ func validCgroupRelativePath(value string) bool {
 
 // CgroupBindingStore persists the trusted mapping from an immutable runtime
 // identity and launch operation to a cgroup path and deployment authority.
-type CgroupBindingStore interface {
-	Create(context.Context, CgroupBinding) error
+type CgroupBindingReader interface {
 	GetLatest(context.Context, string) (CgroupBinding, error)
+}
+
+type CgroupBindingStore interface {
+	CgroupBindingReader
+	Create(context.Context, CgroupBinding) error
 	Revoke(context.Context, string, int64, int64) error
 	MarkRemoved(context.Context, string, int64, int64) error
+}
+
+type SQLiteCgroupBindingReader struct{ db *sql.DB }
+
+func NewSQLiteCgroupBindingReader(db *sql.DB) (*SQLiteCgroupBindingReader, error) {
+	if db == nil {
+		return nil, ErrCgroupBindingInvalid
+	}
+	return &SQLiteCgroupBindingReader{db: db}, nil
+}
+
+func (s *SQLiteCgroupBindingReader) GetLatest(ctx context.Context, instanceID string) (CgroupBinding, error) {
+	return getLatestCgroupBinding(ctx, s.db, instanceID)
 }
 
 type SQLiteCgroupBindingStore struct{ db *sql.DB }
@@ -199,12 +216,16 @@ func (s *SQLiteCgroupBindingStore) Create(ctx context.Context, binding CgroupBin
 }
 
 func (s *SQLiteCgroupBindingStore) GetLatest(ctx context.Context, instanceID string) (CgroupBinding, error) {
-	if ctx == nil || strings.TrimSpace(instanceID) == "" || len(instanceID) > 128 {
+	return getLatestCgroupBinding(ctx, s.db, instanceID)
+}
+
+func getLatestCgroupBinding(ctx context.Context, db *sql.DB, instanceID string) (CgroupBinding, error) {
+	if ctx == nil || db == nil || strings.TrimSpace(instanceID) == "" || len(instanceID) > 128 {
 		return CgroupBinding{}, ErrCgroupBindingInvalid
 	}
 	var b CgroupBinding
 	var created, updated string
-	err := s.db.QueryRowContext(ctx, `SELECT instance_id,generation,plugin_id,plugin_version,artifact_sha256,
+	err := db.QueryRowContext(ctx, `SELECT instance_id,generation,plugin_id,plugin_version,artifact_sha256,
 		operation_id,host_session_id,deployment_mode,manager_unit,relative_path,state,removed,revision,created_at,updated_at
 		FROM host_linux_cgroup_bindings WHERE instance_id=? ORDER BY generation DESC LIMIT 1`, instanceID).Scan(
 		&b.Identity.InstanceID, &b.Generation, &b.Identity.Artifact.PluginID, &b.Identity.Artifact.PluginVersion,
