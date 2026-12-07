@@ -3,6 +3,7 @@ Description=PRIDE privileged payload delegation broker
 Documentation=man:systemd.service(5)
 After=dbus.socket
 Requires=dbus.socket
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -11,7 +12,6 @@ User=root
 Group=root
 Restart=on-failure
 RestartSec=2s
-StartLimitIntervalSec=0
 TimeoutStopSec=10s
 KillMode=control-group
 NoNewPrivileges=yes
