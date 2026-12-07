@@ -2,7 +2,7 @@
 
 **Contract:** PBC-LINUX-0001  
 **Version:** 0.1.0  
-**Status:** Proposed design — implementation and platform approval pending  
+**Status:** Proposed design — implementation and platform approval pending; payload delegation feasibility review recorded, blocking gates unresolved  
 **Related:** PLR-ADR-0008, PBC-0001, PBC-0002
 
 ## 1. Decision summary
@@ -214,3 +214,8 @@ Linux activation remains disabled until:
 - resource and authority controls are enforced;
 - all applicable PBC-0002 and Linux-specific adversarial tests pass;
 - independent security review approves the exact profile.
+
+
+## 12. Payload delegation feasibility review
+
+The follow-up review is recorded in [Linux Payload Delegation Feasibility Review](Linux%20Payload%20Delegation%20Feasibility%20Review.md). It confirms that the current runtime directory topology is not proof of a Bootstrap/payload authority boundary. Ownership and common-ancestor migration permissions, distinct identities, namespace restrictions, and independent owner-death cleanup remain unproven. No payload delegation implementation or activation is approved by that review.
