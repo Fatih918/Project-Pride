@@ -53,7 +53,7 @@ func (r PayloadBrokerRequest) Validate() error {
 }
 
 // PayloadBrokerRuntime is resolved from Host-owned durable state. Bootstrap
-// identity is provisioned by trusted Host composition, never by the request.
+// Bootstrap and payload identities are provisioned by trusted Host composition, never by the request.
 type PayloadBrokerRuntime struct {
 	InstanceID     string
 	OperationID    string
@@ -101,7 +101,7 @@ type PayloadBrokerIdentityProvider interface {
 }
 
 // SQLitePayloadBrokerBindingResolver authorizes only the latest durable READY
-// systemd-service generation. The Bootstrap UID/GID provider is trusted Host
+// systemd-service generation. The identity provider is trusted Host
 // configuration; no peer identity is accepted from the wire request.
 type SQLitePayloadBrokerBindingResolver struct {
 	store         CgroupBindingStore
