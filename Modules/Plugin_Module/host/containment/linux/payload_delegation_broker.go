@@ -34,11 +34,11 @@ const (
 // PayloadBrokerRequest intentionally contains identifiers, never cgroup paths,
 // file descriptors, executable paths, or caller-selected resource policy.
 type PayloadBrokerRequest struct {
-	Version      int                `json:"version"`
-	Action       PayloadBrokerAction `json:"action"`
-	InstanceID   string             `json:"instance_id"`
-	OperationID  string             `json:"operation_id"`
-	Generation   int64              `json:"generation"`
+	Version     int                 `json:"version"`
+	Action      PayloadBrokerAction `json:"action"`
+	InstanceID  string              `json:"instance_id"`
+	OperationID string              `json:"operation_id"`
+	Generation  int64               `json:"generation"`
 }
 
 func (r PayloadBrokerRequest) Validate() error {
@@ -55,15 +55,15 @@ func (r PayloadBrokerRequest) Validate() error {
 // PayloadBrokerRuntime is resolved from Host-owned durable state. Bootstrap
 // identity is provisioned by trusted Host composition, never by the request.
 type PayloadBrokerRuntime struct {
-	InstanceID          string
-	OperationID         string
-	HostSessionID       string
-	Generation          int64
-	DeploymentMode      DeploymentMode
-	ManagerUnit         string
-	BootstrapPath       string
-	BootstrapUID        uint32
-	BootstrapGID        uint32
+	InstanceID     string
+	OperationID    string
+	HostSessionID  string
+	Generation     int64
+	DeploymentMode DeploymentMode
+	ManagerUnit    string
+	BootstrapPath  string
+	BootstrapUID   uint32
+	BootstrapGID   uint32
 }
 
 // PayloadBrokerBindingResolver must return only an exact, current, READY
@@ -84,10 +84,10 @@ type PayloadBrokerBootstrapIdentityProvider interface {
 // systemd-service generation. The Bootstrap UID/GID provider is trusted Host
 // configuration; no peer identity is accepted from the wire request.
 type SQLitePayloadBrokerBindingResolver struct {
-	store          CgroupBindingStore
-	hostSessionID  string
-	systemdReader  SystemdUnitReader
-	identity       PayloadBrokerBootstrapIdentityProvider
+	store         CgroupBindingStore
+	hostSessionID string
+	systemdReader SystemdUnitReader
+	identity      PayloadBrokerBootstrapIdentityProvider
 }
 
 func NewSQLitePayloadBrokerBindingResolver(
@@ -166,9 +166,9 @@ type PayloadBrokerOperations interface {
 }
 
 type PayloadDelegationBroker struct {
-	resolver  PayloadBrokerBindingResolver
+	resolver   PayloadBrokerBindingResolver
 	operations PayloadBrokerOperations
-	maxBytes  int64
+	maxBytes   int64
 }
 
 func NewPayloadDelegationBroker(
