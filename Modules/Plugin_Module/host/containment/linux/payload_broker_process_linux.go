@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -55,7 +56,7 @@ func LoadPayloadBrokerProcessConfig(path string) (PayloadBrokerProcessConfig, er
 		return PayloadBrokerProcessConfig{}, errors.Join(ErrPayloadBrokerProcess, err)
 	}
 	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, context.Canceled) && trailing != nil {
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return PayloadBrokerProcessConfig{}, ErrPayloadBrokerProcess
 	}
 	return config, nil
@@ -184,7 +185,7 @@ func systemdActivatedPayloadBrokerListener(socketPath string, bootstrapGID uint3
 		_ = unixListener.Close()
 		return nil, errors.Join(ErrPayloadBrokerProcess, err)
 	}
-	stat, ok := info.Sys().(*unix.Stat_t)
+	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || stat.Uid != 0 || stat.Gid != bootstrapGID {
 		_ = unixListener.Close()
 		return nil, ErrPayloadBrokerProcess
@@ -213,4 +214,3 @@ func ServePayloadBrokerListener(ctx context.Context, listener *net.UnixListener,
 	}
 }
 
-var _ = os.ErrNotExist
