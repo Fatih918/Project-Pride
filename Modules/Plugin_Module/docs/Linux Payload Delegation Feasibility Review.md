@@ -2,7 +2,7 @@
 
 **Review:** PBC-LINUX-0001-FR-01  
 **Version:** 0.1.0  
-**Status:** Feasibility findings recorded — implementation decision still blocked  
+**Status:** Candidate B selected; broker protocol/authentication implementation in progress — activation remains blocked  
 **Scope:** Linux `systemd-service` deployment profile only  
 **Related:** PBC-LINUX-0001, PBC-0002, PLR-ADR-0008
 
@@ -153,11 +153,15 @@ Every experiment must record the kernel, architecture, systemd version, unit pro
 
 ## 7. Decision and implementation gate
 
-**Decision: do not implement payload delegation permissions or payload launch yet.**
+**Decision: select Candidate B (narrow privileged delegation broker) as the implementation direction.** This selects the architecture to implement; it does not mean the broker or payload boundary is production-ready.
+
+The first implementation slice adds a peer-authenticated Unix socket protocol. The broker reads UID/GID from kernel `SO_PEERCRED`, resolves a Host-owned runtime binding by exact instance/operation/generation, and exposes only fixed `create-payload` and `kill-payload` operations. Requests cannot carry cgroup paths or arbitrary control-file operations. Strict decoding rejects unknown fields, trailing values, and oversized requests.
+
+The protocol slice now includes a SQLite-backed resolver that requires the exact current READY systemd-service generation, matching operation and Host session, a live delegated systemd unit with all required controllers, and Bootstrap UID/GID from trusted Host configuration. It is intentionally not connected to Runtime Start and does not itself establish cgroup permissions, payload launch placement, or independent cleanup. The following implementation gates remain mandatory before payload activation:
 
 The current Host service delegation model has not demonstrated a distinct Bootstrap identity, an unprivileged payload identity, safe common-ancestor permissions, or independent owner-death cleanup. Applying guessed `chown`/mode changes would be unsafe and could create an escape path.
 
-The next coding PR must be selected only after one candidate has passed the experiments above. That PR should include the concrete manager/broker implementation, adversarial native fixtures, integration tests, cleanup/recovery tests, and updated support evidence together.
+The next implementation increments must deliver the descriptor-relative cgroup backend, independent systemd-managed broker lifecycle, Bootstrap-to-payload launch/termination path, and adversarial native integration fixtures. Each increment must include implementation, tests, and documentation in the same cohesive PR; a protocol-only result must not be represented as completed payload delegation.
 
 Until then:
 - existing runtime-root provisioning remains a Host-side containment primitive only;
