@@ -345,4 +345,21 @@ Unit tests cover exact path derivation, identity separation, systemd-unit valida
 
 The server dispatches one accepted connection at a time. This deliberately bounds concurrent privileged broker operations while the protocol already bounds each request size and connection deadline. Cancellation is observed through a short accept deadline. Close removes the socket only if the path still refers to the exact inode created by this listener; a replacement path is never unlinked.
 
-This is a listener primitive, not an independently supervised broker service. Host composition must still provide a separately managed broker process/unit, ensure the configured parent directory is provisioned securely, coordinate Bootstrap group membership, and implement crash/owner-death cleanup. The listener does not create cgroups, transfer cgroup authority, launch payloads, or authorize Runtime Start. Activation remains deny-by-default.
+This is a listener primitive, not an independently supervised broker service. Host composition must still provide a separately managed broker process/unit, ensure the configured parent directory is provisioned securely, coordinate Bootstrap group membership, and implement crash/owner-death cleanup. The listener does not create cgroups, transfer cgroup authority, launch payloads, or authorize Runtime Start.
+
+## Independently supervised systemd payload broker
+
+The Linux deployment now includes `cmd/pride-payload-broker` and the paired `deploy/systemd/pride-payload-broker.socket` / `pride-payload-broker.service` units. The socket unit owns `/run/pride-payload-broker/broker.sock` (root:`pride-bootstrap`, mode `0660`) and passes its listening descriptor to the broker through systemd socket activation. The broker validates `LISTEN_PID`, the exact descriptor count, Unix stream/listening state, socket path, owner, group, and mode before accepting connections. It never unlinks or recreates the systemd-owned socket.
+
+The service is a separate root-owned process and is deliberately **not** bound to the Host service lifetime. It uses a read-only SQLite binding reader, a live systemd D-Bus unit reader pinned to the configured Host unit, and per-request root-owned Host session and runtime identity files. The Host session file is re-read for each request so a Host restart invalidates bindings from the prior session without restarting the broker. The runtime identity map is also re-read for each request and binds credentials to the exact instance and artifact identity. Both files must be regular, root-owned, mode 0600 (or stricter), single-link files; symlinks, group/world permissions, duplicate instance records, shared Bootstrap/payload UIDs, and artifact mismatches are rejected.
+
+The broker process configuration is a root-owned mode-0600 JSON file. `deploy/systemd/payload-broker.example.json` and `payload-broker-identities.example.json` show the expected schema. The installer/Host composition must provision:
+- the shared `pride-bootstrap` group and use its numeric GID as `bootstrap_gid`
+- the broker config and identity map as root-owned mode-0600 files
+- the Host session ID file as a root-owned mode-0600 file, atomically replaced on each Host session start
+- the read-only path to the Host cgroup binding database and the exact Host `.service` unit
+- the broker executable at `/usr/libexec/pride/pride-payload-broker`, then enable `pride-payload-broker.socket`
+
+The broker service can remain alive when Host exits, but each operation still requires the configured Host unit to be active and the binding's Host session ID to match the current session file. This prevents stale READY bindings from a previous Host session from being used after restart. A missing or unreadable session/identity file denies every request.
+
+This completes the independent process and systemd socket/service lifecycle primitive, **not the full broker-to-Host installation workflow**. Host-side atomic session publication, identity-map reconciliation, installation/upgrade ordering, owner-death cleanup, Bootstrap-side cgroup management, and pre-execution payload launch remain blocking integration work. The service does not authorize Runtime Start. Activation remains deny-by-default.
