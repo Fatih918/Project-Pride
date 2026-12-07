@@ -1,0 +1,15 @@
+[Unit]
+Description=PRIDE privileged payload broker socket
+Documentation=man:systemd.socket(5)
+
+[Socket]
+ListenStream=/run/pride-payload-broker/broker.sock
+SocketUser=root
+SocketGroup=pride-bootstrap
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+Service=pride-payload-broker.service
+
+[Install]
+WantedBy=sockets.target
