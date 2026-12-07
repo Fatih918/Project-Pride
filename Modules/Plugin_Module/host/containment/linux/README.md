@@ -3,6 +3,12 @@
 This package performs **read-only, non-activating** discovery for Linux Host
 deployment profiles.
 
+The systemd runtime provisioning implementation currently establishes a Host-owned
+runtime layout and resource envelope only. Creating `payload-delegation` and
+`payload` directories does not prove UID/GID separation, cgroup migration denial,
+restricted namespace visibility, or owner-death cleanup. Payload delegation is
+not implemented or approved; see [Linux Payload Delegation Feasibility Review](../../docs/Linux%20Payload%20Delegation%20Feasibility%20Review.md).
+
 The caller supplies the deployment mode from trusted Host composition:
 - `systemd-service`
 - `desktop`
