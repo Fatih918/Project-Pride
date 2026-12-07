@@ -138,25 +138,74 @@ func readPayloadBrokerTrustedFile(path string, ownerUID uint32, maxBytes int64) 
 	if !validAbsoluteCleanPath(path) || maxBytes <= 0 {
 		return nil, ErrPayloadBrokerTrustedFile
 	}
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	fd, err := openPayloadBrokerTrustedFile(path, ownerUID)
 	if err != nil {
-		return nil, errors.Join(ErrPayloadBrokerTrustedFile, err)
+		return nil, err
 	}
 	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
 	var stat unix.Stat_t
 	if err := unix.Fstat(fd, &stat); err != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG ||
-		stat.Uid != ownerUID || stat.Nlink != 1 || stat.Mode&0077 != 0 {
+		stat.Uid != ownerUID || stat.Nlink != 1 || stat.Mode&0177 != 0 || stat.Mode&0400 == 0 {
 		return nil, errors.Join(ErrPayloadBrokerTrustedFile, err)
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
 	if err != nil || int64(len(data)) > maxBytes {
 		return nil, errors.Join(ErrPayloadBrokerTrustedFile, err)
 	}
-	if err := file.Close(); err != nil {
-		return nil, fmt.Errorf("%w: close trusted file: %v", ErrPayloadBrokerTrustedFile, err)
-	}
 	return data, nil
+}
+
+func openPayloadBrokerTrustedFile(filePath string, ownerUID uint32) (int, error) {
+	if !validAbsoluteCleanPath(filePath) {
+		return -1, ErrPayloadBrokerTrustedFile
+	}
+	parentPath := filePath[:strings.LastIndex(filePath, "/")]
+	if parentPath == "" {
+		parentPath = "/"
+	}
+	parentFD, err := openPayloadBrokerTrustedDirectory(parentPath, ownerUID)
+	if err != nil {
+		return -1, err
+	}
+	defer unix.Close(parentFD)
+	name := filePath[strings.LastIndex(filePath, "/")+1:]
+	fd, err := unix.Openat(parentFD, name, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return -1, errors.Join(ErrPayloadBrokerTrustedFile, err)
+	}
+	return fd, nil
+}
+
+func openPayloadBrokerTrustedDirectory(directoryPath string, ownerUID uint32) (int, error) {
+	if !validAbsoluteCleanPath(directoryPath) {
+		return -1, ErrPayloadBrokerTrustedFile
+	}
+	fd, err := unix.Open("/", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return -1, errors.Join(ErrPayloadBrokerTrustedFile, err)
+	}
+	if directoryPath == "/" {
+		return fd, nil
+	}
+	for _, segment := range strings.Split(strings.TrimPrefix(directoryPath, "/"), "/") {
+		nextFD, openErr := unix.Openat(fd, segment, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+		if openErr != nil {
+			_ = unix.Close(fd)
+			return -1, errors.Join(ErrPayloadBrokerTrustedFile, openErr)
+		}
+		var stat unix.Stat_t
+		statErr := unix.Fstat(nextFD, &stat)
+		if statErr != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
+			(stat.Uid != 0 && stat.Uid != ownerUID) || stat.Mode&0022 != 0 {
+			_ = unix.Close(nextFD)
+			_ = unix.Close(fd)
+			return -1, errors.Join(ErrPayloadBrokerTrustedFile, statErr)
+		}
+		_ = unix.Close(fd)
+		fd = nextFD
+	}
+	return fd, nil
 }
 
 var _ PayloadBrokerHostSessionProvider = (*FilePayloadBrokerHostSessionProvider)(nil)
