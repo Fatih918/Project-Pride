@@ -33,11 +33,15 @@ func (s payloadBrokerIdentityStub) ResolveBootstrapIdentity(context.Context, Cgr
 
 func readySystemdPayloadBrokerBinding() CgroupBinding {
 	request := validProvisionRequest()
+	request.DeploymentMode = DeploymentSystemdService
+	request.ManagerUnit = "pride-host.service"
+	request.Generation = 3
+	runtimeName := runtimeCgroupName(request)
 	return CgroupBinding{
 		Identity: request.Identity, OperationID: request.OperationID, HostSessionID: request.HostSessionID,
 		Generation: 3, Revision: 1, DeploymentMode: DeploymentSystemdService,
 		ManagerUnit:  "pride-host.service",
-		RelativePath: "system.slice/pride-host.service/runtime-abc/bootstrap",
+		RelativePath: "system.slice/pride-host.service/" + runtimeName + "/bootstrap",
 		State:        CgroupBindingReady, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
 	}
 }
@@ -49,7 +53,7 @@ func TestSQLitePayloadBrokerBindingResolverRequiresExactReadySystemdGeneration(t
 		Name: binding.ManagerUnit, ControlGroup: "/system.slice/pride-host.service",
 		ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
 	}}
-	identity := payloadBrokerIdentityStub{uid: uint32(os.Getuid()), gid: uint32(os.Getgid())}
+	identity := payloadBrokerIdentityStub{uid: 1200, gid: 1200}
 	resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID, reader, identity)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +92,7 @@ func TestSQLitePayloadBrokerBindingResolverRejectsStaleOrRevokedBinding(t *testi
 				ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
 			}}
 			resolver, err := NewSQLitePayloadBrokerBindingResolver(store, "host-session-1", reader,
-				payloadBrokerIdentityStub{uid: 1, gid: 1})
+				payloadBrokerIdentityStub{uid: 1200, gid: 1200})
 			if err != nil {
 				t.Fatal(err)
 			}
