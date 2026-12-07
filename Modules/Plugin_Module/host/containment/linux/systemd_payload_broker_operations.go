@@ -4,6 +4,7 @@ package linux
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -127,7 +128,7 @@ func payloadBrokerCgroupRelativePath(runtime PayloadBrokerRuntime, unit SystemdU
 	if !strings.HasPrefix(runtimeName, "runtime-") || len(runtimeName) != len("runtime-")+24 {
 		return "", ErrSystemdPayloadBrokerOperations
 	}
-	if _, err := fmt.Sscanf(runtimeName, "runtime-%24x", new([12]byte)); err != nil {
+	if _, err := hex.DecodeString(strings.TrimPrefix(runtimeName, "runtime-")); err != nil {
 		return "", ErrSystemdPayloadBrokerOperations
 	}
 	unitRelative := strings.TrimPrefix(unit.ControlGroup, "/")
@@ -201,12 +202,12 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 	changed := make([]payloadCgroupOwnerTarget, 0, len(targets)+1)
 	rollback := func(cause error) error {
 		var rollbackErrors []error
-		if err := unix.Fchown(fd, directoryStat.Uid, directoryStat.Gid); err != nil {
+		if err := unix.Fchown(fd, int(directoryStat.Uid), int(directoryStat.Gid)); err != nil {
 			rollbackErrors = append(rollbackErrors, err)
 		}
 		for i := len(changed) - 1; i >= 0; i-- {
 			target := changed[i]
-			if err := unix.Fchown(target.fd, target.uid, target.gid); err != nil {
+			if err := unix.Fchown(target.fd, int(target.uid), int(target.gid)); err != nil {
 				rollbackErrors = append(rollbackErrors, fmt.Errorf("restore %s ownership: %w", target.name, err))
 			}
 		}
@@ -216,12 +217,12 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 		return cause
 	}
 	for _, target := range targets {
-		if err := unix.Fchown(target.fd, bootstrapUID, bootstrapGID); err != nil {
+		if err := unix.Fchown(target.fd, int(bootstrapUID), int(bootstrapGID)); err != nil {
 			return rollback(fmt.Errorf("delegate %s ownership: %w", target.name, err))
 		}
 		changed = append(changed, target)
 	}
-	if err := unix.Fchown(fd, bootstrapUID, bootstrapGID); err != nil {
+	if err := unix.Fchown(fd, int(bootstrapUID), int(bootstrapGID)); err != nil {
 		return rollback(fmt.Errorf("delegate payload cgroup directory ownership: %w", err))
 	}
 	var afterDirectory unix.Stat_t
