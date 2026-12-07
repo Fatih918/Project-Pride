@@ -20,7 +20,7 @@ var ErrPayloadBrokerTrustedFile = errors.New("payload broker trusted file is uns
 const maxPayloadBrokerTrustedFileBytes = 1 << 20
 
 type FilePayloadBrokerHostSessionProvider struct {
-	path    string
+	path     string
 	ownerUID uint32
 }
 
@@ -50,7 +50,7 @@ func (p *FilePayloadBrokerHostSessionProvider) CurrentHostSessionID(ctx context.
 }
 
 type payloadBrokerIdentityFile struct {
-	Version    int                            `json:"version"`
+	Version    int                           `json:"version"`
 	Identities []payloadBrokerIdentityRecord `json:"identities"`
 }
 
@@ -69,8 +69,8 @@ type payloadBrokerIdentityRecord struct {
 // request. Updates therefore take effect without restarting the privileged
 // broker, and no peer-supplied identity is trusted.
 type FilePayloadBrokerIdentityProvider struct {
-	path        string
-	ownerUID    uint32
+	path         string
+	ownerUID     uint32
 	bootstrapGID uint32
 }
 
