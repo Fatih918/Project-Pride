@@ -33,10 +33,10 @@ type systemdPayloadBrokerCgroupBackend interface {
 // Host-resolved Bootstrap binding and revalidates the live unit before and
 // after each operation.
 type SystemdPayloadBrokerOperations struct {
-	reader       SystemdUnitReader
-	cgroupRoot   string
-	backend      systemdPayloadBrokerCgroupBackend
-	killTimeout  time.Duration
+	reader      SystemdUnitReader
+	cgroupRoot  string
+	backend     systemdPayloadBrokerCgroupBackend
+	killTimeout time.Duration
 }
 
 func NewSystemdPayloadBrokerOperations(reader SystemdUnitReader, cgroupRoot string) (*SystemdPayloadBrokerOperations, error) {
