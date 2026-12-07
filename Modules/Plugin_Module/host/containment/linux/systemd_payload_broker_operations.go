@@ -24,7 +24,7 @@ var (
 const defaultPayloadKillTimeout = 5 * time.Second
 
 type systemdPayloadBrokerCgroupBackend interface {
-	DelegatePayload(cgroupRoot, relativePath string, bootstrapUID, bootstrapGID uint32) error
+	DelegatePayload(cgroupRoot, relativePath string, bootstrapUID, bootstrapGID, payloadUID uint32) error
 	KillPayload(context.Context, string, string, uint32, uint32, uint32, time.Duration) error
 }
 
@@ -54,7 +54,7 @@ func (o *SystemdPayloadBrokerOperations) CreatePayload(ctx context.Context, runt
 	if err != nil {
 		return err
 	}
-	if err := o.backend.DelegatePayload(o.cgroupRoot, relative, runtime.BootstrapUID, runtime.BootstrapGID); err != nil {
+	if err := o.backend.DelegatePayload(o.cgroupRoot, relative, runtime.BootstrapUID, runtime.BootstrapGID, runtime.PayloadUID); err != nil {
 		return fmt.Errorf("%w: delegate payload subtree: %v", ErrSystemdPayloadBrokerOperations, err)
 	}
 	if err := o.verifyUnitUnchanged(ctx, unit); err != nil {
@@ -149,10 +149,11 @@ type payloadCgroupOwnerTarget struct {
 
 func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 	cgroupRoot, relativePath string,
-	bootstrapUID, bootstrapGID uint32,
+	bootstrapUID, bootstrapGID, payloadUID uint32,
 ) error {
 	if !validAbsoluteCleanPath(cgroupRoot) || cgroupRoot == "/" ||
-		!validCgroupRelativePath(relativePath) || bootstrapUID == 0 || bootstrapGID == 0 {
+		!validCgroupRelativePath(relativePath) || bootstrapUID == 0 || bootstrapGID == 0 ||
+		payloadUID == 0 || payloadUID == bootstrapUID {
 		return ErrSystemdPayloadBrokerOperations
 	}
 	fd, err := openPayloadCgroup(cgroupRoot, relativePath)
@@ -165,7 +166,8 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 	}
 
 	var directoryStat unix.Stat_t
-	if err := unix.Fstat(fd, &directoryStat); err != nil || directoryStat.Mode&unix.S_IFMT != unix.S_IFDIR {
+	if err := unix.Fstat(fd, &directoryStat); err != nil || directoryStat.Mode&unix.S_IFMT != unix.S_IFDIR ||
+		directoryStat.Uid == payloadUID || directoryStat.Mode&0022 != 0 || directoryStat.Mode&0300 != 0300 {
 		return errors.Join(ErrPayloadBrokerDelegationState, err)
 	}
 	targets := make([]payloadCgroupOwnerTarget, 0, 3)
@@ -176,7 +178,8 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 			return errors.Join(ErrPayloadBrokerDelegationState, openErr)
 		}
 		var stat unix.Stat_t
-		if statErr := unix.Fstat(controlFD, &stat); statErr != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG {
+		if statErr := unix.Fstat(controlFD, &stat); statErr != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG ||
+			stat.Uid == payloadUID || stat.Mode&0022 != 0 || stat.Mode&0200 == 0 {
 			_ = unix.Close(controlFD)
 			closePayloadOwnerTargets(targets)
 			return errors.Join(ErrPayloadBrokerDelegationState, statErr)
@@ -227,13 +230,15 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 	}
 	var afterDirectory unix.Stat_t
 	if err := unix.Fstat(fd, &afterDirectory); err != nil ||
-		afterDirectory.Uid != bootstrapUID || afterDirectory.Gid != bootstrapGID {
+		afterDirectory.Uid != bootstrapUID || afterDirectory.Gid != bootstrapGID ||
+		afterDirectory.Mode&0022 != 0 || afterDirectory.Mode&0300 != 0300 {
 		return rollback(errors.Join(ErrPayloadBrokerDelegationState, err))
 	}
 	for _, target := range targets {
 		var after unix.Stat_t
 		if err := unix.Fstat(target.fd, &after); err != nil ||
-			after.Uid != bootstrapUID || after.Gid != bootstrapGID {
+			after.Uid != bootstrapUID || after.Gid != bootstrapGID ||
+			after.Uid == payloadUID || after.Mode&0022 != 0 || after.Mode&0200 == 0 {
 			return rollback(errors.Join(ErrPayloadBrokerDelegationState, err))
 		}
 	}
