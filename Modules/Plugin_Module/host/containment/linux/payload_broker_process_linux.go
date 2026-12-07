@@ -58,7 +58,11 @@ func (c PayloadBrokerProcessConfig) Validate() error {
 // LoadPayloadBrokerProcessConfig accepts only a root-owned, mode-0600 regular
 // file. The service never accepts privileged paths or identities from argv.
 func LoadPayloadBrokerProcessConfig(path string) (PayloadBrokerProcessConfig, error) {
-	data, err := readPayloadBrokerTrustedFile(path, 0, 64*1024)
+	return loadPayloadBrokerProcessConfig(path, 0)
+}
+
+func loadPayloadBrokerProcessConfig(path string, ownerUID uint32) (PayloadBrokerProcessConfig, error) {
+	data, err := readPayloadBrokerTrustedFile(path, ownerUID, 64*1024)
 	if err != nil {
 		return PayloadBrokerProcessConfig{}, err
 	}
