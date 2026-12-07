@@ -55,11 +55,15 @@ func (r PayloadBrokerRequest) Validate() error {
 // PayloadBrokerRuntime is resolved from Host-owned durable state. Bootstrap
 // identity is provisioned by trusted Host composition, never by the request.
 type PayloadBrokerRuntime struct {
-	InstanceID   string
-	OperationID  string
-	Generation   int64
-	BootstrapUID uint32
-	BootstrapGID uint32
+	InstanceID          string
+	OperationID         string
+	HostSessionID       string
+	Generation          int64
+	DeploymentMode      DeploymentMode
+	ManagerUnit         string
+	BootstrapPath       string
+	BootstrapUID        uint32
+	BootstrapGID        uint32
 }
 
 // PayloadBrokerBindingResolver must return only an exact, current, READY
@@ -71,6 +75,91 @@ type PayloadBrokerBindingResolver interface {
 
 // PayloadBrokerOperations executes fixed operations against the resolved
 // generation. Implementations derive all cgroup paths from Host-owned bindings.
+
+type PayloadBrokerBootstrapIdentityProvider interface {
+	ResolveBootstrapIdentity(context.Context, CgroupBinding) (uint32, uint32, error)
+}
+
+// SQLitePayloadBrokerBindingResolver authorizes only the latest durable READY
+// systemd-service generation. The Bootstrap UID/GID provider is trusted Host
+// configuration; no peer identity is accepted from the wire request.
+type SQLitePayloadBrokerBindingResolver struct {
+	store          CgroupBindingStore
+	hostSessionID  string
+	systemdReader  SystemdUnitReader
+	identity       PayloadBrokerBootstrapIdentityProvider
+}
+
+func NewSQLitePayloadBrokerBindingResolver(
+	store CgroupBindingStore,
+	hostSessionID string,
+	systemdReader SystemdUnitReader,
+	identity PayloadBrokerBootstrapIdentityProvider,
+) (*SQLitePayloadBrokerBindingResolver, error) {
+	if store == nil || strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 ||
+		systemdReader == nil || identity == nil {
+		return nil, ErrPayloadBrokerBinding
+	}
+	return &SQLitePayloadBrokerBindingResolver{
+		store: store, hostSessionID: hostSessionID, systemdReader: systemdReader, identity: identity,
+	}, nil
+}
+
+func (r *SQLitePayloadBrokerBindingResolver) ResolvePayloadBrokerRuntime(
+	ctx context.Context,
+	request PayloadBrokerRequest,
+) (PayloadBrokerRuntime, error) {
+	if r == nil || ctx == nil || request.Validate() != nil {
+		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
+	}
+	binding, err := r.store.GetLatest(ctx, request.InstanceID)
+	if err != nil {
+		return PayloadBrokerRuntime{}, errors.Join(ErrPayloadBrokerBinding, err)
+	}
+	if binding.Validate() != nil || binding.State != CgroupBindingReady || binding.Removed ||
+		binding.Identity.InstanceID != request.InstanceID ||
+		binding.OperationID != request.OperationID || binding.Generation != request.Generation ||
+		binding.HostSessionID != r.hostSessionID || binding.DeploymentMode != DeploymentSystemdService ||
+		!validSystemdServiceName(binding.ManagerUnit) {
+		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
+	}
+	snapshot, err := r.systemdReader.ReadUnit(ctx, binding.ManagerUnit)
+	if err != nil || snapshot.Name != binding.ManagerUnit || snapshot.ActiveState != "active" ||
+		!snapshot.Delegate || !validAbsoluteCleanPath(snapshot.ControlGroup) {
+		return PayloadBrokerRuntime{}, errors.Join(ErrPayloadBrokerBinding, err)
+	}
+	available := make(map[string]struct{}, len(snapshot.DelegateControllers))
+	for _, controller := range snapshot.DelegateControllers {
+		if !validControllerName(controller) {
+			return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
+		}
+		available[controller] = struct{}{}
+	}
+	for _, controller := range requiredControllers {
+		if _, ok := available[controller]; !ok {
+			return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
+		}
+	}
+	unitRelative := strings.TrimPrefix(snapshot.ControlGroup, "/")
+	bootstrapRelative := binding.RelativePath
+	if bootstrapRelative == unitRelative || !strings.HasPrefix(bootstrapRelative, strings.TrimSuffix(unitRelative, "/")+"/") {
+		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
+	}
+	uid, gid, err := r.identity.ResolveBootstrapIdentity(ctx, binding)
+	if err != nil {
+		return PayloadBrokerRuntime{}, errors.Join(ErrPayloadBrokerBinding, err)
+	}
+	if err := ctx.Err(); err != nil {
+		return PayloadBrokerRuntime{}, err
+	}
+	return PayloadBrokerRuntime{
+		InstanceID: binding.Identity.InstanceID, OperationID: binding.OperationID,
+		HostSessionID: binding.HostSessionID, Generation: binding.Generation,
+		DeploymentMode: binding.DeploymentMode, ManagerUnit: binding.ManagerUnit,
+		BootstrapPath: binding.RelativePath, BootstrapUID: uid, BootstrapGID: gid,
+	}, nil
+}
+
 type PayloadBrokerOperations interface {
 	CreatePayload(context.Context, PayloadBrokerRuntime) error
 	KillPayload(context.Context, PayloadBrokerRuntime) error
