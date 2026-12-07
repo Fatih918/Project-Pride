@@ -147,8 +147,7 @@ func TestSystemdPayloadCgroupBackendRejectsNonCgroup2Filesystem(t *testing.T) {
 	err := (osSystemdPayloadBrokerCgroupBackend{}).DelegatePayload(
 		root, "runtime", 1200, 1200,
 	)
-	if !errors.Is(err, ErrSystemdPayloadBrokerProvisioning) &&
-		!errors.Is(err, ErrSystemdRuntimeCgroupProvisioning) && err == nil {
+	if err == nil {
 		t.Fatal("DelegatePayload() unexpectedly accepted a non-cgroup2 filesystem")
 	}
 }
