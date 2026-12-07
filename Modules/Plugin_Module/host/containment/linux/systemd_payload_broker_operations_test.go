@@ -159,7 +159,7 @@ func TestSystemdPayloadCgroupBackendRejectsNonCgroup2Filesystem(t *testing.T) {
 func TestSystemdPayloadBrokerOperationsPropagatesBackendFailures(t *testing.T) {
 	backend := &payloadBrokerCgroupBackendStub{delegateErr: errors.New("chown denied")}
 	operations := &SystemdPayloadBrokerOperations{
-		reader: payloadBrokerSystemdReaderStub{snapshot: validPayloadBrokerUnit()},
+		reader:     payloadBrokerSystemdReaderStub{snapshot: validPayloadBrokerUnit()},
 		cgroupRoot: "/sys/fs/cgroup", backend: backend,
 	}
 	if err := operations.CreatePayload(context.Background(), validSystemdPayloadBrokerRuntime()); !errors.Is(err, ErrSystemdPayloadBrokerOperations) {
