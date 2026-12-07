@@ -71,10 +71,10 @@ func TestPayloadCgroupParentBoundaryRequiresHostOwnedNonWritableAnchor(t *testin
 		t.Fatal("safe Host-owned parent was rejected")
 	}
 	cases := []struct {
-		name         string
-		directoryUID uint32
+		name          string
+		directoryUID  uint32
 		directoryMode uint32
-		targets      []payloadCgroupOwnerTarget
+		targets       []payloadCgroupOwnerTarget
 	}{
 		{"Bootstrap owns parent directory", 1200, directoryMode, targets},
 		{"payload owns parent directory", 1201, directoryMode, targets},
@@ -96,40 +96,40 @@ func TestPayloadCgroupParentBoundaryRequiresHostOwnedNonWritableAnchor(t *testin
 
 func TestPayloadCgroupOwnershipStateRejectsPartialBootstrapOwnership(t *testing.T) {
 	cases := []struct {
-		name          string
-		directoryUID  uint32
-		directoryGID  uint32
-		targets       []payloadCgroupOwnerTarget
-		wantAll       bool
-		wantNone      bool
+		name         string
+		directoryUID uint32
+		directoryGID uint32
+		targets      []payloadCgroupOwnerTarget
+		wantAll      bool
+		wantNone     bool
 	}{
 		{
-			name: "fully delegated",
+			name:         "fully delegated",
 			directoryUID: 1200, directoryGID: 1200,
 			targets: []payloadCgroupOwnerTarget{{uid: 1200, gid: 1200}, {uid: 1200, gid: 1200}},
 			wantAll: true,
 		},
 		{
-			name: "not delegated",
+			name:         "not delegated",
 			directoryUID: 1000, directoryGID: 1000,
-			targets: []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000}, {uid: 1000, gid: 1000}},
-			wantNone: true,
+			targets:      []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000}, {uid: 1000, gid: 1000}},
+			wantNone:     true,
 		},
 		{
-			name: "directory partially owned by bootstrap",
+			name:         "directory partially owned by bootstrap",
 			directoryUID: 1200, directoryGID: 1000,
-			targets: []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000}, {uid: 1000, gid: 1000}},
+			targets:      []payloadCgroupOwnerTarget{{uid: 1000, gid: 1000}, {uid: 1000, gid: 1000}},
 		},
 		{
-			name: "control partially owned by bootstrap",
+			name:         "control partially owned by bootstrap",
 			directoryUID: 1000, directoryGID: 1000,
-			targets: []payloadCgroupOwnerTarget{{uid: 1200, gid: 1000}, {uid: 1000, gid: 1000}},
+			targets:      []payloadCgroupOwnerTarget{{uid: 1200, gid: 1000}, {uid: 1000, gid: 1000}},
 		},
 		{
-			name: "matching group without bootstrap ownership",
+			name:         "matching group without bootstrap ownership",
 			directoryUID: 1000, directoryGID: 1200,
-			targets: []payloadCgroupOwnerTarget{{uid: 1000, gid: 1200}, {uid: 1000, gid: 1000}},
-			wantNone: true,
+			targets:      []payloadCgroupOwnerTarget{{uid: 1000, gid: 1200}, {uid: 1000, gid: 1000}},
+			wantNone:     true,
 		},
 	}
 	for _, tc := range cases {
