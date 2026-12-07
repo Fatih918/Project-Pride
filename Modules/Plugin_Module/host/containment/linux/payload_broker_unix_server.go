@@ -120,6 +120,11 @@ func (s *PayloadBrokerUnixServer) Close() error {
 		return nil
 	}
 	closeErr := s.listener.Close()
+	// Closing an already-closed listener is expected during idempotent
+	// cleanup and must not mask the socket inode verification result.
+	if errors.Is(closeErr, net.ErrClosed) {
+		closeErr = nil
+	}
 	current, statErr := os.Lstat(s.path)
 	if errors.Is(statErr, os.ErrNotExist) {
 		return closeErr
