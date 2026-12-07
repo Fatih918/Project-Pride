@@ -15,6 +15,20 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func newPayloadBrokerSecureTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(".", ".payload-broker-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(absolute) })
+	return absolute
+}
+
 func writePayloadBrokerTestFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
@@ -26,7 +40,7 @@ func writePayloadBrokerTestFile(t *testing.T, path, content string) {
 }
 
 func TestLoadPayloadBrokerProcessConfigRequiresStrictRootOwnedConfiguration(t *testing.T) {
-	dir := t.TempDir()
+	dir := newPayloadBrokerSecureTempDir(t)
 	path := filepath.Join(dir, "broker.json")
 	config := PayloadBrokerProcessConfig{
 		Version: 1, DatabasePath: "/var/lib/pride/plugin-runtime.sqlite",
@@ -55,7 +69,7 @@ func TestLoadPayloadBrokerProcessConfigRequiresStrictRootOwnedConfiguration(t *t
 }
 
 func TestLoadPayloadBrokerProcessConfigRejectsWritableOrSymlinkedFiles(t *testing.T) {
-	dir := t.TempDir()
+	dir := newPayloadBrokerSecureTempDir(t)
 	target := filepath.Join(dir, "target.json")
 	writePayloadBrokerTestFile(t, target, `{"version":1}`)
 	writable := filepath.Join(dir, "writable.json")
@@ -76,7 +90,7 @@ func TestLoadPayloadBrokerProcessConfigRejectsWritableOrSymlinkedFiles(t *testin
 }
 
 func TestFilePayloadBrokerHostSessionProviderReadsCurrentSession(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "session-id")
+	path := filepath.Join(newPayloadBrokerSecureTempDir(t), "session-id")
 	writePayloadBrokerTestFile(t, path, "session-1\n")
 	provider, err := NewFilePayloadBrokerHostSessionProvider(path, uint32(os.Getuid()))
 	if err != nil {
@@ -95,7 +109,7 @@ func TestFilePayloadBrokerHostSessionProviderReadsCurrentSession(t *testing.T) {
 
 func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) {
 	binding := readySystemdPayloadBrokerBinding()
-	path := filepath.Join(t.TempDir(), "identities.json")
+	path := filepath.Join(newPayloadBrokerSecureTempDir(t), "identities.json")
 	document := payloadBrokerIdentityFile{
 		Version: 1,
 		Identities: []payloadBrokerIdentityRecord{{
@@ -140,7 +154,7 @@ func TestFilePayloadBrokerIdentityProviderRejectsDuplicateAndSharedUID(t *testin
 		ArtifactSHA256: binding.Identity.Artifact.SHA256,
 		BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
 	}
-	path := filepath.Join(t.TempDir(), "identities.json")
+	path := filepath.Join(newPayloadBrokerSecureTempDir(t), "identities.json")
 	document := payloadBrokerIdentityFile{Version: 1, Identities: []payloadBrokerIdentityRecord{record}}
 	encoded, _ := json.Marshal(document)
 	writePayloadBrokerTestFile(t, path, string(encoded))
@@ -184,7 +198,7 @@ func TestSystemdActivatedPayloadBrokerListenerRejectsMissingActivation(t *testin
 }
 
 func TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket(t *testing.T) {
-	dir := t.TempDir()
+	dir := newPayloadBrokerSecureTempDir(t)
 	socketPath := filepath.Join(dir, "broker.sock")
 	original, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
 	if err != nil {
