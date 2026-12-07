@@ -31,9 +31,9 @@ func TestLoadPayloadBrokerProcessConfigRequiresStrictRootOwnedConfiguration(t *t
 	config := PayloadBrokerProcessConfig{
 		Version: 1, DatabasePath: "/var/lib/pride/plugin-runtime.sqlite",
 		CgroupRoot: "/sys/fs/cgroup", HostUnit: "pride-host.service",
-		IdentityFile: "/etc/pride/payload-broker-identities.json",
+		IdentityFile:    "/etc/pride/payload-broker-identities.json",
 		HostSessionFile: "/run/pride-host/session-id",
-		SocketPath: "/run/pride-payload-broker/broker.sock", BootstrapGID: 1200,
+		SocketPath:      "/run/pride-payload-broker/broker.sock", BootstrapGID: 1200,
 	}
 	encoded, err := json.Marshal(config)
 	if err != nil {
@@ -99,11 +99,11 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 	document := payloadBrokerIdentityFile{
 		Version: 1,
 		Identities: []payloadBrokerIdentityRecord{{
-			InstanceID: binding.Identity.InstanceID,
-			PluginID: binding.Identity.Artifact.PluginID,
-			PluginVersion: binding.Identity.Artifact.PluginVersion,
+			InstanceID:     binding.Identity.InstanceID,
+			PluginID:       binding.Identity.Artifact.PluginID,
+			PluginVersion:  binding.Identity.Artifact.PluginVersion,
 			ArtifactSHA256: binding.Identity.Artifact.SHA256,
-			BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
+			BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
 		}},
 	}
 	encoded, err := json.Marshal(document)
@@ -134,11 +134,11 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 func TestFilePayloadBrokerIdentityProviderRejectsDuplicateAndSharedUID(t *testing.T) {
 	binding := readySystemdPayloadBrokerBinding()
 	record := payloadBrokerIdentityRecord{
-		InstanceID: binding.Identity.InstanceID,
-		PluginID: binding.Identity.Artifact.PluginID,
-		PluginVersion: binding.Identity.Artifact.PluginVersion,
+		InstanceID:     binding.Identity.InstanceID,
+		PluginID:       binding.Identity.Artifact.PluginID,
+		PluginVersion:  binding.Identity.Artifact.PluginVersion,
 		ArtifactSHA256: binding.Identity.Artifact.SHA256,
-		BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
+		BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
 	}
 	path := filepath.Join(t.TempDir(), "identities.json")
 	document := payloadBrokerIdentityFile{Version: 1, Identities: []payloadBrokerIdentityRecord{record}}
