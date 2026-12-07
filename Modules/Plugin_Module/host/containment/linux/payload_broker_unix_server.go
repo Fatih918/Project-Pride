@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -20,10 +21,13 @@ var ErrPayloadBrokerSocket = errors.New("payload delegation broker socket is uns
 // must already exist and be owned by the broker UID; the server never creates
 // directories or removes a pre-existing socket.
 type PayloadBrokerUnixServer struct {
-	listener *net.UnixListener
-	broker   *PayloadDelegationBroker
-	path     string
-	fileInfo os.FileInfo
+	listener     *net.UnixListener
+	broker       *PayloadDelegationBroker
+	path         string
+	fileInfo     os.FileInfo
+	socketHandle *os.File
+	closeMu      sync.Mutex
+	closed       bool
 }
 
 type PayloadBrokerSocketConfig struct {
@@ -84,7 +88,22 @@ func ListenPayloadBrokerUnix(config PayloadBrokerSocketConfig, broker *PayloadDe
 		cleanup()
 		return nil, fmt.Errorf("%w: socket metadata read-back mismatch", ErrPayloadBrokerSocket)
 	}
-	return &PayloadBrokerUnixServer{listener: listener, broker: broker, path: config.Path, fileInfo: socketInfo}, nil
+	socketFD, err := syscall.Open(config.Path, syscall.O_PATH|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("%w: pin socket inode: %v", ErrPayloadBrokerSocket, err)
+	}
+	socketHandle := os.NewFile(uintptr(socketFD), config.Path)
+	pinnedInfo, err := socketHandle.Stat()
+	if err != nil || !os.SameFile(socketInfo, pinnedInfo) {
+		_ = socketHandle.Close()
+		cleanup()
+		return nil, fmt.Errorf("%w: socket inode changed during setup", ErrPayloadBrokerSocket)
+	}
+	return &PayloadBrokerUnixServer{
+		listener: listener, broker: broker, path: config.Path,
+		fileInfo: pinnedInfo, socketHandle: socketHandle,
+	}, nil
 }
 
 // Serve accepts one connection at a time. The broker already bounds each
@@ -119,6 +138,13 @@ func (s *PayloadBrokerUnixServer) Close() error {
 	if s == nil || s.listener == nil {
 		return nil
 	}
+	s.closeMu.Lock()
+	defer s.closeMu.Unlock()
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+
 	closeErr := s.listener.Close()
 	// Closing an already-closed listener is expected during idempotent
 	// cleanup and must not mask the socket inode verification result.
@@ -126,15 +152,23 @@ func (s *PayloadBrokerUnixServer) Close() error {
 		closeErr = nil
 	}
 	current, statErr := os.Lstat(s.path)
-	if errors.Is(statErr, os.ErrNotExist) {
-		return closeErr
+	var pathErr error
+	switch {
+	case errors.Is(statErr, os.ErrNotExist):
+		// The original socket was already removed.
+	case statErr != nil:
+		pathErr = statErr
+	case !os.SameFile(s.fileInfo, current):
+		// The pinned O_PATH descriptor prevents inode-number reuse while the
+		// server is alive, so SameFile cannot mistake a replacement for ours.
+		pathErr = ErrPayloadBrokerSocket
+	default:
+		pathErr = os.Remove(s.path)
 	}
-	if statErr != nil {
-		return errors.Join(closeErr, statErr)
+	var handleErr error
+	if s.socketHandle != nil {
+		handleErr = s.socketHandle.Close()
+		s.socketHandle = nil
 	}
-	if !os.SameFile(s.fileInfo, current) {
-		return errors.Join(closeErr, ErrPayloadBrokerSocket)
-	}
-	removeErr := os.Remove(s.path)
-	return errors.Join(closeErr, removeErr)
+	return errors.Join(closeErr, pathErr, handleErr)
 }
