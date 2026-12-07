@@ -5,6 +5,8 @@ package linux
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -134,6 +136,20 @@ func TestSystemdPayloadBrokerOperationsRequiresLiveDelegatedUnit(t *testing.T) {
 	}
 	if backend.delegateCalls != 0 {
 		t.Fatalf("inactive unit reached backend: %+v", backend)
+	}
+}
+
+func TestSystemdPayloadCgroupBackendRejectsNonCgroup2Filesystem(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "runtime"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	err := (osSystemdPayloadBrokerCgroupBackend{}).DelegatePayload(
+		root, "runtime", 1200, 1200,
+	)
+	if !errors.Is(err, ErrSystemdPayloadBrokerProvisioning) &&
+		!errors.Is(err, ErrSystemdRuntimeCgroupProvisioning) && err == nil {
+		t.Fatal("DelegatePayload() unexpectedly accepted a non-cgroup2 filesystem")
 	}
 }
 
