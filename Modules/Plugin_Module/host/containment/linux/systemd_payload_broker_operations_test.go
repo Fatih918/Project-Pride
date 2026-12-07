@@ -12,19 +12,19 @@ import (
 )
 
 type payloadBrokerCgroupBackendStub struct {
-	delegatedPath string
-	delegatedUID  uint32
-	delegatedGID  uint32
-	killedPath    string
-	killedUID     uint32
-	killedGID     uint32
+	delegatedPath       string
+	delegatedUID        uint32
+	delegatedGID        uint32
+	killedPath          string
+	killedUID           uint32
+	killedGID           uint32
 	delegatedPayloadUID uint32
 	payloadUID          uint32
-	killTimeout          time.Duration
-	delegateCalls int
-	killCalls     int
-	delegateErr   error
-	killErr       error
+	killTimeout         time.Duration
+	delegateCalls       int
+	killCalls           int
+	delegateErr         error
+	killErr             error
 }
 
 func (s *payloadBrokerCgroupBackendStub) DelegatePayload(_, relativePath string, uid, gid, payloadUID uint32) error {
