@@ -188,13 +188,9 @@ func (osSystemdPayloadBrokerCgroupBackend) DelegatePayload(
 	}
 	defer closePayloadOwnerTargets(targets)
 
-	allDelegated := directoryStat.Uid == bootstrapUID && directoryStat.Gid == bootstrapGID
-	noneDelegated := directoryStat.Uid != bootstrapUID || directoryStat.Gid != bootstrapGID
-	for _, target := range targets {
-		matches := target.uid == bootstrapUID && target.gid == bootstrapGID
-		allDelegated = allDelegated && matches
-		noneDelegated = noneDelegated && !matches
-	}
+	allDelegated, noneDelegated := payloadCgroupOwnershipState(
+		directoryStat.Uid, directoryStat.Gid, bootstrapUID, bootstrapGID, targets,
+	)
 	if allDelegated {
 		return nil
 	}
@@ -346,6 +342,21 @@ func verifyPayloadCgroupDelegation(fd int, bootstrapUID, bootstrapGID, payloadUI
 		}
 	}
 	return nil
+}
+
+func payloadCgroupOwnershipState(
+	directoryUID, directoryGID, bootstrapUID, bootstrapGID uint32,
+	targets []payloadCgroupOwnerTarget,
+) (allDelegated, noneDelegated bool) {
+	allDelegated = directoryUID == bootstrapUID && directoryGID == bootstrapGID
+	noneDelegated = directoryUID != bootstrapUID
+	for _, target := range targets {
+		allDelegated = allDelegated && target.uid == bootstrapUID && target.gid == bootstrapGID
+		// A Bootstrap-owned file with a mismatched group is still partially
+		// delegated because owner write permission may already be effective.
+		noneDelegated = noneDelegated && target.uid != bootstrapUID
+	}
+	return allDelegated, noneDelegated
 }
 
 func closePayloadOwnerTargets(targets []payloadCgroupOwnerTarget) {
