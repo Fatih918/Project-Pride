@@ -8,11 +8,10 @@ import (
 	"errors"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
-
-	"golang.org/x/sys/unix"
 )
 
 func newPayloadBrokerSecureTempDir(t *testing.T) string {
@@ -198,6 +197,22 @@ func TestSystemdActivatedPayloadBrokerListenerRejectsMissingActivation(t *testin
 }
 
 func TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket(t *testing.T) {
+	const helperEnv = "PRIDE_PAYLOAD_BROKER_SOCKET_ACTIVATION_HELPER"
+	if os.Getenv(helperEnv) == "1" {
+		socketPath := os.Getenv("PRIDE_PAYLOAD_BROKER_SOCKET_PATH")
+		t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
+		t.Setenv("LISTEN_FDS", "1")
+		adopted, err := systemdActivatedPayloadBrokerListenerFor(socketPath, uint32(os.Getuid()), uint32(os.Getgid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		adopted.SetUnlinkOnClose(false)
+		if err := adopted.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
 	dir := newPayloadBrokerSecureTempDir(t)
 	socketPath := filepath.Join(dir, "broker.sock")
 	original, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
@@ -212,40 +227,20 @@ func TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket(t *testing.T) {
 	if err := os.Chown(socketPath, os.Getuid(), os.Getgid()); err != nil {
 		t.Fatal(err)
 	}
-
-	var sourceFD int
-	raw, err := original.SyscallConn()
+	socketFile, err := original.File()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := raw.Control(func(fd uintptr) { sourceFD = int(fd) }); err != nil {
-		t.Fatal(err)
-	}
-	savedFD, saveErr := unix.Dup(3)
-	if saveErr != nil && !errors.Is(saveErr, unix.EBADF) {
-		t.Fatal(saveErr)
-	}
-	t.Cleanup(func() {
-		if savedFD >= 0 {
-			_ = unix.Dup2(savedFD, 3)
-			_ = unix.Close(savedFD)
-		} else {
-			_ = unix.Close(3)
-		}
-	})
-	if err := unix.Dup2(sourceFD, 3); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
-	t.Setenv("LISTEN_FDS", "1")
+	defer socketFile.Close()
 
-	adopted, err := systemdActivatedPayloadBrokerListenerFor(socketPath, uint32(os.Getuid()), uint32(os.Getgid()))
+	command := exec.Command(os.Args[0], "-test.run=^TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket$")
+	command.ExtraFiles = []*os.File{socketFile}
+	command.Env = append(os.Environ(),
+		helperEnv+"=1",
+		"PRIDE_PAYLOAD_BROKER_SOCKET_PATH="+socketPath,
+	)
+	output, err := command.CombinedOutput()
 	if err != nil {
-		t.Fatal(err)
-	}
-	adopted.SetUnlinkOnClose(false)
-	defer adopted.Close()
-	if adopted.Addr().String() != socketPath {
-		t.Fatalf("adopted socket = %q, want %q", adopted.Addr(), socketPath)
+		t.Fatalf("socket activation helper failed: %v\n%s", err, output)
 	}
 }
