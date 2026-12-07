@@ -338,6 +338,10 @@ func verifyPayloadCgroupParentBoundary(cgroupRoot, relativePath string, bootstra
 		return errors.Join(ErrPayloadBrokerDelegationState, err)
 	}
 	defer unix.Close(parentFD)
+	parentPIDs, err := readCgroupPIDs(parentFD)
+	if err != nil || len(parentPIDs) != 0 {
+		return errors.Join(ErrPayloadBrokerDelegationState, err)
+	}
 
 	var directoryStat unix.Stat_t
 	if err := unix.Fstat(parentFD, &directoryStat); err != nil {
