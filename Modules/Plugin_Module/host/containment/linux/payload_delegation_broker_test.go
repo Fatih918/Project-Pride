@@ -22,13 +22,12 @@ func (s payloadBrokerSystemdReaderStub) ReadUnit(context.Context, string) (Syste
 }
 
 type payloadBrokerIdentityStub struct {
-	uid uint32
-	gid uint32
-	err error
+	identity PayloadBrokerIdentity
+	err      error
 }
 
-func (s payloadBrokerIdentityStub) ResolveBootstrapIdentity(context.Context, CgroupBinding) (uint32, uint32, error) {
-	return s.uid, s.gid, s.err
+func (s payloadBrokerIdentityStub) ResolvePayloadBrokerIdentity(context.Context, CgroupBinding) (PayloadBrokerIdentity, error) {
+	return s.identity, s.err
 }
 
 func readySystemdPayloadBrokerBinding() CgroupBinding {
@@ -53,7 +52,7 @@ func TestSQLitePayloadBrokerBindingResolverRequiresExactReadySystemdGeneration(t
 		Name: binding.ManagerUnit, ControlGroup: "/system.slice/pride-host.service",
 		ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
 	}}
-	identity := payloadBrokerIdentityStub{uid: 1200, gid: 1200}
+	identity := payloadBrokerIdentityStub{identity: PayloadBrokerIdentity{BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201}}
 	resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID, reader, identity)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +66,8 @@ func TestSQLitePayloadBrokerBindingResolverRequiresExactReadySystemdGeneration(t
 	}
 	if resolved.InstanceID != binding.Identity.InstanceID || resolved.OperationID != binding.OperationID ||
 		resolved.Generation != binding.Generation || resolved.BootstrapPath != binding.RelativePath ||
-		resolved.BootstrapUID != identity.uid || resolved.BootstrapGID != identity.gid {
+		resolved.BootstrapUID != identity.identity.BootstrapUID || resolved.BootstrapGID != identity.identity.BootstrapGID ||
+		resolved.PayloadUID != identity.identity.PayloadUID || resolved.PayloadGID != identity.identity.PayloadGID {
 		t.Fatalf("resolved runtime does not match Host binding: %+v", resolved)
 	}
 }
@@ -93,7 +93,7 @@ func TestSQLitePayloadBrokerBindingResolverRejectsStaleOrRevokedBinding(t *testi
 				ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
 			}}
 			resolver, err := NewSQLitePayloadBrokerBindingResolver(store, "host-session-1", reader,
-				payloadBrokerIdentityStub{uid: 1200, gid: 1200})
+				payloadBrokerIdentityStub{identity: PayloadBrokerIdentity{BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,7 +116,7 @@ func TestSQLitePayloadBrokerBindingResolverRejectsRootBootstrapIdentity(t *testi
 		ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
 	}}
 	resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID, reader,
-		payloadBrokerIdentityStub{uid: 0, gid: 1200})
+		payloadBrokerIdentityStub{identity: PayloadBrokerIdentity{BootstrapUID: 0, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +126,29 @@ func TestSQLitePayloadBrokerBindingResolverRejectsRootBootstrapIdentity(t *testi
 	})
 	if !errors.Is(err, ErrPayloadBrokerBinding) {
 		t.Fatalf("resolver error = %v, want root identity rejection", err)
+	}
+}
+
+func TestSQLitePayloadBrokerBindingResolverRejectsSharedBootstrapPayloadUID(t *testing.T) {
+	binding := readySystemdPayloadBrokerBinding()
+	store := &provisionerTestStore{latest: binding, has: true}
+	reader := payloadBrokerSystemdReaderStub{snapshot: SystemdUnitSnapshot{
+		Name: binding.ManagerUnit, ControlGroup: "/system.slice/pride-host.service",
+		ActiveState: "active", Delegate: true, DelegateControllers: append([]string(nil), requiredControllers...),
+	}}
+	resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID, reader,
+		payloadBrokerIdentityStub{identity: PayloadBrokerIdentity{
+			BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = resolver.ResolvePayloadBrokerRuntime(context.Background(), PayloadBrokerRequest{
+		Version: payloadBrokerProtocolVersion, Action: PayloadBrokerCreatePayload,
+		InstanceID: binding.Identity.InstanceID, OperationID: binding.OperationID, Generation: binding.Generation,
+	})
+	if !errors.Is(err, ErrPayloadBrokerBinding) {
+		t.Fatalf("resolver error = %v, want shared-UID rejection", err)
 	}
 }
 
@@ -144,7 +167,7 @@ func TestSQLitePayloadBrokerBindingResolverRequiresLiveDelegatedUnit(t *testing.
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resolver, err := NewSQLitePayloadBrokerBindingResolver(store, binding.HostSessionID,
-				payloadBrokerSystemdReaderStub{snapshot: tc.snapshot}, payloadBrokerIdentityStub{uid: 1, gid: 1})
+				payloadBrokerSystemdReaderStub{snapshot: tc.snapshot}, payloadBrokerIdentityStub{identity: PayloadBrokerIdentity{BootstrapUID: 1, BootstrapGID: 1, PayloadUID: 2, PayloadGID: 2}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -234,6 +257,7 @@ func matchingPayloadBrokerRuntime() PayloadBrokerRuntime {
 	return PayloadBrokerRuntime{
 		InstanceID: "runtime-1", OperationID: "operation-1", Generation: 3,
 		BootstrapUID: uint32(os.Getuid()), BootstrapGID: uint32(os.Getgid()),
+		PayloadUID: uint32(os.Getuid()) + 1, PayloadGID: uint32(os.Getgid()) + 1,
 	}
 }
 
