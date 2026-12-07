@@ -336,7 +336,7 @@ func verifyPayloadCgroupDelegation(fd int, bootstrapUID, bootstrapGID, payloadUI
 		statErr := unix.Fstat(controlFD, &stat)
 		_ = unix.Close(controlFD)
 		if statErr != nil || stat.Mode&unix.S_IFMT != unix.S_IFREG ||
-			stat.Uid != bootstrapUID || stat.Gid != bootstrapGID {
+			stat.Uid != bootstrapUID || stat.Gid != bootstrapGID || stat.Uid == payloadUID {
 			return errors.Join(ErrPayloadBrokerDelegationState, statErr)
 		}
 	}
