@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 var ErrPayloadBrokerSocket = errors.New("payload delegation broker socket is unsafe")
@@ -88,7 +90,7 @@ func ListenPayloadBrokerUnix(config PayloadBrokerSocketConfig, broker *PayloadDe
 		cleanup()
 		return nil, fmt.Errorf("%w: socket metadata read-back mismatch", ErrPayloadBrokerSocket)
 	}
-	socketFD, err := syscall.Open(config.Path, syscall.O_PATH|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	socketFD, err := unix.Open(config.Path, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		cleanup()
 		return nil, fmt.Errorf("%w: pin socket inode: %v", ErrPayloadBrokerSocket, err)
