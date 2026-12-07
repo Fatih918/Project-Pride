@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"testing"
+	"time"
 )
 
 type payloadBrokerSystemdReaderStub struct {
