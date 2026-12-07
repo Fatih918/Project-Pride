@@ -152,6 +152,10 @@ func verifyPayloadBrokerDatabaseFile(path string) error {
 }
 
 func systemdActivatedPayloadBrokerListener(socketPath string, bootstrapGID uint32) (*net.UnixListener, error) {
+	return systemdActivatedPayloadBrokerListenerFor(socketPath, 0, bootstrapGID)
+}
+
+func systemdActivatedPayloadBrokerListenerFor(socketPath string, ownerUID, bootstrapGID uint32) (*net.UnixListener, error) {
 	if !validAbsoluteCleanPath(socketPath) || bootstrapGID == 0 {
 		return nil, ErrPayloadBrokerProcess
 	}
@@ -204,7 +208,7 @@ func systemdActivatedPayloadBrokerListener(socketPath string, bootstrapGID uint3
 		return nil, errors.Join(ErrPayloadBrokerProcess, err)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != 0 || stat.Gid != bootstrapGID {
+	if !ok || stat.Uid != ownerUID || stat.Gid != bootstrapGID {
 		_ = unixListener.Close()
 		return nil, ErrPayloadBrokerProcess
 	}
