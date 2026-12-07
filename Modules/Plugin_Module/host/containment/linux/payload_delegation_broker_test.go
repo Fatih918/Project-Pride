@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"testing"
-	"time"
 )
 
 type payloadBrokerResolverStub struct {
@@ -39,36 +38,137 @@ func (s *payloadBrokerOperationsStub) KillPayload(context.Context, PayloadBroker
 	return s.err
 }
 
-func runPayloadBrokerRequest(t *testing.T, broker *PayloadDelegationBroker, request string) (payloadBrokerResponse, error) {
+func exchangePayloadBrokerRequest(t *testing.T, broker *PayloadDelegationBroker, raw string) (payloadBrokerResponse, error) {
 	t.Helper()
-	server, client := net.Pipe()
-	_ = server
-	_ = client
-	t.Skip("Unix peer credential tests require a Unix-domain socket pair")
-	return payloadBrokerResponse{}, nil
+	socketPath := t.TempDir() + "/broker.sock"
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+
+	serverResult := make(chan error, 1)
+	go func() {
+		conn, acceptErr := listener.AcceptUnix()
+		if acceptErr != nil {
+			serverResult <- acceptErr
+			return
+		}
+		serverResult <- broker.ServeConn(context.Background(), conn)
+	}()
+
+	client, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socketPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if _, err := client.Write([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	var response payloadBrokerResponse
+	if err := json.NewDecoder(client).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+	return response, <-serverResult
 }
 
-func TestPayloadBrokerRequestRejectsCallerControlledPathsAndUnknownFields(t *testing.T) {
-	request := PayloadBrokerRequest{
+func validPayloadBrokerRequest() PayloadBrokerRequest {
+	return PayloadBrokerRequest{
 		Version: payloadBrokerProtocolVersion, Action: PayloadBrokerCreatePayload,
-		InstanceID: "runtime-1", OperationID: "operation-1", Generation: 1,
+		InstanceID: "runtime-1", OperationID: "operation-1", Generation: 3,
 	}
-	if err := request.Validate(); err != nil {
-		t.Fatalf("valid request rejected: %v", err)
+}
+
+func matchingPayloadBrokerRuntime() PayloadBrokerRuntime {
+	return PayloadBrokerRuntime{
+		InstanceID: "runtime-1", OperationID: "operation-1", Generation: 3,
+		BootstrapUID: uint32(os.Getuid()), BootstrapGID: uint32(os.Getgid()),
 	}
-	if err := json.Unmarshal([]byte(`{"version":1,"action":"create-payload","instance_id":"runtime-1","operation_id":"operation-1","generation":1,"cgroup_path":"/sys/fs/cgroup/attacker"}`), &request); err != nil {
-		t.Fatalf("JSON unmarshal itself should accept unknown fields: %v", err)
+}
+
+func TestPayloadBrokerAuthorizesPeerAndExecutesExactGeneration(t *testing.T) {
+	resolver := &payloadBrokerResolverStub{runtime: matchingPayloadBrokerRuntime()}
+	operations := &payloadBrokerOperationsStub{}
+	broker, err := NewPayloadDelegationBroker(resolver, operations)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if request.Validate() != nil {
-		t.Fatal("base request unexpectedly invalid")
+	encoded, err := json.Marshal(validPayloadBrokerRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, serveErr := exchangePayloadBrokerRequest(t, broker, string(encoded))
+	if serveErr != nil {
+		t.Fatalf("ServeConn() error = %v", serveErr)
+	}
+	if !response.OK || response.Error != "" {
+		t.Fatalf("response = %+v, want success", response)
+	}
+	if resolver.calls != 1 || operations.created != 1 || operations.killed != 0 {
+		t.Fatalf("resolver calls=%d operations=%+v", resolver.calls, operations)
+	}
+}
+
+func TestPayloadBrokerRejectsStaleGenerationBeforeOperation(t *testing.T) {
+	runtime := matchingPayloadBrokerRuntime()
+	runtime.Generation--
+	resolver := &payloadBrokerResolverStub{runtime: runtime}
+	operations := &payloadBrokerOperationsStub{}
+	broker, err := NewPayloadDelegationBroker(resolver, operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(validPayloadBrokerRequest())
+	response, serveErr := exchangePayloadBrokerRequest(t, broker, string(encoded))
+	if !errors.Is(serveErr, ErrPayloadBrokerBinding) || response.OK {
+		t.Fatalf("response=%+v ServeConn()=%v, want binding rejection", response, serveErr)
+	}
+	if operations.created != 0 || operations.killed != 0 {
+		t.Fatalf("stale generation reached operations: %+v", operations)
+	}
+}
+
+func TestPayloadBrokerRejectsCallerControlledPathsBeforeResolution(t *testing.T) {
+	resolver := &payloadBrokerResolverStub{runtime: matchingPayloadBrokerRuntime()}
+	operations := &payloadBrokerOperationsStub{}
+	broker, err := NewPayloadDelegationBroker(resolver, operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"version":1,"action":"create-payload","instance_id":"runtime-1","operation_id":"operation-1","generation":3,"cgroup_path":"/sys/fs/cgroup/attacker"}`
+	response, serveErr := exchangePayloadBrokerRequest(t, broker, raw)
+	if !errors.Is(serveErr, ErrPayloadBrokerRequest) || response.OK {
+		t.Fatalf("response=%+v ServeConn()=%v, want invalid request", response, serveErr)
+	}
+	if resolver.calls != 0 || operations.created != 0 {
+		t.Fatalf("untrusted path request reached resolver/operations: resolver=%d operations=%+v", resolver.calls, operations)
+	}
+}
+
+func TestPayloadBrokerRejectsTrailingJSONAndOversizedRequest(t *testing.T) {
+	resolver := &payloadBrokerResolverStub{runtime: matchingPayloadBrokerRuntime()}
+	operations := &payloadBrokerOperationsStub{}
+	broker, err := NewPayloadDelegationBroker(resolver, operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(validPayloadBrokerRequest())
+	for _, raw := range []string{string(encoded) + `{}`, string(encoded) + string(make([]byte, 5000))} {
+		response, serveErr := exchangePayloadBrokerRequest(t, broker, raw)
+		if !errors.Is(serveErr, ErrPayloadBrokerRequest) || response.OK {
+			t.Fatalf("response=%+v ServeConn()=%v, want protocol rejection", response, serveErr)
+		}
+	}
+	if resolver.calls != 0 || operations.created != 0 {
+		t.Fatalf("malformed request reached resolver/operations: resolver=%d operations=%+v", resolver.calls, operations)
 	}
 }
 
 func TestPayloadBrokerRejectsInvalidGenerationAndAction(t *testing.T) {
-	valid := PayloadBrokerRequest{
-		Version: payloadBrokerProtocolVersion, Action: PayloadBrokerCreatePayload,
-		InstanceID: "runtime-1", OperationID: "operation-1", Generation: 1,
-	}
+	valid := validPayloadBrokerRequest()
 	cases := []struct {
 		name string
 		edit func(*PayloadBrokerRequest)
@@ -89,21 +189,6 @@ func TestPayloadBrokerRejectsInvalidGenerationAndAction(t *testing.T) {
 	}
 }
 
-func TestPayloadBrokerRequiresExactResolvedRuntimeGeneration(t *testing.T) {
-	resolver := &payloadBrokerResolverStub{runtime: PayloadBrokerRuntime{
-		InstanceID: "runtime-1", OperationID: "operation-old", Generation: 2,
-		BootstrapUID: uint32(os.Getuid()), BootstrapGID: uint32(os.Getgid()),
-	}}
-	operations := &payloadBrokerOperationsStub{}
-	broker, err := NewPayloadDelegationBroker(resolver, operations)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if broker == nil || resolver.calls != 0 || operations.created != 0 || operations.killed != 0 {
-		t.Fatal("broker construction must not resolve or mutate runtime state")
-	}
-}
-
 func TestPayloadBrokerRejectsNilDependencies(t *testing.T) {
 	if _, err := NewPayloadDelegationBroker(nil, &payloadBrokerOperationsStub{}); !errors.Is(err, ErrPayloadBrokerRequest) {
 		t.Fatalf("nil resolver error = %v", err)
@@ -111,27 +196,4 @@ func TestPayloadBrokerRejectsNilDependencies(t *testing.T) {
 	if _, err := NewPayloadDelegationBroker(&payloadBrokerResolverStub{}, nil); !errors.Is(err, ErrPayloadBrokerRequest) {
 		t.Fatalf("nil operations error = %v", err)
 	}
-}
-
-func TestPayloadBrokerProtocolResponseShape(t *testing.T) {
-	encoded, err := json.Marshal(payloadBrokerResponse{OK: false, Error: ErrPayloadBrokerPeer.Error()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded payloadBrokerResponse
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if decoded.OK || decoded.Error != ErrPayloadBrokerPeer.Error() {
-		t.Fatalf("decoded response = %+v", decoded)
-	}
-}
-
-func TestPayloadBrokerContextCancellationIsObservable(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if !errors.Is(ctx.Err(), context.Canceled) {
-		t.Fatalf("context error = %v", ctx.Err())
-	}
-	_ = time.Second
 }
