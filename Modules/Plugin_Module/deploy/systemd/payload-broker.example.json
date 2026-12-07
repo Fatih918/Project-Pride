@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "database_path": "/var/lib/pride/plugin-runtime.sqlite",
+  "cgroup_root": "/sys/fs/cgroup",
+  "host_unit": "pride-host.service",
+  "identity_file": "/etc/pride/payload-broker-identities.json",
+  "host_session_file": "/run/pride-host/session-id",
+  "socket_path": "/run/pride-payload-broker/broker.sock",
+  "bootstrap_gid": 1200
+}
