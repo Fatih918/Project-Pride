@@ -114,7 +114,11 @@ func (b *PayloadDelegationBroker) ServeConn(ctx context.Context, conn *net.UnixC
 	if limit <= 0 || limit > 4096 {
 		limit = 4096
 	}
-	decoder := json.NewDecoder(io.LimitReader(conn, limit+1))
+	rawRequest, readErr := io.ReadAll(io.LimitReader(conn, limit+1))
+	if readErr != nil || int64(len(rawRequest)) > limit {
+		return b.writeResponse(conn, payloadBrokerResponse{Error: ErrPayloadBrokerRequest.Error()}, fmt.Errorf("%w: request exceeds protocol limit or cannot be read", ErrPayloadBrokerRequest))
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(rawRequest)))
 	decoder.DisallowUnknownFields()
 	var request PayloadBrokerRequest
 	if err := decoder.Decode(&request); err != nil {
