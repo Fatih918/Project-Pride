@@ -196,7 +196,8 @@ func openPayloadBrokerTrustedDirectory(directoryPath string, ownerUID uint32) (i
 		var stat unix.Stat_t
 		statErr := unix.Fstat(nextFD, &stat)
 		if statErr != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR ||
-			(stat.Uid != 0 && stat.Uid != ownerUID) || stat.Mode&0022 != 0 {
+			(stat.Uid != 0 && stat.Uid != ownerUID) ||
+			(stat.Mode&0022 != 0 && !(stat.Uid == 0 && stat.Mode&01000 != 0)) {
 			_ = unix.Close(nextFD)
 			_ = unix.Close(fd)
 			return -1, errors.Join(ErrPayloadBrokerTrustedFile, statErr)
