@@ -10,7 +10,8 @@ ExecStart=/usr/libexec/pride/pride-payload-broker --config=/etc/pride/payload-br
 User=root
 Group=root
 Restart=on-failure
-RestartSec=1s
+RestartSec=2s
+StartLimitIntervalSec=0
 TimeoutStopSec=10s
 KillMode=control-group
 NoNewPrivileges=yes
@@ -26,7 +27,7 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictSUIDSGID=yes
 ReadWritePaths=/sys/fs/cgroup
-ReadOnlyPaths=/etc/pride/payload-broker.json /etc/pride/payload-broker-identities.json /run/pride-host/session-id /var/lib/pride/plugin-runtime.sqlite
+ReadOnlyPaths=/etc/pride /run/pride-host /var/lib/pride
 
 [Install]
 # Activated by pride-payload-broker.socket. Do not bind this service lifetime
