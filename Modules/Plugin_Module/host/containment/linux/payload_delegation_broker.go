@@ -115,10 +115,10 @@ func (s staticPayloadBrokerHostSession) CurrentHostSessionID(context.Context) (s
 }
 
 type SQLitePayloadBrokerBindingResolver struct {
-	store              CgroupBindingReader
-	hostSession        PayloadBrokerHostSessionProvider
-	systemdReader      SystemdUnitReader
-	identity           PayloadBrokerIdentityProvider
+	store         CgroupBindingReader
+	hostSession   PayloadBrokerHostSessionProvider
+	systemdReader SystemdUnitReader
+	identity      PayloadBrokerIdentityProvider
 }
 
 func NewSQLitePayloadBrokerBindingResolver(
