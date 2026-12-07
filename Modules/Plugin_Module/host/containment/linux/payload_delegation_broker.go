@@ -53,7 +53,8 @@ func (r PayloadBrokerRequest) Validate() error {
 }
 
 // PayloadBrokerRuntime is resolved from Host-owned durable state. Bootstrap
-// Bootstrap and payload identities are provisioned by trusted Host composition, never by the request.
+// and payload identities are provisioned by trusted Host composition, never
+// by the request.
 type PayloadBrokerRuntime struct {
 	InstanceID     string
 	OperationID    string
