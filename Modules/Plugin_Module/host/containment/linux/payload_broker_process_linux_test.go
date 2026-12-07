@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func writePayloadBrokerTestFile(t *testing.T, path, content string) {
@@ -176,5 +178,58 @@ func TestSystemdActivatedPayloadBrokerListenerRejectsMissingActivation(t *testin
 	t.Setenv("LISTEN_FDS", "")
 	if _, err := systemdActivatedPayloadBrokerListener("/run/pride-payload-broker/broker.sock", 1200); !errors.Is(err, ErrPayloadBrokerProcess) {
 		t.Fatalf("missing activation error = %v", err)
+	}
+}
+
+func TestSystemdActivatedPayloadBrokerListenerAdoptsExactSocket(t *testing.T) {
+	dir := t.TempDir()
+	socketPath := filepath.Join(dir, "broker.sock")
+	original, err := net.ListenUnix("unix", &net.UnixAddr{Name: socketPath, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.SetUnlinkOnClose(false)
+	defer original.Close()
+	if err := os.Chmod(socketPath, 0660); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chown(socketPath, os.Getuid(), os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
+
+	var sourceFD int
+	raw, err := original.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Control(func(fd uintptr) { sourceFD = int(fd) }); err != nil {
+		t.Fatal(err)
+	}
+	savedFD, saveErr := unix.Dup(3)
+	if saveErr != nil && !errors.Is(saveErr, unix.EBADF) {
+		t.Fatal(saveErr)
+	}
+	t.Cleanup(func() {
+		if savedFD >= 0 {
+			_ = unix.Dup2(savedFD, 3)
+			_ = unix.Close(savedFD)
+		} else {
+			_ = unix.Close(3)
+		}
+	})
+	if err := unix.Dup2(sourceFD, 3); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LISTEN_PID", strconv.Itoa(os.Getpid()))
+	t.Setenv("LISTEN_FDS", "1")
+
+	adopted, err := systemdActivatedPayloadBrokerListenerFor(socketPath, uint32(os.Getuid()), uint32(os.Getgid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted.SetUnlinkOnClose(false)
+	defer adopted.Close()
+	if adopted.Addr().String() != socketPath {
+		t.Fatalf("adopted socket = %q, want %q", adopted.Addr(), socketPath)
 	}
 }
