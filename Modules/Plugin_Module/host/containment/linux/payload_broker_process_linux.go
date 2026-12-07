@@ -21,6 +21,18 @@ import (
 
 var ErrPayloadBrokerProcess = errors.New("payload broker process configuration or lifecycle is invalid")
 
+type fixedPayloadBrokerSystemdUnitReader struct {
+	unitName string
+	reader   SystemdUnitReader
+}
+
+func (r fixedPayloadBrokerSystemdUnitReader) ReadUnit(ctx context.Context, unitName string) (SystemdUnitSnapshot, error) {
+	if r.reader == nil || unitName != r.unitName {
+		return SystemdUnitSnapshot{}, ErrPayloadBrokerBinding
+	}
+	return r.reader.ReadUnit(ctx, unitName)
+}
+
 type PayloadBrokerProcessConfig struct {
 	Version         int    `json:"version"`
 	DatabasePath    string `json:"database_path"`
@@ -101,11 +113,12 @@ func RunSystemdPayloadBroker(ctx context.Context, config PayloadBrokerProcessCon
 	if err != nil {
 		return err
 	}
-	resolver, err := NewSQLitePayloadBrokerBindingResolverWithSessionProvider(bindings, hostSession, systemdReader, identities)
+	unitReader := fixedPayloadBrokerSystemdUnitReader{unitName: config.HostUnit, reader: systemdReader}
+	resolver, err := NewSQLitePayloadBrokerBindingResolverWithSessionProvider(bindings, hostSession, unitReader, identities)
 	if err != nil {
 		return err
 	}
-	operations, err := NewSystemdPayloadBrokerOperations(systemdReader, config.CgroupRoot)
+	operations, err := NewSystemdPayloadBrokerOperations(unitReader, config.CgroupRoot)
 	if err != nil {
 		return err
 	}
