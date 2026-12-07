@@ -131,6 +131,44 @@ func TestPayloadBrokerRejectsStaleGenerationBeforeOperation(t *testing.T) {
 	}
 }
 
+func TestPayloadBrokerRejectsMismatchedPeerUIDGID(t *testing.T) {
+	runtime := matchingPayloadBrokerRuntime()
+	runtime.BootstrapUID++
+	resolver := &payloadBrokerResolverStub{runtime: runtime}
+	operations := &payloadBrokerOperationsStub{}
+	broker, err := NewPayloadDelegationBroker(resolver, operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(validPayloadBrokerRequest())
+	response, serveErr := exchangePayloadBrokerRequest(t, broker, string(encoded))
+	if !errors.Is(serveErr, ErrPayloadBrokerPeer) || response.OK {
+		t.Fatalf("response=%+v ServeConn()=%v, want peer rejection", response, serveErr)
+	}
+	if operations.created != 0 || operations.killed != 0 {
+		t.Fatalf("unauthorized peer reached operations: %+v", operations)
+	}
+}
+
+func TestPayloadBrokerExecutesOnlyRequestedFixedOperation(t *testing.T) {
+	request := validPayloadBrokerRequest()
+	request.Action = PayloadBrokerKillPayload
+	resolver := &payloadBrokerResolverStub{runtime: matchingPayloadBrokerRuntime()}
+	operations := &payloadBrokerOperationsStub{}
+	broker, err := NewPayloadDelegationBroker(resolver, operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(request)
+	response, serveErr := exchangePayloadBrokerRequest(t, broker, string(encoded))
+	if serveErr != nil || !response.OK {
+		t.Fatalf("response=%+v ServeConn()=%v, want successful kill request", response, serveErr)
+	}
+	if operations.created != 0 || operations.killed != 1 {
+		t.Fatalf("operation dispatch mismatch: %+v", operations)
+	}
+}
+
 func TestPayloadBrokerRejectsCallerControlledPathsBeforeResolution(t *testing.T) {
 	resolver := &payloadBrokerResolverStub{runtime: matchingPayloadBrokerRuntime()}
 	operations := &payloadBrokerOperationsStub{}
