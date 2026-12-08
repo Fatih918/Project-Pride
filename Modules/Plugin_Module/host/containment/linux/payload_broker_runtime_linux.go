@@ -157,6 +157,9 @@ func (r *PayloadBrokerHostRuntime) ReleaseWorkerForOperation(
 	identity lifecycle.RuntimeIdentity,
 	operationID string,
 ) error {
+	if ctx == nil {
+		return ErrPayloadBrokerHostRuntime
+	}
 	adapter, err := r.workerAdapter()
 	if err != nil {
 		return err
