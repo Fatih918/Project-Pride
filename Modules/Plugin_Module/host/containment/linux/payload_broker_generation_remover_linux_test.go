@@ -171,3 +171,23 @@ func TestSystemdPayloadBrokerGenerationRemoverRejectsFailedHostWithMainPID(t *te
 		t.Fatal("failed unit with a live MainPID must not be cleaned")
 	}
 }
+
+func TestSystemdPayloadBrokerGenerationRemoverAcceptsUnitCgroupRemovalAfterLastGeneration(t *testing.T) {
+	binding := ownerDeathTestBinding(CgroupBindingRevoked)
+	after := generationRemoverSnapshot("inactive")
+	after.ControlGroup = ""
+	reader := &generationRemoverUnitReader{snapshots: []SystemdUnitSnapshot{
+		generationRemoverSnapshot("inactive"), after,
+	}}
+	backend := &generationRemoverBackend{}
+	remover, err := newSystemdPayloadBrokerGenerationRemover(reader, "/sys/fs/cgroup", backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remover.RemoveGeneration(context.Background(), binding); err != nil {
+		t.Fatalf("systemd may release the now-empty unit cgroup after the last generation is removed: %v", err)
+	}
+	if backend.calls != 1 {
+		t.Fatalf("backend calls=%d want 1", backend.calls)
+	}
+}
