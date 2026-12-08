@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 
@@ -191,6 +190,11 @@ func writePayloadBrokerTrustedFileAtomic(filePath string, ownerUID uint32, data 
 		return err
 	}
 	defer unix.Close(parentFD)
+	syncFD, err := unix.Openat(parentFD, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return errors.Join(ErrPayloadBrokerTrustedFile, err)
+	}
+	defer unix.Close(syncFD)
 
 	var entropy [12]byte
 	if _, err := rand.Read(entropy[:]); err != nil {
@@ -220,12 +224,8 @@ func writePayloadBrokerTrustedFileAtomic(filePath string, ownerUID uint32, data 
 	if err := unix.Fchmod(fd, 0600); err != nil {
 		return errors.Join(ErrPayloadBrokerTrustedFile, err)
 	}
-	file := os.NewFile(uintptr(fd), tempName)
-	if file == nil {
-		return ErrPayloadBrokerTrustedFile
-	}
 	for len(data) > 0 {
-		n, writeErr := file.Write(data)
+		n, writeErr := unix.Write(fd, data)
 		if writeErr != nil {
 			return errors.Join(ErrPayloadBrokerTrustedFile, writeErr)
 		}
@@ -234,7 +234,7 @@ func writePayloadBrokerTrustedFileAtomic(filePath string, ownerUID uint32, data 
 		}
 		data = data[n:]
 	}
-	if err := file.Sync(); err != nil {
+	if err := unix.Fsync(fd); err != nil {
 		return errors.Join(ErrPayloadBrokerTrustedFile, err)
 	}
 	var stat unix.Stat_t
@@ -246,7 +246,7 @@ func writePayloadBrokerTrustedFileAtomic(filePath string, ownerUID uint32, data 
 		return errors.Join(ErrPayloadBrokerTrustedFile, err)
 	}
 	tempExists = false
-	if err := unix.Fsync(parentFD); err != nil {
+	if err := unix.Fsync(syncFD); err != nil {
 		return errors.Join(ErrPayloadBrokerTrustedFile, err)
 	}
 	return nil
