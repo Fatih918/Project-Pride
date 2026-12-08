@@ -1,13 +1,9 @@
 # PRIDE AI Configuration Specification
 
-**Version:** 1.0.0 Stable
-
-**Status:** Stable
-
-**Category:** Core Module Specification
-
-**Document ID:** PRIDE-AI-CONFIGURATION
-
+**Version:** 1.0.1  
+**Status:** Stable  
+**Category:** Core Module Specification  
+**Document ID:** PRIDE-AI-CONFIGURATION  
 **Author:** PRIDE Project
 
 ---
@@ -18,9 +14,9 @@ An AI Configuration represents a user-defined Artificial Intelligence connection
 
 Rather than exposing implementation details directly to executable tasks, PRIDE stores user-defined connection information inside AI Configurations.
 
-The AI SDK always communicates with the currently selected AI Configuration.
+The AI Module resolves the currently selected AI Configuration when it processes an AI SDK execution request. The AI SDK communicates with the AI Module through its stable request/response contract; it does not resolve or access configuration state itself.
 
-The configuration then determines which implementation is responsible for executing the request.
+The selected configuration determines which implementation is responsible for executing the request.
 
 ---
 
@@ -71,7 +67,7 @@ An AI Configuration is **not**:
 * an SDK,
 * an implementation.
 
-Instead, it is a reusable connection definition used by the AI SDK during execution.
+Instead, it is a reusable connection definition resolved by the AI Module during execution.
 
 ---
 
@@ -83,7 +79,7 @@ Instead, users explicitly create and manage their own AI Configurations.
 
 Each configuration represents one preferred Artificial Intelligence connection.
 
-The platform merely executes requests using the selected configuration.
+The platform executes requests using the configuration explicitly selected by the user.
 
 This preserves user ownership while keeping the SDK implementation-independent.
 
@@ -123,8 +119,6 @@ Examples:
 
 The platform does not validate naming conventions beyond basic uniqueness requirements.
 
----
-
 ## 7.2 Configuration Type
 
 Indicates the execution category.
@@ -135,8 +129,6 @@ Possible values include:
 * Runtime
 
 Future categories may be introduced without changing this specification.
-
----
 
 ## 7.3 Implementation Reference
 
@@ -149,9 +141,7 @@ Examples include:
 * Ollama Runtime
 * LM Studio Runtime
 
-The SDK uses this reference to locate the correct execution implementation.
-
----
+The AI Module uses this reference to resolve the implementation.
 
 ## 7.4 Connection Parameters
 
@@ -160,14 +150,12 @@ Connection parameters are implementation-specific.
 Examples include:
 
 * Endpoint
-* API Key
+* API Key reference
 * Runtime Address
-* Authentication Token
+* Authentication Token reference
 * Custom Settings
 
-The internal representation of these values is implementation-defined.
-
----
+The internal representation of these values is implementation-defined. Raw credential material is not part of the public AI SDK contract.
 
 ## 7.5 State
 
@@ -184,11 +172,13 @@ Disabled configurations remain stored but cannot be selected for execution.
 
 At any given time, one AI Configuration is designated as the active configuration.
 
-The active configuration is selected explicitly by the user through the PRIDE user interface.
+The active configuration is selected explicitly by the user through the PRIDE user interface or another platform-defined configuration mechanism.
 
-The AI SDK always executes requests using the currently active configuration.
+The AI Module resolves the active configuration when processing an execution request.
 
-The SDK shall never automatically change the active configuration.
+The AI SDK does not resolve, select, or change the active configuration. It shall never automatically switch the user's selected configuration.
+
+If the selected configuration is missing, disabled, invalid, or unavailable, execution fails with a standardized error. The AI Module must not silently substitute another configuration or provider.
 
 ---
 
@@ -196,35 +186,21 @@ The SDK shall never automatically change the active configuration.
 
 An AI Configuration follows a simple lifecycle.
 
-```text id="cfglife01"
+```text
 Create
-
-↓
-
+  ↓
 Configure
-
-↓
-
+  ↓
 Enable
-
-↓
-
+  ↓
 Select
-
-↓
-
+  ↓
 Execute
-
-↓
-
+  ↓
 Update
-
-↓
-
+  ↓
 Disable
-
-↓
-
+  ↓
 Delete
 ```
 
@@ -243,6 +219,8 @@ An AI Configuration is responsible for:
 * Representing one reusable AI connection.
 * Acting as the execution target selected by the user.
 
+The AI Module owns configuration resolution and execution dispatch.
+
 ---
 
 # 11. Non-Responsibilities
@@ -257,7 +235,7 @@ An AI Configuration is not responsible for:
 * Performing reasoning.
 * Communicating directly with executable tasks.
 
-Execution is always performed by the referenced implementation.
+Execution is always performed by the referenced implementation through the AI Module.
 
 ---
 
@@ -271,9 +249,11 @@ Examples include:
 * Access Tokens
 * Authentication Secrets
 
-The platform should protect these values according to platform security policies.
+The AI Module protects these values according to platform security policies and resolves raw secret material only inside the credential boundary when required for execution.
 
-The AI SDK should only access them temporarily during request execution.
+Raw credential material must never cross the public AI SDK boundary or appear in request metadata, errors, logs, or diagnostics.
+
+The AI SDK transports only the information necessary to identify and correlate the standardized execution request.
 
 ---
 
@@ -285,7 +265,7 @@ Every AI Configuration shall:
 * Contain sufficient information for execution.
 * Be owned by one user.
 * Be selectable through the platform.
-* Be executable through the AI SDK.
+* Be resolvable by the AI Module for execution through the AI SDK.
 
 Configurations failing these requirements are considered invalid.
 
@@ -317,4 +297,6 @@ This specification complements:
 
 The AI Configuration provides the user-owned connection layer between the PRIDE ecosystem and Artificial Intelligence implementations.
 
-By separating configuration from execution, PRIDE preserves user freedom, implementation independence, and long-term architectural stability while allowing Artificial Intelligence technologies to evolve without impacting the platform's programming model.
+The user owns configuration creation and selection. The AI Module resolves the selected configuration and protects credential handling. The AI SDK remains a stable communication contract and never accesses raw credential material.
+
+This separation preserves user freedom, implementation independence, credential isolation, and long-term architectural stability while allowing Artificial Intelligence technologies to evolve without impacting the platform's programming model.
