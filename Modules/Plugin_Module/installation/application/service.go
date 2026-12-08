@@ -78,13 +78,13 @@ type ArtifactPromoter interface {
 }
 
 type Service struct {
-	repository installation.Repository
-	ids        IDGenerator
-	storage    OperationStorage
-	acquirer   ArtifactAcquirer
-	inspector  PackageInspector
-	extractor  PackageExtractor
-	verifier   ArtifactVerifier
+	repository    installation.Repository
+	ids           IDGenerator
+	storage       OperationStorage
+	acquirer      ArtifactAcquirer
+	inspector     PackageInspector
+	extractor     PackageExtractor
+	verifier      ArtifactVerifier
 	promoter      ArtifactPromoter
 	operationLock installation.OperationLock
 	now           func() time.Time
