@@ -13,6 +13,7 @@ import (
 
 	"pride-plugin-module/domain"
 	"pride-plugin-module/lifecycle"
+	registrysqlite "pride-plugin-module/registry/sqlite"
 )
 
 type coordinatorInventoryFake struct {
@@ -266,3 +267,5 @@ func TestFileBrokerConfigUpdaterRejectsSymlinkAndUnknownFields(t *testing.T) {
 		t.Fatalf("symlink config error=%v", err)
 	}
 }
+
+var _ RuntimeInventory = (*registrysqlite.LifecycleRepository)(nil)
