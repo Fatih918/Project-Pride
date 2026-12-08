@@ -1,6 +1,6 @@
 # PRIDE AI Capability Specification
 
-**Version:** 3.0.0 Stable
+**Version:** 3.1.0 Stable
 
 **Status:** Stable
 
@@ -233,6 +233,27 @@ Generated content may include:
 * Other implementation-supported formats.
 
 The capability defines content creation rather than the underlying generation technology.
+
+### 7.4.1 Generation v1 — Text Generation
+
+The first standardized Generation operation is single-turn text generation.
+
+- **Capability identifier:** `text.generate`
+- **Contract version:** `pride.ai.v1.TextGenerateInput` and `pride.ai.v1.TextGenerateOutput`
+- **Request:** `TextGenerateInput` containing one non-empty `prompt`.
+- **Response:** `TextGenerateOutput` containing generated `text`.
+- **Execution model:** one request produces one complete response. Incremental delivery is not part of Generation v1.
+- **Context model:** the request is stateless and contains no conversation history. Multi-turn conversation semantics belong to the Conversation capability and are not implied by this operation.
+- **Model selection:** the active AI Configuration and its implementation-specific connection parameters determine the model. A request cannot override the user's selected configuration through metadata.
+- **Credential handling:** credentials are resolved only inside the AI Module and never appear in the request or response payload.
+- **Unsupported behavior:** an implementation that does not support `text.generate` must return the standardized Capability Unsupported error. It must not silently substitute another implementation or capability.
+- **Failure behavior:** invalid or empty prompts, unavailable configuration, provider failures, and invalid provider responses must be returned as standardized SDK errors. Provider-specific secrets and raw credential values must not be exposed.
+
+Generation v1 intentionally defines a narrow interoperable baseline. It does not promise code-only generation, structured output, schema-constrained JSON, tool calling, streaming, multimodal input, or conversation history. Those behaviors require their own explicit contracts or capability definitions.
+
+Future optional request fields may be added only with backward-compatible Protobuf evolution rules. Existing field numbers and meanings must never be reused or changed. A semantic breaking change requires a new contract version rather than silently changing Generation v1 behavior.
+
+The current Protobuf messages `TextGenerateInput` and `TextGenerateOutput` are the wire representation of this Generation v1 contract. The operation identifier `text.generate` is therefore both the stable capability identifier for this narrow baseline and the provider operation identifier. Provider-specific APIs remain hidden behind the AI Module.
 
 ---
 
