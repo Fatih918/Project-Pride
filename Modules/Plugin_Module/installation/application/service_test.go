@@ -185,7 +185,7 @@ func validPlugin() domain.Plugin {
 
 func newTestService(t *testing.T, repo *testRepository, acquirer ArtifactAcquirer, inspector PackageInspector, verifier ArtifactVerifier, promoter ArtifactPromoter) *Service {
 	t.Helper()
-	service, err := NewService(repo, testIDs{}, testOperationStorage{}, acquirer, inspector, testExtractor{}, verifier, promoter)
+	service, err := NewService(repo, testIDs{}, testOperationStorage{}, acquirer, inspector, testExtractor{}, verifier, promoter, testOperationLock{})
 	if err != nil {
 		t.Fatal(err)
 	}
