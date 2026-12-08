@@ -136,7 +136,10 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 		return nil, errors.Join(ErrProvisioning, err)
 	}
 	encoded = append(encoded, '\n')
-	if p.writeAssignment == nil {\n\t\treturn nil, ErrProvisioning\n\t}\n\tif err := p.writeAssignment(p.assignmentPath, encoded); err != nil {
+	if p.writeAssignment == nil {
+		return nil, ErrProvisioning
+	}
+	if err := p.writeAssignment(p.assignmentPath, encoded); err != nil {
 		return nil, errors.Join(ErrProvisioning, err)
 	}
 	return result, nil
