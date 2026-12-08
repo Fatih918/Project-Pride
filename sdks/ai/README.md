@@ -6,10 +6,10 @@ The PRIDE AI SDK is the standardized gRPC communication boundary used by PRIDE A
 
 - [AI SDK Usage Guide](../DOCS/SDK%20Spesification/SDK%20AI/PRIDE%20AI%20SDK%20Usage%20Guide.md) — protocol usage, request/response structure, Go gRPC example, errors, context, and local development.
 - [AI SDK Boundary Design](../DOCS/SDK%20Spesification/SDK%20AI/PRIDE%20AI%20SDK%20Boundary%20Design.md) — ownership, dependencies, request flow, configuration and credential boundaries.
-- [AI SDK Specification](../../04-Platform%20Specification%20Standard/SDK%20Specification/PRIDE%20AI%20SDK%20Specification.md) — stable architectural specification.
+- [AI SDK Specification](../../docs/04-Platform%20Specification%20Standard/SDK%20Specification/PRIDE%20AI%20SDK%20Specification.md) — stable architectural specification.
 - [AI SDK Contract](../DOCS/SDK%20Spesification/SDK%20AI/PRIDE%20AI%20SDK%20Contract.md) — draft logical contract.
 - [AI SDK Protocol Specification](../DOCS/SDK%20Spesification/SDK%20AI/PRIDE%20AI%20SDK%20Protocol%20Specification.md) — draft gRPC/Protobuf protocol specification.
-- [AI Module Specification](../../04-Platform%20Specification%20Standard/Module%20Specification/PRIDE%20AI%20Module%20Specification.md) — stable AI Module responsibilities.
+- [AI Module Specification](../../docs/04-Platform%20Specification%20Standard/Module%20Specification/PRIDE%20AI%20Module%20Specification.md) — stable AI Module responsibilities.
 - [AI Contract Alignment](../../Modules/AI_Module/docs/contract-alignment.md) — implementation ownership, configuration/credential boundaries, and protocol source policy.
 - [AI Capability Support Matrix](../../Modules/AI_Module/docs/capability-support-matrix.md) — evidence-based capability/provider support status.
 
