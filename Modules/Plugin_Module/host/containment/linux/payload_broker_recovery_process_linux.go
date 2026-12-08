@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 var ErrPayloadBrokerRecoveryProcess = errors.New("payload broker recovery process configuration or lifecycle is invalid")
@@ -77,7 +79,7 @@ func RunSystemdPayloadBrokerOwnerDeathRecovery(
 	if err != nil {
 		return errors.Join(ErrPayloadBrokerRecoveryProcess, err)
 	}
-	_ = closePayloadBrokerFD(lockParentFD)
+	_ = unix.Close(lockParentFD)
 	if err := verifyPayloadBrokerDatabaseFile(config.DatabasePath); err != nil {
 		return errors.Join(ErrPayloadBrokerRecoveryProcess, err)
 	}
