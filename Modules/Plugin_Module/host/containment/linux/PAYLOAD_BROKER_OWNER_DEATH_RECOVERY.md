@@ -77,7 +77,7 @@ replace this lock file while either process may be running.
    `pride-host.service.d/10-payload-recovery.conf` drop-in, then run
    `systemctl daemon-reload`.
 
-The Host service must run as root and use the same `PRIDE_USER_DATA_DIR`.
+The Host service must run as root, use `KillMode=control-group`, and use the same `PRIDE_USER_DATA_DIR`. This makes systemd terminate any remaining Host-unit processes on failure before the recovery oneshot is allowed to proceed.
 The recovery unit is a oneshot without `RemainAfterExit`, so it runs again
 for subsequent Host starts. A recovery failure prevents the dependent Host
 service from starting.
