@@ -57,6 +57,7 @@ type assignmentDocument struct {
 }
 
 type Provisioner struct {
+	mu              sync.Mutex
 	runner          CommandRunner
 	assignmentPath  string
 	bootstrapGroup  string
@@ -86,6 +87,8 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 	if p == nil || p.runner == nil || ctx == nil {
 		return nil, ErrProvisioning
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -145,7 +148,7 @@ type account struct {
 }
 
 func (p *Provisioner) ensureGroup(ctx context.Context, name string) (uint32, error) {
-	output, err := p.runner.Run(ctx, "getent", "group", name)
+	output, err := p.runner.Run(ctx, "getent", "-s", "files", "group", name)
 	if err != nil {
 		if _, addErr := p.runner.Run(ctx, "groupadd", "--system", name); addErr != nil {
 			return 0, errors.Join(ErrProvisioning, addErr)
@@ -167,7 +170,7 @@ func (p *Provisioner) ensureGroup(ctx context.Context, name string) (uint32, err
 }
 
 func (p *Provisioner) ensureUser(ctx context.Context, name string, bootstrap bool) (account, error) {
-	output, err := p.runner.Run(ctx, "getent", "passwd", name)
+	output, err := p.runner.Run(ctx, "getent", "-s", "files", "passwd", name)
 	if err != nil {
 		args := []string{"--system", "--no-create-home", "--home-dir", p.homeDirectory,
 			"--shell", p.noLoginShell, "--user-group"}
@@ -203,6 +206,7 @@ func (p *Provisioner) ensureUser(ctx context.Context, name string, bootstrap boo
 
 func validateRuntimes(runtimes []RuntimeIdentity) error {
 	seen := make(map[string]struct{}, len(runtimes))
+	seenAccounts := make(map[string]struct{}, len(runtimes)*2)
 	for _, runtime := range runtimes {
 		if strings.TrimSpace(runtime.InstanceID) == "" || len(runtime.InstanceID) > 128 ||
 			strings.TrimSpace(runtime.PluginID) == "" || len(runtime.PluginID) > 256 ||
@@ -217,6 +221,11 @@ func validateRuntimes(runtimes []RuntimeIdentity) error {
 			return ErrInvalidInput
 		}
 		seen[runtime.InstanceID] = struct{}{}
+		bootstrapName, payloadName := accountNames(runtime.InstanceID)
+		if _, exists := seenAccounts[bootstrapName]; exists { return ErrInvalidInput }
+		if _, exists := seenAccounts[payloadName]; exists { return ErrInvalidInput }
+		seenAccounts[bootstrapName] = struct{}{}
+		seenAccounts[payloadName] = struct{}{}
 	}
 	return nil
 }
