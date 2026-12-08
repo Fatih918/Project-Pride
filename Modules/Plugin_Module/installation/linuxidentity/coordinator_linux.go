@@ -43,10 +43,10 @@ type BrokerConfigUpdater interface {
 }
 
 type InstallationLifecycleCoordinator struct {
-	inventory  RuntimeInventory
-	lock       installation.OperationLock
+	inventory   RuntimeInventory
+	lock        installation.OperationLock
 	provisioner *Provisioner
-	broker     BrokerConfigUpdater
+	broker      BrokerConfigUpdater
 }
 
 func NewInstallationLifecycleCoordinator(
