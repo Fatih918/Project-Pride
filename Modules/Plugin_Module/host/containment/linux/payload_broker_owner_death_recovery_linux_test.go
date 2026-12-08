@@ -28,6 +28,7 @@ type ownerDeathBindingFake struct {
 	bindings []CgroupBinding
 	revoked  int
 	removed  int
+	markRemovedErr error
 }
 
 func (f *ownerDeathBindingFake) ListLatest(context.Context) ([]CgroupBinding, error) {
@@ -43,6 +44,7 @@ func (f *ownerDeathBindingFake) Revoke(_ context.Context, _ string, _, _ int64) 
 	return nil
 }
 func (f *ownerDeathBindingFake) MarkRemoved(_ context.Context, _ string, _, _ int64) error {
+	if f.markRemovedErr != nil { return f.markRemovedErr }
 	f.removed++
 	return nil
 }
@@ -166,9 +168,9 @@ func TestOwnerDeathRecoveryRejectsWrongUnitIdentity(t *testing.T) {
 	if store.revoked != 0 || remover.calls != 0 { t.Fatal("wrong unit must not authorize cleanup") }
 }
 
-func TestOwnerDeathRecoveryDoesNotMarkRemovedWhenPersistenceFails(t *testing.T) {
+func TestOwnerDeathRecoveryDoesNotClaimRemovedWhenPersistenceFails(t *testing.T) {
 	recovery, _, store, remover := ownerDeathRecoveryFixture(CgroupBindingRevoked, "inactive")
-	store.MarkRemoved = nil
-	_ = recovery
-	_ = remover
+	store.markRemovedErr = errors.New("database unavailable")
+	if err := recovery.Recover(context.Background()); err == nil { t.Fatal("expected persistence failure") }
+	if remover.calls != 1 || store.removed != 0 { t.Fatalf("removed evidence must not be claimed: backend=%d marked=%d", remover.calls, store.removed) }
 }
