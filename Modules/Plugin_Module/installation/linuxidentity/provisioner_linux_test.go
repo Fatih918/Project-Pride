@@ -18,9 +18,9 @@ type fakeAccount struct {
 }
 
 type fakeCommandRunner struct {
-	groups  map[string]uint32
+	groups       map[string]uint32
 	groupMembers map[string][]string
-	users   map[string]fakeAccount
+	users        map[string]fakeAccount
 	nextUID uint32
 	nextGID uint32
 	calls   map[string]int
@@ -80,7 +80,9 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 		}
 		f.groups[username] = gid
 		f.groupMembers[username] = nil
-		for _, group := range groups[1:] { f.groupMembers[group] = append(f.groupMembers[group], username) }
+		for _, group := range groups[1:] {
+			f.groupMembers[group] = append(f.groupMembers[group], username)
+		}
 		f.users[username] = fakeAccount{uid: uid, gid: gid, home: defaultHome, shell: defaultNoLoginShell, groups: groups}
 		return nil, nil
 	case "id":
@@ -89,8 +91,8 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 		}
 		user, ok := f.users[args[1]]
 		if !ok {
-				return nil, errors.New("user not found")
-			}
+			return nil, errors.New("user not found")
+		}
 		return []byte(strings.Join(user.groups, " ") + "\n"), nil
 	}
 	return nil, fmt.Errorf("unexpected command: %s", key)
@@ -248,5 +250,20 @@ func TestWriteRootOwnedAssignmentFileUsesAtomicRootOnlyPermissions(t *testing.T)
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != expected {
 		t.Fatalf("assignment data=%q err=%v", data, err)
+	}
+}
+
+func TestProvisionerRejectsUnexpectedSocketGroupMembers(t *testing.T) {
+	runner := newFakeCommandRunner()
+	runner.groups[defaultBootstrapGroup] = 1500
+	runner.groupMembers[defaultBootstrapGroup] = []string{"unrelated-user"}
+	provisioner, _ := NewProvisioner(runner, "/etc/pride/assignments.json")
+	provisioner.writeAssignment = func(string, []byte) error { return nil }
+
+	if _, err := provisioner.Provision(context.Background(), validRuntimeIdentities()); !errors.Is(err, ErrProvisioning) {
+		t.Fatalf("Provision() error=%v, want unexpected socket group member rejection", err)
+	}
+	if len(runner.users) != 0 {
+		t.Fatalf("users created despite unsafe shared group membership: %+v", runner.users)
 	}
 }
