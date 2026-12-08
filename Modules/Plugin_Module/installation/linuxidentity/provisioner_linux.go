@@ -137,7 +137,7 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 			PluginVersion: runtime.PluginVersion, ArtifactSHA256: strings.ToLower(runtime.ArtifactSHA256),
 			BootstrapUID: bootstrap.uid, BootstrapGID: bootstrap.gid,
 			BootstrapSocketGID: bootstrapGID,
-			PayloadUID: payload.uid, PayloadGID: payload.gid,
+			PayloadUID:         payload.uid, PayloadGID: payload.gid,
 		})
 	}
 	document := assignmentDocument{Version: 2, Identities: result}
