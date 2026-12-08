@@ -130,7 +130,7 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 			PluginID:       string(binding.Identity.Artifact.PluginID),
 			PluginVersion:  binding.Identity.Artifact.PluginVersion,
 			ArtifactSHA256: binding.Identity.Artifact.SHA256,
-			BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
+			BootstrapUID:   1200, BootstrapGID: 1300, BootstrapSocketGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
 		}},
 	}
 	encoded, err := json.Marshal(document)
@@ -146,7 +146,7 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if identity != (PayloadBrokerIdentity{BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201}) {
+	if identity != (PayloadBrokerIdentity{BootstrapUID: 1200, BootstrapGID: 1300, PayloadUID: 1201, PayloadGID: 1201}) {
 		t.Fatalf("identity = %+v", identity)
 	}
 
