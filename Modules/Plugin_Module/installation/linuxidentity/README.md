@@ -32,6 +32,45 @@ The generated version-1 assignment document matches the schema consumed by
 mode-0600 file. The publisher later projects only exact current READY runtime
 bindings into the broker's separate identity snapshot.
 
+## Installer lifecycle coordinator
+
+`NewInstallationLifecycleCoordinator` composes the trusted runtime inventory,
+the shared installation operation lock, `Provisioner`, and the broker config
+updater. The SQLite `LifecycleRepository` already implements
+`RuntimeInventory.ListRuntimeIdentities`; that query verifies each persisted
+runtime digest against the immutable installed-version record and returns a
+deterministic, bounded inventory.
+
+The coordinator performs this sequence while holding the installation lock:
+
+1. Read the persisted runtime identities; caller-supplied manifests or
+   Bootstrap requests are not accepted as inventory sources.
+2. Validate and provision the per-runtime Bootstrap/Payload accounts.
+3. Atomically publish the assignment snapshot.
+4. Resolve the actual `pride-bootstrap` GID and atomically update only
+   `bootstrap_gid` in the root-owned broker configuration.
+5. Release the installation lock.
+
+Configure `installation/application.Service` with the same
+`installation.OperationLock` instance/path so install and update operations
+cannot race account reconciliation. The lock path must be a dedicated,
+root-owned installer lock path; do not reuse the Host's process-lifetime
+startup recovery lock. The broker config file must already exist, be root
+owned, regular, single-link, and mode `0600`. The updater rejects symlinks,
+unknown JSON fields, malformed settings, and unsafe parent directories.
+
+If assignment publication fails, broker configuration is not changed. If
+broker config publication fails after assignment publication, the broker may
+have a stale configured GID; requests fail closed because the configured GID
+does not match the new assignments. The coordinator does not restart the
+broker service. Service activation/restart ordering remains an installer
+composition responsibility.
+
+The current repository has no standalone Host installer composition entry
+point. This coordinator is a concrete reusable lifecycle component; the Host
+installer must construct it with the live SQLite lifecycle repository, a
+dedicated lock path, the Provisioner, and the broker config updater.
+
 ## Failure and lifecycle behavior
 
 - Existing accounts are accepted only when their local passwd records match
@@ -51,14 +90,13 @@ bindings into the broker's separate identity snapshot.
   workflow; this provisioner never guesses that an account is unused.
 - The caller must run provisioning with sufficient privileges to create
   system accounts and atomically write the root-owned assignment file.
-- This is a reusable installation primitive, not yet wired to a standalone
-  application Host installer. The installer integration must hold its
-  installation lock and call this only after verified installation metadata
-  is durable.
+- The coordinator never deletes accounts. Account reclamation
+  remains a separate reference-aware uninstall workflow and must not be inferred
+  from absence in the current runtime inventory.
 
 ## Explicit non-goals
 
-This does not implement account deletion, upgrade/uninstall orchestration,
-systemd unit installation/activation, Host startup publication, Bootstrap
+This does not implement account deletion, uninstall orchestration, systemd unit
+installation/activation or restart, Host startup publication, Bootstrap
 process launch, or Plugin activation. The broker remains deny-by-default
 until those lifecycle paths are integrated and validated.
