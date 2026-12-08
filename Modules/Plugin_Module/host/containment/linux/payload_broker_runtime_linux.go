@@ -190,6 +190,18 @@ func (r *PayloadBrokerHostRuntime) PrepareLaunchBoundary(
 	return adapter.PrepareLaunchBoundary(ctx, request, launch)
 }
 
+// PublishAfterBindingChange refreshes the broker identity snapshot after
+// cleanup or another Host-owned durable binding transition.
+func (r *PayloadBrokerHostRuntime) PublishAfterBindingChange(ctx context.Context) error {
+	if r == nil || ctx == nil {
+		return ErrPayloadBrokerRuntimeNotStarted
+	}
+	if _, err := r.workerAdapter(); err != nil {
+		return err
+	}
+	return r.session.PublishAfterBindingChange(ctx)
+}
+
 func (r *PayloadBrokerHostRuntime) HostSessionID() (string, error) {
 	if _, err := r.workerAdapter(); err != nil {
 		return "", err
