@@ -1,0 +1,144 @@
+# AI Contract and Architecture Alignment
+
+**Status:** M0 decision record  
+**Reviewed:** 2026-12-08  
+**Applies to:** AI Capability, AI Configuration, AI Module, AI SDK specifications and the current AI SDK Protobuf contract.
+
+## 1. Purpose
+
+This document resolves implementation interpretation where the stable AI specifications, current Protobuf schema, and current AI Module implementation do not yet describe the same level of behavior.
+
+It does not claim that missing runtime functionality has been implemented.
+
+## 2. Canonical ownership boundaries
+
+The following ownership is the implementation rule:
+
+| Concern | Owner | Must not be owned by |
+|---|---|---|
+| Logical AI capability definitions and semantics | AI Capability contract | Provider adapters or SDK transport |
+| Public request/response communication contract | AI SDK | Provider implementations |
+| Active AI Configuration resolution | AI Module | AI SDK or provider adapter |
+| Credential reference resolution and secret material | AI Module credential boundary | AI SDK or AI Capability |
+| Provider/runtime selection according to the user's selected configuration | AI Module resolves; user owns the choice | Autonomous fallback logic |
+| Provider-specific API translation | Concrete provider implementation | Core, AI Capability, or AI SDK |
+| Workflow planning and orchestration | Core | AI Module |
+| Persistent conversation/memory policy | Memory/platform domain | AI SDK |
+
+### Request path
+
+```text
+AI Capability
+    |
+    v
+AI SDK (stable request/response contract)
+    |
+    v
+AI Module
+    |-- resolve the user's active AI Configuration
+    |-- resolve credential references inside the credential boundary
+    |-- resolve the referenced implementation
+    v
+Concrete provider / local runtime adapter
+    |
+    v
+External AI service or local runtime
+```
+
+The SDK transports the request. It does not load configuration, choose an implementation, resolve secrets, or access provider APIs.
+
+The AI Module must honor the user's selected configuration. If that configuration is invalid, unavailable, or lacks the requested capability, execution fails with a standardized error. The Module must not silently select another configuration or provider.
+
+## 3. Configuration and credential interpretation
+
+The AI Configuration is a user-owned description of one implementation connection.
+
+- The user creates, edits, enables, disables, deletes, and selects configurations.
+- The AI Module resolves the active configuration for each execution according to the selection service.
+- The implementation reference in that configuration identifies the implementation to resolve.
+- Credential references may be stored with configuration state, but raw secret material is resolved only inside the AI Module's credential boundary.
+- Raw credentials must never cross the public SDK contract or appear in request metadata, errors, logs, or diagnostics.
+
+Any wording in the AI Configuration specification that says the SDK itself executes a configuration or temporarily accesses credentials is inconsistent with the AI SDK and AI Module ownership boundaries and must be corrected.
+
+## 4. Capability taxonomy versus protocol operations
+
+The stable AI Capability Specification defines logical capabilities. The current Protobuf contract defines a generic Execute envelope and a text-generation operation schema.
+
+These are different abstraction levels:
+
+- A logical capability describes the behavior a platform component may request.
+- A protocol operation describes the typed request/response payload carried by the SDK.
+- A provider operation translates that request into a vendor/runtime-specific call.
+
+The identifier `text.generate` and the `TextGenerateInput/Output` messages currently exist, and Gemini has a concrete implementation for that operation. However, the stable capability specification does not explicitly map `text.generate` to its Generation capability or define the required semantics of that mapping.
+
+Until that mapping is formalized, `text.generate` must not be used as evidence that the complete stable Generation capability is supported. The capability support matrix records this limitation.
+
+Conversation must remain distinct: a prompt-only request is not sufficient to claim multi-turn conversation semantics.
+
+## 5. Canonical Protobuf source and generated bindings
+
+The canonical editable schema is:
+
+`sdks/ai/proto/ai_sdk.proto`
+
+The SDK README already identifies this file as the source of truth. The duplicate file under `Modules/AI_Module/proto/ai_sdk.proto` is a drift risk and must not be treated as an independently maintained contract.
+
+Policy:
+
+1. Changes to the wire contract are authored in the canonical SDK schema.
+2. SDK and AI Module generated bindings must be reproducible from that source.
+3. The different Go package import paths are generation outputs/configuration, not reasons to maintain two independently edited schemas.
+4. Generated files must never be hand-edited.
+5. CI must regenerate bindings and fail when checked-in generated output is stale.
+6. The generation toolchain and exact reproducible command must be committed with the implementation of this policy; until then, the duplicate Module schema is transitional and must be compared against the canonical source during review.
+
+This M0 decision does not yet remove the duplicate Module schema or regenerate Go code. That is a follow-up implementation task once the repository's Protobuf toolchain and module dependency direction are verified.
+
+## 6. Minimum supported provider/runtime baseline
+
+The first production acceptance target is deliberately narrow:
+
+- Remote: Gemini.
+- Local runtime: Ollama.
+- Baseline operation: a versioned text-generation contract mapped explicitly to the stable Generation capability.
+- Both implementations must execute through the real SDK → AI Module → provider/runtime path.
+- Both must pass the same capability conformance suite.
+- Unsupported capability requests must fail explicitly.
+- No automatic provider/configuration fallback is permitted.
+
+OpenAI and additional local/remote runtimes remain separate provider milestones. A generic adapter is not a concrete provider.
+
+## 7. Development versus production behavior
+
+| Behavior | Development/test | Production |
+|---|---|---|
+| Echo implementation | Allowed only as an explicitly named test harness | Forbidden as an implicit or default provider |
+| In-memory configuration/credential stores | Allowed as test fixtures | Persistent approved stores required |
+| Hardcoded integration credentials | Test fixture only; never a real secret | Forbidden |
+| Insecure gRPC transport | Explicit local-only opt-in | Forbidden |
+| Listener binding | Local development address | Explicit deployment profile and protected listener |
+| Provider selection | Explicit test configuration | User-selected persisted configuration |
+| Missing provider/configuration | Fail test or startup validation | Fail closed; no silent fallback |
+
+The current `cmd/ai-module` executable is an integration echo harness, not a production AI Module executable. Its current behavior must remain clearly labeled until production composition replaces it.
+
+## 8. Required follow-up work
+
+1. Correct the AI Configuration specification wording for Module-owned configuration/credential resolution.
+2. Map logical Generation capability to a versioned protocol operation, including input/output semantics and unsupported behavior.
+3. Keep the capability support matrix current as implementation evidence is added.
+4. Add reproducible Protobuf generation and drift-check CI.
+5. Separate the echo integration harness from the eventual production Module composition.
+6. Implement and verify Gemini and Ollama through the same public SDK-to-Module path.
+
+## 9. Non-claims
+
+This document does not claim:
+
+- that any stable AI Capability is fully production-supported today;
+- that the Gemini live API test has been executed;
+- that Ollama has a concrete provider implementation;
+- that Protobuf generation is already reproducible in CI;
+- that the current standalone AI Module executable is production-ready.
