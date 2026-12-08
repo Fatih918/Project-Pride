@@ -99,17 +99,10 @@ func NewService(
 	extractor PackageExtractor,
 	verifier ArtifactVerifier,
 	promoter ArtifactPromoter,
-	operationLocks ...installation.OperationLock,
+	operationLock installation.OperationLock,
 ) (*Service, error) {
-	if repository == nil || ids == nil || storage == nil || acquirer == nil || inspector == nil || extractor == nil || verifier == nil || promoter == nil || len(operationLocks) > 1 {
+	if repository == nil || ids == nil || storage == nil || acquirer == nil || inspector == nil || extractor == nil || verifier == nil || promoter == nil || operationLock == nil {
 		return nil, ErrMissingPort
-	}
-	var operationLock installation.OperationLock
-	if len(operationLocks) == 1 {
-		if operationLocks[0] == nil {
-			return nil, ErrMissingPort
-		}
-		operationLock = operationLocks[0]
 	}
 	return &Service{
 		repository: repository,
