@@ -1,0 +1,32 @@
+[Unit]
+Description=PRIDE Plugin payload owner-death recovery
+Documentation=man:systemd.service(5)
+After=dbus.socket
+Requires=dbus.socket
+Before=pride-host.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/pride/pride-payload-recovery --config=/etc/pride/payload-recovery.json
+User=root
+Group=root
+TimeoutStartSec=5min
+TimeoutStopSec=5s
+KillMode=process
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=no
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/sys/fs/cgroup /var/lib/pride
+ReadOnlyPaths=/etc/pride
+
+[Install]
+# This unit is pulled in by pride-host.service through the supplied drop-in.

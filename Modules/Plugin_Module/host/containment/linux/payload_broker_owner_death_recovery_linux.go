@@ -27,12 +27,20 @@ type PayloadBrokerGenerationRemover interface {
 	RemoveGeneration(context.Context, CgroupBinding) error
 }
 
+// PayloadBrokerBindingRecoveryStore exposes only the two monotonic state
+// transitions required by owner-death recovery. It deliberately excludes
+// Create and schema migration capabilities.
+type PayloadBrokerBindingRecoveryStore interface {
+	Revoke(context.Context, string, int64, int64) error
+	MarkRemoved(context.Context, string, int64, int64) error
+}
+
 // PayloadBrokerOwnerDeathRecovery is a separate recovery authority. It is not
 // used by normal broker requests and must never be wired into their resolver.
 type PayloadBrokerOwnerDeathRecovery struct {
 	lock     PayloadBrokerRecoveryLock
 	bindings CgroupBindingLister
-	store    CgroupBindingStore
+	store    PayloadBrokerBindingRecoveryStore
 	units    SystemdUnitReader
 	remover  PayloadBrokerGenerationRemover
 	unit     string
@@ -41,7 +49,7 @@ type PayloadBrokerOwnerDeathRecovery struct {
 func NewPayloadBrokerOwnerDeathRecovery(
 	lock PayloadBrokerRecoveryLock,
 	bindings CgroupBindingLister,
-	store CgroupBindingStore,
+	store PayloadBrokerBindingRecoveryStore,
 	units SystemdUnitReader,
 	remover PayloadBrokerGenerationRemover,
 	hostUnit string,
@@ -57,7 +65,8 @@ func NewPayloadBrokerOwnerDeathRecovery(
 }
 
 // Recover processes only the latest durable generation for each runtime. The
-// exact Host unit must be inactive while the shared recovery lock is held.
+// exact Host unit must be inactive or failed with MainPID=0 while the shared
+// recovery lock is held.
 // READY authority is revoked before termination; REMOVED is recorded only
 // after the remover has proved the generation empty and removed it.
 func (r *PayloadBrokerOwnerDeathRecovery) Recover(ctx context.Context) error {
@@ -77,9 +86,7 @@ func (r *PayloadBrokerOwnerDeathRecovery) Recover(ctx context.Context) error {
 	}
 
 	unit, err := r.units.ReadUnit(ctx, r.unit)
-	if err != nil || unit.Name != r.unit || unit.ActiveState != "inactive" ||
-		!validAbsoluteCleanPath(unit.ControlGroup) || !unit.Delegate ||
-		!hasRequiredControllers(unit.DelegateControllers) {
+	if err != nil || !validOwnerDeathHostState(unit, r.unit) {
 		return errors.Join(ErrPayloadBrokerOwnerDeathRecovery, err)
 	}
 	bindings, err := r.bindings.ListLatest(ctx)
@@ -95,6 +102,9 @@ func (r *PayloadBrokerOwnerDeathRecovery) Recover(ctx context.Context) error {
 		}
 		if binding.DeploymentMode != DeploymentSystemdService || binding.ManagerUnit != r.unit || binding.Removed {
 			continue
+		}
+		if !validAbsoluteCleanPath(unit.ControlGroup) {
+			return fmt.Errorf("%w: Host unit has no cgroup path for a pending runtime generation", ErrPayloadBrokerOwnerDeathRecovery)
 		}
 		if err := validateOwnerDeathBindingPath(binding, unit.ControlGroup); err != nil {
 			return err

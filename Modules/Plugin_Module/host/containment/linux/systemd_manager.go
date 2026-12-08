@@ -19,6 +19,7 @@ type SystemdUnitSnapshot struct {
 	Name                string
 	ControlGroup        string
 	ActiveState         string
+	MainPID             uint32
 	Delegate            bool
 	DelegateControllers []string
 }

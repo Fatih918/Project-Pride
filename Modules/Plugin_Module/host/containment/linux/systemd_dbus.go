@@ -134,11 +134,16 @@ func (reader *SystemdDBusUnitReader) ReadUnit(ctx context.Context, unitName stri
 	if err != nil {
 		return SystemdUnitSnapshot{}, err
 	}
+	mainPID, err := requiredSystemdUint32(serviceProperties, "MainPID")
+	if err != nil {
+		return SystemdUnitSnapshot{}, err
+	}
 
 	return SystemdUnitSnapshot{
 		Name:                name,
 		ControlGroup:        controlGroup,
 		ActiveState:         activeState,
+		MainPID:             mainPID,
 		Delegate:            delegate,
 		DelegateControllers: controllers,
 	}, nil
@@ -164,6 +169,18 @@ func requiredSystemdStringAllowEmpty(properties map[string]dbus.Variant, name st
 	value, ok := variant.Value().(string)
 	if !ok {
 		return "", fmt.Errorf("%w: property %s must be a string", ErrSystemdDBusProperty, name)
+	}
+	return value, nil
+}
+
+func requiredSystemdUint32(properties map[string]dbus.Variant, name string) (uint32, error) {
+	variant, ok := properties[name]
+	if !ok {
+		return 0, fmt.Errorf("%w: property %s is missing", ErrSystemdDBusProperty, name)
+	}
+	value, ok := variant.Value().(uint32)
+	if !ok {
+		return 0, fmt.Errorf("%w: property %s must be uint32", ErrSystemdDBusProperty, name)
 	}
 	return value, nil
 }

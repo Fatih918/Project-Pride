@@ -218,3 +218,37 @@ func TestOwnerDeathRecoveryDoesNotClaimRemovedWhenPersistenceFails(t *testing.T)
 		t.Fatalf("removed evidence must not be claimed: backend=%d marked=%d", remover.calls, store.removed)
 	}
 }
+
+func TestOwnerDeathRecoveryAcceptsFailedHostWithNoMainProcess(t *testing.T) {
+	recovery, _, store, remover := ownerDeathRecoveryFixture(CgroupBindingReady, "failed")
+	if err := recovery.Recover(context.Background()); err != nil {
+		t.Fatalf("failed Host with MainPID=0 should be recoverable: %v", err)
+	}
+	if store.revoked != 1 || remover.calls != 1 || store.removed != 1 {
+		t.Fatalf("unexpected failed-Host recovery: revoked=%d remover=%d removed=%d",
+			store.revoked, remover.calls, store.removed)
+	}
+}
+
+func TestOwnerDeathRecoveryAllowsEmptyControlGroupWhenNoGenerationNeedsCleanup(t *testing.T) {
+	lock := &ownerDeathLockFake{}
+	store := &ownerDeathBindingFake{}
+	units := ownerDeathUnitFake{snapshot: SystemdUnitSnapshot{
+		Name: "pride-host.service", ActiveState: "inactive", MainPID: 0,
+		Delegate: true, DelegateControllers: []string{"cpu", "memory", "pids", "io"},
+	}}
+	remover := &ownerDeathRemoverFake{}
+	recovery, err := NewPayloadBrokerOwnerDeathRecovery(
+		lock, store, store, units, remover, "pride-host.service",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recovery.Recover(context.Background()); err != nil {
+		t.Fatalf("empty Host cgroup with no pending generations should be a no-op: %v", err)
+	}
+	if lock.released != 1 || store.revoked != 0 || remover.calls != 0 || store.removed != 0 {
+		t.Fatalf("unexpected empty recovery: lock=%d revoke=%d remover=%d removed=%d",
+			lock.released, store.revoked, remover.calls, store.removed)
+	}
+}

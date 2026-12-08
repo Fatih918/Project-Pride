@@ -59,6 +59,7 @@ func validSystemdDBusClient() *fakeSystemdDBusClient {
 			"ActiveState":  dbus.MakeVariant("active"),
 		},
 		serviceProps: map[string]dbus.Variant{
+			"MainPID":             dbus.MakeVariant(uint32(0)),
 			"Delegate":            dbus.MakeVariant(true),
 			"DelegateControllers": dbus.MakeVariant([]string{"cpu", "memory", "pids", "io"}),
 		},
@@ -79,6 +80,7 @@ func TestSystemdDBusUnitReaderReadsExactManagerProperties(t *testing.T) {
 	if snapshot.Name != "pride-host.service" ||
 		snapshot.ControlGroup != "/system.slice/pride-host.service" ||
 		snapshot.ActiveState != "active" ||
+		snapshot.MainPID != 0 ||
 		!snapshot.Delegate ||
 		len(snapshot.DelegateControllers) != 4 {
 		t.Fatalf("unexpected snapshot: %+v", snapshot)
@@ -120,6 +122,18 @@ func TestSystemdDBusUnitReaderRejectsMalformedProperties(t *testing.T) {
 			name: "wrong ActiveState type",
 			edit: func(client *fakeSystemdDBusClient) {
 				client.unitProps["ActiveState"] = dbus.MakeVariant(true)
+			},
+		},
+		{
+			name: "missing MainPID",
+			edit: func(client *fakeSystemdDBusClient) {
+				delete(client.serviceProps, "MainPID")
+			},
+		},
+		{
+			name: "wrong MainPID type",
+			edit: func(client *fakeSystemdDBusClient) {
+				client.serviceProps["MainPID"] = dbus.MakeVariant("0")
 			},
 		},
 		{
