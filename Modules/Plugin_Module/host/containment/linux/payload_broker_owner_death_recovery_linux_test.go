@@ -21,40 +21,61 @@ func (f *ownerDeathLockFake) Acquire(context.Context) (func() error, error) {
 	if f.acquireErr != nil {
 		return nil, f.acquireErr
 	}
-	return func() error { f.released++; return nil }, nil
+	return func() error {
+		f.released++
+		return nil
+	}, nil
 }
 
 type ownerDeathBindingFake struct {
-	bindings []CgroupBinding
-	revoked  int
-	removed  int
+	bindings       []CgroupBinding
+	revoked        int
+	removed        int
 	markRemovedErr error
 }
 
 func (f *ownerDeathBindingFake) ListLatest(context.Context) ([]CgroupBinding, error) {
 	return append([]CgroupBinding(nil), f.bindings...), nil
 }
+
 func (f *ownerDeathBindingFake) GetLatest(context.Context, string) (CgroupBinding, error) {
-	if len(f.bindings) == 0 { return CgroupBinding{}, ErrCgroupBindingMissing }
+	if len(f.bindings) == 0 {
+		return CgroupBinding{}, ErrCgroupBindingMissing
+	}
 	return f.bindings[0], nil
 }
-func (f *ownerDeathBindingFake) Create(context.Context, CgroupBinding) error { return nil }
-func (f *ownerDeathBindingFake) Revoke(_ context.Context, _ string, _, _ int64) error {
+
+func (f *ownerDeathBindingFake) Create(context.Context, CgroupBinding) error {
+	return nil
+}
+
+func (f *ownerDeathBindingFake) Revoke(context.Context, string, int64, int64) error {
 	f.revoked++
 	return nil
 }
-func (f *ownerDeathBindingFake) MarkRemoved(_ context.Context, _ string, _, _ int64) error {
-	if f.markRemovedErr != nil { return f.markRemovedErr }
+
+func (f *ownerDeathBindingFake) MarkRemoved(context.Context, string, int64, int64) error {
+	if f.markRemovedErr != nil {
+		return f.markRemovedErr
+	}
 	f.removed++
 	return nil
 }
 
-type ownerDeathUnitFake struct { snapshot SystemdUnitSnapshot; err error }
+type ownerDeathUnitFake struct {
+	snapshot SystemdUnitSnapshot
+	err      error
+}
+
 func (f ownerDeathUnitFake) ReadUnit(context.Context, string) (SystemdUnitSnapshot, error) {
 	return f.snapshot, f.err
 }
 
-type ownerDeathRemoverFake struct { calls int; err error }
+type ownerDeathRemoverFake struct {
+	calls int
+	err   error
+}
+
 func (f *ownerDeathRemoverFake) RemoveGeneration(context.Context, CgroupBinding) error {
 	f.calls++
 	return f.err
@@ -65,34 +86,43 @@ func ownerDeathTestBinding(state string) CgroupBinding {
 		Identity: lifecycle.RuntimeIdentity{
 			InstanceID: "runtime-instance-1",
 			Artifact: lifecycle.RuntimeArtifact{
-				PluginID: domain.PluginID("org.example.plugin"),
+				PluginID:      domain.PluginID("org.example.plugin"),
 				PluginVersion: "1.0.0",
-				SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			},
 		},
-		OperationID: "operation-1", HostSessionID: "session-1",
-		Generation: 3, Revision: 7, DeploymentMode: DeploymentSystemdService,
-		ManagerUnit: "pride-host.service", State: state,
+		OperationID: "operation-1",
+		HostSessionID: "session-1",
+		Generation: 3,
+		Revision: 7,
+		DeploymentMode: DeploymentSystemdService,
+		ManagerUnit: "pride-host.service",
+		State: state,
 		CreatedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
 		UpdatedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
 	}
 	request := CgroupProvisionRequest{
-		Identity: binding.Identity, OperationID: binding.OperationID,
-		HostSessionID: binding.HostSessionID, Generation: binding.Generation,
-		DeploymentMode: binding.DeploymentMode, ManagerUnit: binding.ManagerUnit,
+		Identity: binding.Identity,
+		OperationID: binding.OperationID,
+		HostSessionID: binding.HostSessionID,
+		Generation: binding.Generation,
+		DeploymentMode: binding.DeploymentMode,
+		ManagerUnit: binding.ManagerUnit,
 	}
 	binding.RelativePath = "system.slice/pride-host.service/" + runtimeCgroupName(request) + "/bootstrap"
 	return binding
 }
 
-func ownerDeathRecoveryFixture(state string, activeState string) (*PayloadBrokerOwnerDeathRecovery, *ownerDeathLockFake, *ownerDeathBindingFake, *ownerDeathRemoverFake) {
+func ownerDeathRecoveryFixture(state, activeState string) (*PayloadBrokerOwnerDeathRecovery, *ownerDeathLockFake, *ownerDeathBindingFake, *ownerDeathRemoverFake) {
 	binding := ownerDeathTestBinding(state)
 	lock := &ownerDeathLockFake{}
 	store := &ownerDeathBindingFake{bindings: []CgroupBinding{binding}}
 	remover := &ownerDeathRemoverFake{}
 	units := ownerDeathUnitFake{snapshot: SystemdUnitSnapshot{
-		Name: "pride-host.service", ControlGroup: "/system.slice/pride-host.service",
-		ActiveState: activeState, Delegate: true,
+		Name: "pride-host.service",
+		ControlGroup: "/system.slice/pride-host.service",
+		ActiveState: activeState,
+		Delegate: true,
 		DelegateControllers: []string{"cpu", "memory", "pids", "io"},
 	}}
 	recovery, _ := NewPayloadBrokerOwnerDeathRecovery(lock, store, store, units, remover, "pride-host.service")
@@ -101,22 +131,26 @@ func ownerDeathRecoveryFixture(state string, activeState string) (*PayloadBroker
 
 func TestOwnerDeathRecoveryRevokesBeforeRemovingAndRecordsEvidence(t *testing.T) {
 	recovery, lock, store, remover := ownerDeathRecoveryFixture(CgroupBindingReady, "inactive")
-	if err := recovery.Recover(context.Background()); err != nil { t.Fatal(err) }
+	if err := recovery.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if store.revoked != 1 || remover.calls != 1 || store.removed != 1 || lock.released != 1 {
-		t.Fatalf("unexpected recovery sequence: revoked=%d removed_backend=%d marked_removed=%d released=%d",
+		t.Fatalf("unexpected recovery sequence: revoked=%d backend=%d marked_removed=%d released=%d",
 			store.revoked, remover.calls, store.removed, lock.released)
 	}
 }
 
 func TestOwnerDeathRecoveryRetriesRevokedGenerationWithoutRevokingAgain(t *testing.T) {
 	recovery, _, store, remover := ownerDeathRecoveryFixture(CgroupBindingRevoked, "inactive")
-	if err := recovery.Recover(context.Background()); err != nil { t.Fatal(err) }
+	if err := recovery.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if store.revoked != 0 || remover.calls != 1 || store.removed != 1 {
 		t.Fatalf("unexpected retry sequence: revoked=%d backend=%d marked_removed=%d", store.revoked, remover.calls, store.removed)
 	}
 }
 
-func TestOwnerDeathRecoveryRejectsActiveHostBeforeListingOrRemoving(t *testing.T) {
+func TestOwnerDeathRecoveryRejectsActiveHostBeforeMutation(t *testing.T) {
 	recovery, lock, store, remover := ownerDeathRecoveryFixture(CgroupBindingReady, "active")
 	if err := recovery.Recover(context.Background()); !errors.Is(err, ErrPayloadBrokerOwnerDeathRecovery) {
 		t.Fatalf("expected fail-closed recovery error, got %v", err)
@@ -156,21 +190,31 @@ func TestOwnerDeathRecoveryRejectsWrongUnitIdentity(t *testing.T) {
 	store := &ownerDeathBindingFake{bindings: []CgroupBinding{binding}}
 	remover := &ownerDeathRemoverFake{}
 	units := ownerDeathUnitFake{snapshot: SystemdUnitSnapshot{
-		Name: "other.service", ControlGroup: "/system.slice/pride-host.service",
-		ActiveState: "inactive", Delegate: true,
+		Name: "other.service",
+		ControlGroup: "/system.slice/pride-host.service",
+		ActiveState: "inactive",
+		Delegate: true,
 		DelegateControllers: []string{"cpu", "memory", "pids", "io"},
 	}}
 	recovery, err := NewPayloadBrokerOwnerDeathRecovery(lock, store, store, units, remover, "pride-host.service")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := recovery.Recover(context.Background()); !errors.Is(err, ErrPayloadBrokerOwnerDeathRecovery) {
 		t.Fatalf("expected wrong-unit rejection, got %v", err)
 	}
-	if store.revoked != 0 || remover.calls != 0 { t.Fatal("wrong unit must not authorize cleanup") }
+	if store.revoked != 0 || remover.calls != 0 {
+		t.Fatal("wrong unit must not authorize cleanup")
+	}
 }
 
 func TestOwnerDeathRecoveryDoesNotClaimRemovedWhenPersistenceFails(t *testing.T) {
 	recovery, _, store, remover := ownerDeathRecoveryFixture(CgroupBindingRevoked, "inactive")
 	store.markRemovedErr = errors.New("database unavailable")
-	if err := recovery.Recover(context.Background()); err == nil { t.Fatal("expected persistence failure") }
-	if remover.calls != 1 || store.removed != 0 { t.Fatalf("removed evidence must not be claimed: backend=%d marked=%d", remover.calls, store.removed) }
+	if err := recovery.Recover(context.Background()); err == nil {
+		t.Fatal("expected persistence failure")
+	}
+	if remover.calls != 1 || store.removed != 0 {
+		t.Fatalf("removed evidence must not be claimed: backend=%d marked=%d", remover.calls, store.removed)
+	}
 }
