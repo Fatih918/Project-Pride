@@ -7,7 +7,8 @@
       "plugin_version": "1.0.0",
       "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "bootstrap_uid": 1201,
-      "bootstrap_gid": 1200,
+      "bootstrap_gid": 1301,
+      "bootstrap_socket_gid": 1200,
       "payload_uid": 1202,
       "payload_gid": 1202
     }
