@@ -251,4 +251,3 @@ func writePayloadBrokerTrustedFileAtomic(filePath string, ownerUID uint32, data 
 	}
 	return nil
 }
-
