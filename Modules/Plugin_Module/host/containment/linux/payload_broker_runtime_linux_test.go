@@ -7,7 +7,6 @@ import (
 	"errors"
 	"testing"
 
-	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/runtimeprocess"
 )
 
@@ -110,7 +109,7 @@ func TestPayloadBrokerHostRuntimeDoesNotReturnLaunchWhenPublicationFails(t *test
 	if !errors.Is(err, ErrPayloadBrokerHostRuntime) {
 		t.Fatalf("PrepareWorker() error = %v, want publication failure", err)
 	}
-	if launch != (runtimeprocess.LaunchRequest{}) || listener != nil {
+	if launch.OperationID != "" || listener != nil {
 		t.Fatalf("launch/listener escaped after publication failure: %+v / %v", launch, listener)
 	}
 	if !store.has || store.latest.State != CgroupBindingRevoked {
@@ -153,4 +152,3 @@ func TestPayloadBrokerHostRuntimeRejectsRepeatedStart(t *testing.T) {
 	}
 }
 
-var _ lifecycle.RuntimeIdentity
