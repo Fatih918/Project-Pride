@@ -159,8 +159,9 @@ func TestProvisionerCreatesDistinctBootstrapAndPayloadAccounts(t *testing.T) {
 		identities[0].PayloadUID == identities[1].PayloadUID {
 		t.Fatalf("UIDs are not isolated: %+v", identities)
 	}
-	if identities[0].BootstrapGID != identities[1].BootstrapGID || identities[0].BootstrapGID == 0 {
-		t.Fatalf("Bootstrap socket GIDs differ or are zero: %+v", identities)
+	if identities[0].BootstrapGID == identities[1].BootstrapGID || identities[0].BootstrapGID == 0 ||
+		identities[0].BootstrapSocketGID != identities[1].BootstrapSocketGID || identities[0].BootstrapSocketGID == 0 {
+		t.Fatalf("Bootstrap primary GIDs are not isolated or socket GIDs differ: %+v", identities)
 	}
 	if writtenPath != "/etc/pride/payload-broker-identity-assignments.json" {
 		t.Fatalf("assignment path=%q", writtenPath)
