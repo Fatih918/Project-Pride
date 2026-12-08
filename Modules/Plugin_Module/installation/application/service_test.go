@@ -293,7 +293,7 @@ func TestInstallAcquiresConfiguredCrossProcessOperationLock(t *testing.T) {
 		testInspector{pkg: installation.InspectedPackage{Manifest: plugin.Manifest}},
 		testExtractor{}, testVerifier{result: installation.VerifiedArtifact{
 			FinalArtifactPath: "installed/example.plugin/1.2.0",
-			DigestAlgorithm: "SHA-256", DigestValue: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			DigestAlgorithm:   "SHA-256", DigestValue: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			VerificationPolicy: "policy-v1", ManifestJSON: `{"plugin":"opaque"}`,
 		}}, testPromoter{}, lock,
 	)
