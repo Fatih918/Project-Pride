@@ -214,7 +214,6 @@ func TestProvisionerRejectsExistingInteractiveAccount(t *testing.T) {
 	if _, err := provisioner.Provision(context.Background(), validRuntimeIdentities()); !errors.Is(err, ErrProvisioning) {
 		t.Fatalf("Provision() error=%v, want unsafe existing account rejection", err)
 	}
-	bootstrapName, _ := accountNames("runtime-one")
 	if _, exists := runner.users[bootstrapName]; !exists {
 		t.Fatal("existing account unexpectedly removed")
 	}
