@@ -51,6 +51,15 @@ The coordinator performs this sequence while holding the installation lock:
    `bootstrap_gid` in the root-owned broker configuration.
 5. Release the installation lock.
 
+When a Bootstrap account is no longer present in the verified runtime inventory,
+the provisioner validates its reserved deterministic account name and complete
+non-login/private-group profile, then removes only its membership in
+`pride-bootstrap`. The OS account and private primary group remain intact.
+The lifecycle repository removes a runtime identity only after the exact
+runtime is confirmed STOPPED; the broker's own READY binding/session checks
+remain the authorization boundary. This revokes stale socket access without
+guessing that an OS account is safe to delete.
+
 Configure `installation/application.Service` with the same
 `installation.OperationLock` instance/path so install and update operations
 cannot race account reconciliation. The lock path must be a dedicated,
@@ -86,8 +95,11 @@ dedicated lock path, the Provisioner, and the broker config updater.
 - If a later account or assignment publication fails, already-created system
   accounts are intentionally retained. They are not published as authorized
   identities unless the complete assignment file is successfully written.
+- Accounts absent from the authoritative runtime inventory lose only
+  `pride-bootstrap` supplementary membership after their existing account
+  profile is revalidated. Accounts and private groups are not deleted.
   Orphan-account reclamation requires a separate reference-aware uninstall
-  workflow; this provisioner never guesses that an account is unused.
+  workflow; this provisioner never guesses that an account is safe to delete.
 - The caller must run provisioning with sufficient privileges to create
   system accounts and atomically write the root-owned assignment file.
 - The coordinator never deletes accounts. Account reclamation
