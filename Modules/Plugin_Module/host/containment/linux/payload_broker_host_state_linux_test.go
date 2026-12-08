@@ -200,11 +200,11 @@ func TestPayloadBrokerHostStatePublisherRejectsDuplicateAndInvalidAssignments(t 
 	base := payloadBrokerIdentityRecord{
 		InstanceID: "runtime-01", PluginID: "example/plugin", PluginVersion: "1.0.0",
 		ArtifactSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		BootstrapUID: 1201, BootstrapGID: 1200, PayloadUID: 1202, PayloadGID: 1202,
+		BootstrapUID:   1201, BootstrapGID: 1200, PayloadUID: 1202, PayloadGID: 1202,
 	}
 	cases := map[string][]payloadBrokerIdentityRecord{
-		"duplicate": {base, base},
-		"shared uid": {func() payloadBrokerIdentityRecord { v := base; v.PayloadUID = v.BootstrapUID; return v }()},
+		"duplicate":      {base, base},
+		"shared uid":     {func() payloadBrokerIdentityRecord { v := base; v.PayloadUID = v.BootstrapUID; return v }()},
 		"invalid digest": {func() payloadBrokerIdentityRecord { v := base; v.ArtifactSHA256 = "not-a-digest"; return v }()},
 	}
 	for name, records := range cases {
