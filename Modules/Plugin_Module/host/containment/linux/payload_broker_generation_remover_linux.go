@@ -102,8 +102,8 @@ func validOwnerDeathSystemdUnit(unit SystemdUnitSnapshot, expectedName string) b
 }
 
 func sameOwnerDeathSystemdUnit(before, after SystemdUnitSnapshot) bool {
-	return validOwnerDeathSystemdUnit(after, before.Name) &&
-		before.ControlGroup == after.ControlGroup &&
+	return validOwnerDeathHostState(after, before.Name) &&
+		(after.ControlGroup == "" || before.ControlGroup == after.ControlGroup) &&
 		sameControllerSet(before.DelegateControllers, after.DelegateControllers)
 }
 
