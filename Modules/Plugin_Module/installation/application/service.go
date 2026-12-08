@@ -85,8 +85,9 @@ type Service struct {
 	inspector  PackageInspector
 	extractor  PackageExtractor
 	verifier   ArtifactVerifier
-	promoter   ArtifactPromoter
-	now        func() time.Time
+	promoter      ArtifactPromoter
+	operationLock installation.OperationLock
+	now           func() time.Time
 }
 
 func NewService(
@@ -98,9 +99,17 @@ func NewService(
 	extractor PackageExtractor,
 	verifier ArtifactVerifier,
 	promoter ArtifactPromoter,
+	operationLocks ...installation.OperationLock,
 ) (*Service, error) {
-	if repository == nil || ids == nil || storage == nil || acquirer == nil || inspector == nil || extractor == nil || verifier == nil || promoter == nil {
+	if repository == nil || ids == nil || storage == nil || acquirer == nil || inspector == nil || extractor == nil || verifier == nil || promoter == nil || len(operationLocks) > 1 {
 		return nil, ErrMissingPort
+	}
+	var operationLock installation.OperationLock
+	if len(operationLocks) == 1 {
+		if operationLocks[0] == nil {
+			return nil, ErrMissingPort
+		}
+		operationLock = operationLocks[0]
 	}
 	return &Service{
 		repository: repository,
@@ -110,8 +119,9 @@ func NewService(
 		inspector:  inspector,
 		extractor:  extractor,
 		verifier:   verifier,
-		promoter:   promoter,
-		now:        func() time.Time { return time.Now().UTC() },
+		promoter:      promoter,
+		operationLock: operationLock,
+		now:           func() time.Time { return time.Now().UTC() },
 	}, nil
 }
 
@@ -119,12 +129,26 @@ func NewService(
 // PROMOTED operations incomplete if the final database commit fails: startup
 // recovery must reconcile the already-promoted filesystem artifact rather
 // than incorrectly marking it failed or deleting the previous selected version.
-func (s *Service) Install(ctx context.Context, request Request) error {
+func (s *Service) Install(ctx context.Context, request Request) (resultErr error) {
 	if err := validateRequest(request); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if s.operationLock != nil {
+		release, err := s.operationLock.Acquire(ctx)
+		if err != nil {
+			return fmt.Errorf("acquire installation operation lock: %w", err)
+		}
+		if release == nil {
+			return installation.ErrInvalidOperationLock
+		}
+		defer func() {
+			if err := release(); err != nil {
+				resultErr = errors.Join(resultErr, fmt.Errorf("release installation operation lock: %w", err))
+			}
+		}()
 	}
 
 	selected, selectedErr := s.repository.GetSelectedVersion(ctx, request.PluginID)
