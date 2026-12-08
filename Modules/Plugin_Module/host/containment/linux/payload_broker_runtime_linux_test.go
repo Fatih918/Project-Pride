@@ -11,10 +11,10 @@ import (
 )
 
 type runtimeIntegrationPublisher struct {
-	calls       int
-	failOnCall  int
-	sessionIDs  []string
-	published   []int
+	calls      int
+	failOnCall int
+	sessionIDs []string
+	published  []int
 }
 
 func (p *runtimeIntegrationPublisher) Publish(_ context.Context, sessionID string) (PayloadBrokerHostStatePublication, error) {
@@ -151,4 +151,3 @@ func TestPayloadBrokerHostRuntimeRejectsRepeatedStart(t *testing.T) {
 		t.Fatalf("second Start() error = %v, want repeated-start rejection", err)
 	}
 }
-
