@@ -42,15 +42,15 @@ type RuntimeIdentity struct {
 }
 
 type ProvisionedIdentity struct {
-	InstanceID        string `json:"instance_id"`
-	PluginID          string `json:"plugin_id"`
-	PluginVersion     string `json:"plugin_version"`
-	ArtifactSHA256    string `json:"artifact_sha256"`
-	BootstrapUID      uint32 `json:"bootstrap_uid"`
-	BootstrapGID      uint32 `json:"bootstrap_gid"`
+	InstanceID         string `json:"instance_id"`
+	PluginID           string `json:"plugin_id"`
+	PluginVersion      string `json:"plugin_version"`
+	ArtifactSHA256     string `json:"artifact_sha256"`
+	BootstrapUID       uint32 `json:"bootstrap_uid"`
+	BootstrapGID       uint32 `json:"bootstrap_gid"`
 	BootstrapSocketGID uint32 `json:"bootstrap_socket_gid"`
-	PayloadUID        uint32 `json:"payload_uid"`
-	PayloadGID        uint32 `json:"payload_gid"`
+	PayloadUID         uint32 `json:"payload_uid"`
+	PayloadGID         uint32 `json:"payload_gid"`
 }
 
 type assignmentDocument struct {
