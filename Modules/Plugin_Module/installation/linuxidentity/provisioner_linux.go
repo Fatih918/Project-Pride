@@ -95,7 +95,12 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 	if err := validateRuntimes(runtimes); err != nil {
 		return nil, err
 	}
-	bootstrapGID, err := p.ensureGroup(ctx, p.bootstrapGroup)
+	allowedBootstrapUsers := make(map[string]struct{}, len(runtimes))
+	for _, runtime := range runtimes {
+		bootstrapName, _ := accountNames(runtime.InstanceID)
+		allowedBootstrapUsers[bootstrapName] = struct{}{}
+	}
+	bootstrapGID, err := p.ensureGroup(ctx, p.bootstrapGroup, allowedBootstrapUsers)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +155,7 @@ type account struct {
 	gid uint32
 }
 
-func (p *Provisioner) ensureGroup(ctx context.Context, name string) (uint32, error) {
+func (p *Provisioner) ensureGroup(ctx context.Context, name string, allowedMembers map[string]struct{}) (uint32, error) {
 	output, err := p.runner.Run(ctx, "getent", "-s", "files", "group", name)
 	if err != nil {
 		if _, addErr := p.runner.Run(ctx, "groupadd", "--system", name); addErr != nil {
@@ -164,6 +169,10 @@ func (p *Provisioner) ensureGroup(ctx context.Context, name string) (uint32, err
 	fields := strings.Split(strings.TrimSpace(string(output)), ":")
 	if len(fields) != 4 || fields[0] != name {
 		return 0, ErrProvisioning
+	}
+	for _, member := range strings.Split(strings.TrimSpace(fields[3]), ",") {
+		if member == "" { continue }
+		if _, allowed := allowedMembers[member]; !allowed { return 0, ErrProvisioning }
 	}
 	gid, err := strconv.ParseUint(fields[2], 10, 32)
 	if err != nil || gid == 0 {
