@@ -81,6 +81,8 @@ type PayloadBrokerBindingResolver interface {
 
 type PayloadBrokerIdentity struct {
 	BootstrapUID uint32
+	// BootstrapGID is the account's primary GID returned by SO_PEERCRED.
+	// Socket access is granted separately through pride-bootstrap membership.
 	BootstrapGID uint32
 	PayloadUID   uint32
 	PayloadGID   uint32
