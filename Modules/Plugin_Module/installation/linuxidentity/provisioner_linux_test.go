@@ -21,9 +21,9 @@ type fakeCommandRunner struct {
 	groups       map[string]uint32
 	groupMembers map[string][]string
 	users        map[string]fakeAccount
-	nextUID uint32
-	nextGID uint32
-	calls   map[string]int
+	nextUID      uint32
+	nextGID      uint32
+	calls        map[string]int
 }
 
 func newFakeCommandRunner() *fakeCommandRunner {
@@ -138,7 +138,9 @@ func TestProvisionerCreatesDistinctBootstrapAndPayloadAccounts(t *testing.T) {
 		t.Fatalf("assignment path=%q", writtenPath)
 	}
 	var document assignmentDocument
-	if err := json.Unmarshal(written, &document); err != nil { t.Fatal(err) }
+	if err := json.Unmarshal(written, &document); err != nil {
+		t.Fatal(err)
+	}
 	if document.Version != 1 || len(document.Identities) != 2 ||
 		document.Identities[0].BootstrapUID != identities[0].BootstrapUID ||
 		document.Identities[1].PayloadUID != identities[1].PayloadUID {
