@@ -27,12 +27,20 @@ type PayloadBrokerGenerationRemover interface {
 	RemoveGeneration(context.Context, CgroupBinding) error
 }
 
+// PayloadBrokerBindingRecoveryStore exposes only the two monotonic state
+// transitions required by owner-death recovery. It deliberately excludes
+// Create and schema migration capabilities.
+type PayloadBrokerBindingRecoveryStore interface {
+	Revoke(context.Context, string, int64, int64) error
+	MarkRemoved(context.Context, string, int64, int64) error
+}
+
 // PayloadBrokerOwnerDeathRecovery is a separate recovery authority. It is not
 // used by normal broker requests and must never be wired into their resolver.
 type PayloadBrokerOwnerDeathRecovery struct {
 	lock     PayloadBrokerRecoveryLock
 	bindings CgroupBindingLister
-	store    CgroupBindingStore
+	store    PayloadBrokerBindingRecoveryStore
 	units    SystemdUnitReader
 	remover  PayloadBrokerGenerationRemover
 	unit     string
@@ -41,7 +49,7 @@ type PayloadBrokerOwnerDeathRecovery struct {
 func NewPayloadBrokerOwnerDeathRecovery(
 	lock PayloadBrokerRecoveryLock,
 	bindings CgroupBindingLister,
-	store CgroupBindingStore,
+	store PayloadBrokerBindingRecoveryStore,
 	units SystemdUnitReader,
 	remover PayloadBrokerGenerationRemover,
 	hostUnit string,
