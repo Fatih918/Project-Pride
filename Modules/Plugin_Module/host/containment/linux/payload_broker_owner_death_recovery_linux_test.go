@@ -91,23 +91,23 @@ func ownerDeathTestBinding(state string) CgroupBinding {
 				SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			},
 		},
-		OperationID: "operation-1",
-		HostSessionID: "session-1",
-		Generation: 3,
-		Revision: 7,
+		OperationID:    "operation-1",
+		HostSessionID:  "session-1",
+		Generation:     3,
+		Revision:       7,
 		DeploymentMode: DeploymentSystemdService,
-		ManagerUnit: "pride-host.service",
-		State: state,
-		CreatedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
-		UpdatedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
+		ManagerUnit:    "pride-host.service",
+		State:          state,
+		CreatedAt:      time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
+		UpdatedAt:      time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
 	}
 	request := CgroupProvisionRequest{
-		Identity: binding.Identity,
-		OperationID: binding.OperationID,
-		HostSessionID: binding.HostSessionID,
-		Generation: binding.Generation,
+		Identity:       binding.Identity,
+		OperationID:    binding.OperationID,
+		HostSessionID:  binding.HostSessionID,
+		Generation:     binding.Generation,
 		DeploymentMode: binding.DeploymentMode,
-		ManagerUnit: binding.ManagerUnit,
+		ManagerUnit:    binding.ManagerUnit,
 	}
 	binding.RelativePath = "system.slice/pride-host.service/" + runtimeCgroupName(request) + "/bootstrap"
 	return binding
@@ -119,10 +119,10 @@ func ownerDeathRecoveryFixture(state, activeState string) (*PayloadBrokerOwnerDe
 	store := &ownerDeathBindingFake{bindings: []CgroupBinding{binding}}
 	remover := &ownerDeathRemoverFake{}
 	units := ownerDeathUnitFake{snapshot: SystemdUnitSnapshot{
-		Name: "pride-host.service",
-		ControlGroup: "/system.slice/pride-host.service",
-		ActiveState: activeState,
-		Delegate: true,
+		Name:                "pride-host.service",
+		ControlGroup:        "/system.slice/pride-host.service",
+		ActiveState:         activeState,
+		Delegate:            true,
 		DelegateControllers: []string{"cpu", "memory", "pids", "io"},
 	}}
 	recovery, _ := NewPayloadBrokerOwnerDeathRecovery(lock, store, store, units, remover, "pride-host.service")
@@ -190,10 +190,10 @@ func TestOwnerDeathRecoveryRejectsWrongUnitIdentity(t *testing.T) {
 	store := &ownerDeathBindingFake{bindings: []CgroupBinding{binding}}
 	remover := &ownerDeathRemoverFake{}
 	units := ownerDeathUnitFake{snapshot: SystemdUnitSnapshot{
-		Name: "other.service",
-		ControlGroup: "/system.slice/pride-host.service",
-		ActiveState: "inactive",
-		Delegate: true,
+		Name:                "other.service",
+		ControlGroup:        "/system.slice/pride-host.service",
+		ActiveState:         "inactive",
+		Delegate:            true,
 		DelegateControllers: []string{"cpu", "memory", "pids", "io"},
 	}}
 	recovery, err := NewPayloadBrokerOwnerDeathRecovery(lock, store, store, units, remover, "pride-host.service")
