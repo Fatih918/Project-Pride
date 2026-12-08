@@ -19,6 +19,7 @@ type fakeAccount struct {
 
 type fakeCommandRunner struct {
 	groups  map[string]uint32
+	groupMembers map[string][]string
 	users   map[string]fakeAccount
 	nextUID uint32
 	nextGID uint32
@@ -27,7 +28,7 @@ type fakeCommandRunner struct {
 
 func newFakeCommandRunner() *fakeCommandRunner {
 	return &fakeCommandRunner{
-		groups: make(map[string]uint32), users: make(map[string]fakeAccount),
+		groups: make(map[string]uint32), groupMembers: make(map[string][]string), users: make(map[string]fakeAccount),
 		nextUID: 2000, nextGID: 3000, calls: make(map[string]int),
 	}
 }
@@ -46,7 +47,7 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 			if !ok {
 				return nil, errors.New("group not found")
 			}
-			return []byte(fmt.Sprintf("%s:x:%d:\n", args[3], gid)), nil
+			return []byte(fmt.Sprintf("%s:x:%d:%s\n", args[3], gid, strings.Join(f.groupMembers[args[3]], ","))), nil
 		case "passwd":
 			user, ok := f.users[args[3]]
 			if !ok {
@@ -59,6 +60,7 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 			return nil, errors.New("bad groupadd args")
 		}
 		f.groups[args[1]] = f.nextGID
+		f.groupMembers[args[1]] = nil
 		f.nextGID++
 		return nil, nil
 	case "useradd":
@@ -77,6 +79,8 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 			}
 		}
 		f.groups[username] = gid
+		f.groupMembers[username] = nil
+		for _, group := range groups[1:] { f.groupMembers[group] = append(f.groupMembers[group], username) }
 		f.users[username] = fakeAccount{uid: uid, gid: gid, home: defaultHome, shell: defaultNoLoginShell, groups: groups}
 		return nil, nil
 	case "id":
@@ -195,6 +199,7 @@ func TestProvisionerRejectsInvalidOrDuplicateRuntimeIdentity(t *testing.T) {
 func TestProvisionerRejectsExistingInteractiveAccount(t *testing.T) {
 	runner := newFakeCommandRunner()
 	runner.groups[defaultBootstrapGroup] = 1500
+	runner.groupMembers[defaultBootstrapGroup] = nil
 	bootstrapName, _ := accountNames("runtime-one")
 	runner.users[bootstrapName] = fakeAccount{uid: 1800, gid: 1801, home: "/home/user", shell: "/bin/bash", groups: []string{defaultBootstrapGroup}}
 	provisioner, _ := NewProvisioner(runner, "/etc/pride/assignments.json")
