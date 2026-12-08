@@ -348,15 +348,28 @@ func (osSystemdRuntimeCgroupBackend) Verify(serviceRoot, runtimeName, hostContro
 	return verifyCgroupEmpty(payloadFD)
 }
 
-func (osSystemdRuntimeCgroupBackend) Remove(serviceRoot, runtimeName string) error {
-	if !validCgroupComponent(runtimeName) {
+func (backend osSystemdRuntimeCgroupBackend) Remove(serviceRoot, runtimeName string) error {
+	return backend.RemoveContext(context.Background(), serviceRoot, runtimeName)
+}
+
+// RemoveContext terminates and removes one generation-scoped cgroup subtree.
+// The service root is a trusted path derived from the configured cgroup2 mount
+// and the live systemd unit; runtimeName is recomputed from durable identity.
+func (osSystemdRuntimeCgroupBackend) RemoveContext(ctx context.Context, serviceRoot, runtimeName string) error {
+	if ctx == nil || !validAbsoluteCleanPath(serviceRoot) || !validCgroupComponent(runtimeName) {
 		return ErrSystemdRuntimeCgroupProvisioning
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	serviceFD, err := openDirectoryNoFollow(serviceRoot)
 	if err != nil {
 		return err
 	}
 	defer unix.Close(serviceFD)
+	if err := verifyCgroup2FD(serviceFD); err != nil {
+		return err
+	}
 	runtimeFD, err := openCgroupChild(serviceFD, runtimeName)
 	if errors.Is(err, unix.ENOENT) {
 		return nil
@@ -368,7 +381,7 @@ func (osSystemdRuntimeCgroupBackend) Remove(serviceRoot, runtimeName string) err
 		_ = unix.Close(runtimeFD)
 		return err
 	}
-	if err := killAndVerifyCgroupTree(runtimeFD); err != nil {
+	if err := killAndVerifyCgroupTreeContext(ctx, runtimeFD); err != nil {
 		_ = unix.Close(runtimeFD)
 		return err
 	}
@@ -376,7 +389,14 @@ func (osSystemdRuntimeCgroupBackend) Remove(serviceRoot, runtimeName string) err
 		_ = unix.Close(runtimeFD)
 		return err
 	}
+	if err := verifyCgroupEmpty(runtimeFD); err != nil {
+		_ = unix.Close(runtimeFD)
+		return err
+	}
 	_ = unix.Close(runtimeFD)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return unix.Unlinkat(serviceFD, runtimeName, unix.AT_REMOVEDIR)
 }
 
@@ -597,6 +617,13 @@ func rollbackRuntimeRoot(serviceFD, runtimeFD int, runtimeName string, cause err
 }
 
 func killAndVerifyCgroupTree(runtimeFD int) error {
+	return killAndVerifyCgroupTreeContext(context.Background(), runtimeFD)
+}
+
+func killAndVerifyCgroupTreeContext(ctx context.Context, runtimeFD int) error {
+	if ctx == nil {
+		return ErrSystemdRuntimeCgroupProvisioning
+	}
 	if err := verifyCgroupEmpty(runtimeFD); err == nil {
 		return nil
 	}
@@ -610,16 +637,25 @@ func killAndVerifyCgroupTree(runtimeFD int) error {
 	if err := errors.Join(writeErr, closeErr); err != nil {
 		return fmt.Errorf("terminate revoked runtime cgroup tree: %w", err)
 	}
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
 	var lastErr error
-	for attempt := 0; attempt < 100; attempt++ {
+	for {
 		if err := verifyCgroupEmpty(runtimeFD); err == nil {
 			return nil
 		} else {
 			lastErr = err
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return errors.Join(ctx.Err(), lastErr)
+		case <-timer.C:
+			return fmt.Errorf("runtime cgroup tree did not become empty after cgroup.kill: %w", lastErr)
+		case <-ticker.C:
+		}
 	}
-	return fmt.Errorf("runtime cgroup tree did not become empty after cgroup.kill: %w", lastErr)
 }
 
 func removeRuntimeChildren(runtimeFD int) error {
