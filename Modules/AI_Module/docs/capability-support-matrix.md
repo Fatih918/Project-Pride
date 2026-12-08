@@ -1,7 +1,7 @@
 # AI Capability Support Matrix
 
 **Reviewed:** 2026-12-08  
-**Scope:** Stable AI Capability Specification v3.0.0, AI SDK Protobuf contract, and inspected AI Module provider implementations.
+**Scope:** Stable AI Capability Specification v3.1.0, AI SDK Protobuf contract, and inspected AI Module provider implementations.
 
 This matrix separates a capability being specified from an operation being represented in the wire protocol and from a provider being proven to execute it.
 
@@ -20,7 +20,7 @@ This matrix separates a capability being specified from an operation being repre
 | Conversation | No capability-specific schema; generic Execute envelope only | No verified mapping | No evidence | No evidence | Not supported as a stable capability |
 | Reasoning | No | No verified mapping | No evidence | No evidence | Not supported |
 | Planning | No | No verified mapping | No evidence | No evidence | Not supported; workflow planning remains Core-owned |
-| Generation | No stable capability ID/schema mapping; TextGenerateInput/Output exists as a protocol operation | Gemini implements `text.generate` | Existing integration harness is echo-based; no real provider E2E evidence | Live Gemini test is opt-in and was not run in this audit | Partial operation foundation; do not advertise stable Generation conformance |
+| Generation | Yes — Generation v1 maps `text.generate` to `TextGenerateInput/Output` | Gemini implements `text.generate` | Existing integration harness is echo-based; no real provider E2E evidence | Live Gemini test is opt-in and was not run in this audit | Contract defined; Gemini operation exists; end-to-end conformance not yet verified |
 | Vision | No | No | No evidence | No evidence | Not supported |
 | Audio | No | No | No evidence | No evidence | Not supported |
 | Embedding | No | No | No evidence | No evidence | Not supported |
@@ -32,14 +32,11 @@ This matrix separates a capability being specified from an operation being repre
 
 The current Protobuf schema defines `TextGenerateInput` and `TextGenerateOutput`, while the Gemini implementation recognizes the operation identifier `text.generate`.
 
-The stable Capability Specification instead defines logical capabilities such as Conversation and Generation. It does not currently define the mapping between those logical capabilities and operation identifiers.
+The AI Capability Specification v3.1.0 now defines Generation v1 as a narrow single-turn text-generation contract and maps its stable capability identifier to `text.generate`. The wire messages remain `TextGenerateInput` and `TextGenerateOutput` in `pride.ai.v1`.
 
-Therefore:
+The contract is deliberately narrow: one non-empty prompt produces one complete text response. It does not imply conversation history, streaming, structured output, tool calling, multimodal input, or portable sampling controls. See [Generation v1 Contract](generation-v1-contract.md).
 
-1. `text.generate` is treated as an existing protocol/provider operation, not proof that the stable Generation capability is fully implemented.
-2. The operation must be mapped to a versioned capability contract before the platform advertises capability conformance.
-3. Conversation must not be inferred from a prompt-only text-generation request; conversation turns, role semantics, and context behavior are not represented by the current TextGenerate schema.
-4. A generic `Execute` RPC accepting an arbitrary capability string does not mean that capability is implemented.
+A generic `Execute` RPC accepting an arbitrary capability string still does not mean every capability is implemented. The stable mapping establishes semantics; it does not substitute for provider and SDK-to-Module evidence.
 
 ## First supported baseline target
 
@@ -51,7 +48,7 @@ The first AI production baseline should target one narrowly scoped, versioned te
 - explicit unsupported-capability errors;
 - no silent provider or configuration fallback.
 
-The exact mapping between the stable Generation capability and the existing `text.generate` operation must be resolved in the contract-alignment work before this baseline is marked supported.
+The Generation v1 mapping is now defined. The first production baseline still requires Gemini and Ollama to execute through the real SDK-to-Module path and pass the same conformance suite before either is advertised as production-supported.
 
 ## Evidence policy
 
