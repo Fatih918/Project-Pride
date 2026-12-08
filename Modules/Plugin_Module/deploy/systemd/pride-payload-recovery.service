@@ -10,7 +10,7 @@ Type=oneshot
 ExecStart=/usr/libexec/pride/pride-payload-recovery --config=/etc/pride/payload-recovery.json
 User=root
 Group=root
-TimeoutStartSec=30s
+TimeoutStartSec=5min
 TimeoutStopSec=5s
 KillMode=process
 NoNewPrivileges=yes
