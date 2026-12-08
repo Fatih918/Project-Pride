@@ -124,6 +124,16 @@ func (c *InstallationLifecycleCoordinator) Reconcile(ctx context.Context) (ident
 	return identities, nil
 }
 
+// ReconcileForStartup adapts identity provisioning to the Host startup
+// pipeline. It deliberately discards the inventory result: startup needs only
+// an all-or-nothing guarantee that OS identities, assignment snapshot, and
+// broker socket GID have been reconciled before a fresh Host session is
+// published.
+func (c *InstallationLifecycleCoordinator) ReconcileForStartup(ctx context.Context) error {
+	_, err := c.Reconcile(ctx)
+	return err
+}
+
 // RecoveryFileInstallationLock adapts the existing cross-process advisory
 // lock implementation for a dedicated installer lock path. Do not reuse the
 // Host's process-lifetime startup recovery lock path.

@@ -244,3 +244,62 @@ func TestSystemdStartupDoesNotStartBrokerSessionWhenRecoveryFails(t *testing.T) 
 		t.Fatalf("error/service/brokerStarted = %v/%v/%v; expected recovery failure before broker start", err, service, brokerStarted)
 	}
 }
+
+type identityStartupFunc func(context.Context) error
+
+func (f identityStartupFunc) ReconcileForStartup(ctx context.Context) error {
+	return f(ctx)
+}
+
+func TestSystemdStartupReconcilesOSIdentitiesBeforeFreshBrokerSession(t *testing.T) {
+	var order []string
+	place := func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+		order = append(order, "placement")
+		return verifiedSystemdPlacement(), nil
+	}
+	installation := recoveryFunc(func(context.Context) error { order = append(order, "installation"); return nil })
+	lifecycle := lifecycleRecoveryFunc(func(context.Context) error { order = append(order, "lifecycle"); return nil })
+	attachments := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "attachments"); return nil })
+	runtime := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "runtime"); return nil })
+	identities := identityStartupFunc(func(context.Context) error { order = append(order, "identities"); return nil })
+	broker := func(context.Context) error { order = append(order, "broker-session"); return nil }
+
+	service, placement, err := initializeSystemdHostWithPayloadBrokerRuntimeAndIdentity(
+		context.Background(), installation, lifecycle, attachments, runtime,
+		registry.NewMemoryRepository(), place, identities.ReconcileForStartup, broker,
+	)
+	if err != nil {
+		t.Fatalf("initialize integrated systemd Host: %v", err)
+	}
+	if service == nil || !placement.PlacementVerified || placement.ActivationAuthorized {
+		t.Fatalf("service/placement = %v/%+v", service, placement)
+	}
+	want := []string{"placement", "installation", "lifecycle", "attachments", "runtime", "identities", "broker-session"}
+	if !reflect.DeepEqual(order, want) {
+		t.Fatalf("startup order = %#v, want %#v", order, want)
+	}
+}
+
+func TestSystemdStartupFailsClosedWhenOSIdentityReconciliationFails(t *testing.T) {
+	identityErr := errors.New("OS identity assignment publication failed")
+	brokerStarted := false
+	service, placement, err := initializeSystemdHostWithPayloadBrokerRuntimeAndIdentity(
+		context.Background(),
+		recoveryFunc(func(context.Context) error { return nil }),
+		lifecycleRecoveryFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return nil }),
+		registry.NewMemoryRepository(),
+		func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+			return verifiedSystemdPlacement(), nil
+		},
+		func(context.Context) error { return identityErr },
+		func(context.Context) error { brokerStarted = true; return nil },
+	)
+	if !errors.Is(err, identityErr) {
+		t.Fatalf("startup error=%v, want identity reconciliation failure", err)
+	}
+	if service != nil || placement.PlacementVerified || brokerStarted {
+		t.Fatalf("startup did not fail closed: service=%v placement=%+v brokerStarted=%v", service, placement, brokerStarted)
+	}
+}

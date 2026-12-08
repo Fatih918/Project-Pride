@@ -269,3 +269,31 @@ func TestFileBrokerConfigUpdaterRejectsSymlinkAndUnknownFields(t *testing.T) {
 }
 
 var _ RuntimeInventory = (*registrysqlite.LifecycleRepository)(nil)
+
+func TestInstallationLifecycleCoordinatorExposesFailClosedStartupAdapter(t *testing.T) {
+	calls := []string{}
+	runner := newFakeCommandRunner()
+	provisioner, err := NewProvisioner(runner, "/etc/pride/payload-broker-identity-assignments.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provisioner.writeAssignment = func(string, []byte) error {
+		calls = append(calls, "assignment")
+		return nil
+	}
+	broker := &coordinatorBrokerFake{calls: &calls}
+	coordinator, err := NewInstallationLifecycleCoordinator(
+		coordinatorInventoryFake{identities: []lifecycle.RuntimeIdentity{validLifecycleRuntimeIdentity()}, calls: &calls},
+		coordinatorLockFake{calls: &calls}, provisioner, broker,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := coordinator.ReconcileForStartup(context.Background()); err != nil {
+		t.Fatalf("ReconcileForStartup: %v", err)
+	}
+	want := []string{"lock", "inventory", "assignment", "broker-config", "unlock"}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("startup identity reconciliation order=%v want=%v", calls, want)
+	}
+}

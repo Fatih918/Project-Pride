@@ -47,3 +47,49 @@ this module, so the application-level caller must select this entry point.
 Concrete systemd unit installation/provisioning and a privileged integration
 fixture remain separate requirements. Runtime activation remains
 deny-by-default.
+
+
+## Payload broker identity integration
+
+When Linux per-runtime Bootstrap/Payload accounts and the independent payload
+broker are installed, the application must use
+`startup.InitializeSystemdHostWithPayloadBrokerInstallation` rather than the
+lower-level runtime-only entry point.
+
+The integrated sequence is:
+
+1. Acquire and retain the Host `startup.RecoveryLock` for the complete
+   subsystem lifetime.
+2. Complete systemd Host placement and delegated-controller verification.
+3. Recover interrupted Plugin installation operations.
+4. Recover Plugin lifecycle journal operations.
+5. Reconcile runtime attachments.
+6. Reconcile persisted runtime observations.
+7. Invoke the Linux identity installation coordinator's
+   `ReconcileForStartup`. It reads only verified persisted runtime identities,
+   provisions Bootstrap/Payload accounts, atomically publishes the assignment
+   snapshot, then updates only the broker's configured Bootstrap socket GID.
+8. Start the `PayloadBrokerHostSession`. It publishes a fresh session ID and
+   an empty authorization snapshot before returning successfully.
+9. Construct and expose Plugin discovery.
+
+The identity coordinator uses a dedicated installation-operation lock. Its
+lock path must be distinct from the process-lifetime Host startup lock; do not
+pass the Host lock path to `RecoveryFileInstallationLock`. Both locks must
+reside in root-owned private local storage and must never be unlinked while
+processes may hold them.
+
+If identity provisioning, assignment publication, broker configuration
+replacement, or fresh Host-session publication fails, startup returns an
+error and discovery remains unavailable. The Host application must then exit
+the startup attempt; it must not continue serving Plugin lifecycle requests.
+
+The application composition must retain the exact same
+`PayloadBrokerHostSession` instance for cgroup provisioning, launch-boundary
+resolution, cleanup publication, and operation-scoped release. Every
+`CgroupProvisionRequest` must receive the active session ID through
+`ApplyToProvisionRequest`; do not accept a session ID from Plugin metadata.
+
+This remains a composition API, not a standalone Host executable. The
+repository does not yet contain the final application-level constructor that
+opens every repository on the shared database and wires these adapters.

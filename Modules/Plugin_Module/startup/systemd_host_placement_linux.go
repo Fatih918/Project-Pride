@@ -67,6 +67,57 @@ func InitializeSystemdHostWithPayloadBrokerRuntime(
 	)
 }
 
+// InitializeSystemdHostWithPayloadBrokerInstallation is the complete Linux
+// systemd startup entry point when per-runtime OS identity provisioning is
+// enabled. It reconciles installation/lifecycle/attachment/runtime state,
+// provisions Bootstrap and Payload identities from the verified persisted
+// runtime inventory, and only then publishes the fresh broker Host session.
+// Discovery is not exposed if any stage fails.
+func InitializeSystemdHostWithPayloadBrokerInstallation(
+	ctx context.Context,
+	reader containmentlinux.SystemdUnitReader,
+	unitName string,
+	installationRecoverer Recoverer,
+	lifecycleRecoverer LifecycleRecoverer,
+	attachmentRecoverer RuntimeAttachmentRecoverer,
+	runtimeReconciler interface{ Reconcile(context.Context) error },
+	identityReconciler interface{ ReconcileForStartup(context.Context) error },
+	repository registry.Repository,
+	brokerRuntime interface{ Start(context.Context) error },
+) (*discovery.Service, containmentlinux.SystemdHostControlPlacement, error) {
+	if identityReconciler == nil || brokerRuntime == nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, ErrMissingDependency
+	}
+	place := func(ctx context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+		if _, err := containmentlinux.PrepareSystemdHostControl(ctx, reader, unitName); err != nil {
+			return containmentlinux.SystemdHostControlPlacement{}, err
+		}
+		placement, err := containmentlinux.PlaceCurrentHostInSystemdControl(ctx, reader, unitName)
+		if err != nil {
+			return containmentlinux.SystemdHostControlPlacement{}, err
+		}
+		controllers, err := containmentlinux.EnableSystemdDelegatedControllers(ctx, reader, unitName)
+		if err != nil {
+			return containmentlinux.SystemdHostControlPlacement{}, err
+		}
+		if !controllers.Verified || controllers.ActivationAuthorized ||
+			controllers.UnitName != placement.UnitName ||
+			controllers.ServiceRoot != placement.ServiceRoot ||
+			controllers.HostControl != placement.HostControl ||
+			controllers.HostPID != placement.HostPID {
+			return containmentlinux.SystemdHostControlPlacement{}, containmentlinux.ErrSystemdControllerEnablement
+		}
+		placement.ControllersEnabled = true
+		placement.EnabledControllers = append([]string(nil), controllers.EnabledControllers...)
+		return placement, nil
+	}
+	return initializeSystemdHostWithPayloadBrokerRuntimeAndIdentity(
+		ctx, installationRecoverer, lifecycleRecoverer, attachmentRecoverer,
+		runtimeReconciler, repository, place,
+		identityReconciler.ReconcileForStartup, brokerRuntime.Start,
+	)
+}
+
 // InitializeSystemdHostWithRuntimeAttachmentRecovery is the Linux
 // systemd-service startup entry point. It safely creates or verifies the
 // host-control child, places the current Host process there, and enables the
@@ -144,6 +195,23 @@ func initializeSystemdHostWithPayloadBrokerRuntime(
 	place systemdHostPlacementFunc,
 	startBrokerRuntime func(context.Context) error,
 ) (*discovery.Service, containmentlinux.SystemdHostControlPlacement, error) {
+	return initializeSystemdHostWithPayloadBrokerRuntimeAndIdentity(
+		ctx, installationRecoverer, lifecycleRecoverer, attachmentRecoverer,
+		runtimeReconciler, repository, place, nil, startBrokerRuntime,
+	)
+}
+
+func initializeSystemdHostWithPayloadBrokerRuntimeAndIdentity(
+	ctx context.Context,
+	installationRecoverer Recoverer,
+	lifecycleRecoverer LifecycleRecoverer,
+	attachmentRecoverer RuntimeAttachmentRecoverer,
+	runtimeReconciler interface{ Reconcile(context.Context) error },
+	repository registry.Repository,
+	place systemdHostPlacementFunc,
+	reconcileIdentities func(context.Context) error,
+	startBrokerRuntime func(context.Context) error,
+) (*discovery.Service, containmentlinux.SystemdHostControlPlacement, error) {
 	if ctx == nil || installationRecoverer == nil || lifecycleRecoverer == nil ||
 		attachmentRecoverer == nil || runtimeReconciler == nil || repository == nil || place == nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, ErrMissingDependency
@@ -176,6 +244,14 @@ func initializeSystemdHostWithPayloadBrokerRuntime(
 	}
 	if err := runtimeReconciler.Reconcile(ctx); err != nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("reconcile Plugin runtimes before enabling subsystem: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, err
+	}
+	if reconcileIdentities != nil {
+		if err := reconcileIdentities(ctx); err != nil {
+			return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("reconcile Linux Plugin OS identities before publishing broker Host session: %w", err)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, err
