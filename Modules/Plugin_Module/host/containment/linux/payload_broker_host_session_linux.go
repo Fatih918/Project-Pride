@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	ErrPayloadBrokerHostSession = errors.New("invalid payload broker Host session state")
+	ErrPayloadBrokerHostSession     = errors.New("invalid payload broker Host session state")
 	ErrPayloadBrokerSessionMismatch = errors.New("cgroup request Host session does not match active Host session")
 )
 
