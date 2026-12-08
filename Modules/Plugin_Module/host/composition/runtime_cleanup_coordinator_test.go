@@ -24,6 +24,16 @@ func (r *cleanupBindingRevoker) RevokeAfterContainmentEmpty(context.Context, run
 	return r.err
 }
 
+type cleanupBindingPublisher struct {
+	calls int
+	err   error
+}
+
+func (p *cleanupBindingPublisher) PublishAfterBindingChange(context.Context) error {
+	p.calls++
+	return p.err
+}
+
 type cleanupContainmentPort struct {
 	snapshot runtimeattachment.ContainmentSnapshot
 	err      error
@@ -299,7 +309,11 @@ func TestRuntimeCleanupCoordinatorRevokesBindingAfterEmptyContainment(t *testing
 	coordinator, repository, _, _, transport, peer := newCleanupCoordinator(t, record, supervisor)
 	defer peer.Close()
 	revoker := &cleanupBindingRevoker{}
+	publisher := &cleanupBindingPublisher{}
 	if err := coordinator.SetContainmentBindingRevoker(revoker); err != nil {
+		t.Fatal(err)
+	}
+	if err := coordinator.SetBindingStatePublisher(publisher); err != nil {
 		t.Fatal(err)
 	}
 
@@ -308,8 +322,36 @@ func TestRuntimeCleanupCoordinatorRevokesBindingAfterEmptyContainment(t *testing
 	if err != nil || !changed {
 		t.Fatalf("DisconnectAndCleanup() = (%v, %v), want (true, nil)", changed, err)
 	}
-	if revoker.calls != 1 || repository.record.State != runtimeattachment.StateReleased {
-		t.Fatalf("binding revocations = %d, state = %s; want one revocation and RELEASED", revoker.calls, repository.record.State)
+	if revoker.calls != 1 || publisher.calls != 1 || repository.record.State != runtimeattachment.StateReleased {
+		t.Fatalf("binding revocations/publications = %d/%d, state = %s; want one each and RELEASED",
+			revoker.calls, publisher.calls, repository.record.State)
+	}
+}
+
+
+func TestRuntimeCleanupCoordinatorKeepsReleasingWhenBrokerStatePublicationFails(t *testing.T) {
+	record := cleanupRecord()
+	supervisor := &cleanupSupervisor{owned: true}
+	coordinator, repository, _, _, transport, peer := newCleanupCoordinator(t, record, supervisor)
+	defer peer.Close()
+	revoker := &cleanupBindingRevoker{}
+	publisher := &cleanupBindingPublisher{err: errors.New("broker state publication failed")}
+	if err := coordinator.SetContainmentBindingRevoker(revoker); err != nil {
+		t.Fatal(err)
+	}
+	if err := coordinator.SetBindingStatePublisher(publisher); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := coordinator.DisconnectAndCleanup(context.Background(), record.Identity,
+		record.AttachmentGeneration, transport, &runtimeprocess.Process{})
+	if err == nil || changed {
+		t.Fatalf("DisconnectAndCleanup() = (%v, %v), want publication failure", changed, err)
+	}
+	if revoker.calls != 1 || publisher.calls != 1 ||
+		repository.record.State != runtimeattachment.StateReleasing || supervisor.forgets != 0 {
+		t.Fatalf("revoker/publisher/state/forget = %d/%d/%s/%d; want 1/1/RELEASING/0",
+			revoker.calls, publisher.calls, repository.record.State, supervisor.forgets)
 	}
 }
 
