@@ -195,6 +195,14 @@ func (p *Provisioner) ensureUser(ctx context.Context, name string, bootstrap boo
 	if uidErr != nil || gidErr != nil || uid == 0 || gid == 0 {
 		return account{}, errors.Join(ErrProvisioning, uidErr, gidErr)
 	}
+	privateGroup, groupErr := p.runner.Run(ctx, "getent", "-s", "files", "group", name)
+	if groupErr != nil {
+		return account{}, errors.Join(ErrProvisioning, groupErr)
+	}
+	groupFields := strings.Split(strings.TrimSpace(string(privateGroup)), ":")
+	if len(groupFields) != 4 || groupFields[0] != name || groupFields[2] != fields[3] {
+		return account{}, ErrProvisioning
+	}
 	if bootstrap {
 		groups, groupErr := p.runner.Run(ctx, "id", "-nG", name)
 		if groupErr != nil || !containsWord(string(groups), p.bootstrapGroup) {
