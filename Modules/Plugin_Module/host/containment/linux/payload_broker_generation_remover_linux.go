@@ -90,9 +90,10 @@ func (r *SystemdPayloadBrokerGenerationRemover) RemoveGeneration(
 }
 
 func validOwnerDeathSystemdUnit(unit SystemdUnitSnapshot, expectedName string) bool {
-	return unit.Name == expectedName && unit.ActiveState == "inactive" &&
-		validAbsoluteCleanPath(unit.ControlGroup) && unit.Delegate &&
-		hasRequiredControllers(unit.DelegateControllers)
+	return unit.Name == expectedName &&
+		(unit.ActiveState == "inactive" || unit.ActiveState == "failed") &&
+		unit.MainPID == 0 && validAbsoluteCleanPath(unit.ControlGroup) &&
+		unit.Delegate && hasRequiredControllers(unit.DelegateControllers)
 }
 
 func sameOwnerDeathSystemdUnit(before, after SystemdUnitSnapshot) bool {
