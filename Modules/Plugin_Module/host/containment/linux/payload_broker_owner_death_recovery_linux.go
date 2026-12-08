@@ -86,7 +86,7 @@ func (r *PayloadBrokerOwnerDeathRecovery) Recover(ctx context.Context) error {
 	}
 
 	unit, err := r.units.ReadUnit(ctx, r.unit)
-	if err != nil || !validOwnerDeathSystemdUnit(unit, r.unit) {
+	if err != nil || !validOwnerDeathHostState(unit, r.unit) {
 		return errors.Join(ErrPayloadBrokerOwnerDeathRecovery, err)
 	}
 	bindings, err := r.bindings.ListLatest(ctx)
@@ -102,6 +102,9 @@ func (r *PayloadBrokerOwnerDeathRecovery) Recover(ctx context.Context) error {
 		}
 		if binding.DeploymentMode != DeploymentSystemdService || binding.ManagerUnit != r.unit || binding.Removed {
 			continue
+		}
+		if !validAbsoluteCleanPath(unit.ControlGroup) {
+			return fmt.Errorf("%w: Host unit has no cgroup path for a pending runtime generation", ErrPayloadBrokerOwnerDeathRecovery)
 		}
 		if err := validateOwnerDeathBindingPath(binding, unit.ControlGroup); err != nil {
 			return err
