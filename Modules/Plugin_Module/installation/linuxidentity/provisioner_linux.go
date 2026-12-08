@@ -233,8 +233,12 @@ func validateRuntimes(runtimes []RuntimeIdentity) error {
 		}
 		seen[runtime.InstanceID] = struct{}{}
 		bootstrapName, payloadName := accountNames(runtime.InstanceID)
-		if _, exists := seenAccounts[bootstrapName]; exists { return ErrInvalidInput }
-		if _, exists := seenAccounts[payloadName]; exists { return ErrInvalidInput }
+		if _, exists := seenAccounts[bootstrapName]; exists {
+			return ErrInvalidInput
+		}
+		if _, exists := seenAccounts[payloadName]; exists {
+			return ErrInvalidInput
+		}
 		seenAccounts[bootstrapName] = struct{}{}
 		seenAccounts[payloadName] = struct{}{}
 	}
