@@ -1,0 +1,332 @@
+# AI Module Roadmap
+
+> **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
+>
+> **Last reviewed:** 2026-12-08  
+> **Status:** Foundation exists; production runtime composition and provider coverage are incomplete.  
+> **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
+
+This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
+
+The project-wide dependency order is tracked in the [root PRIDE roadmap](../../roadmap.md).
+
+## 1. Current position
+
+**The AI Module has a meaningful domain and execution foundation, but it is not yet a production-complete, provider-agnostic AI execution service.**
+
+The repository contains configuration and credential domains, selection, execution orchestration, provider and implementation contracts, a concrete Gemini provider, generic OpenAI and Local adapters, gRPC transport, and extensive unit/integration-style tests.
+
+The principal gaps are:
+
+1. Only Gemini has a concrete external provider implementation in the inspected implementation tree.
+2. OpenAI and Local currently expose adapters that wrap an injected `provider.Provider`; concrete OpenAI and local-runtime providers were not found.
+3. The standalone AI Module executable composes an `integration.echo` implementation with in-memory configuration and credential stores. It is an SDK ↔ Module integration bootstrap, not a production runtime composition.
+4. AI Module and AI SDK contain separate copies of the same Protobuf wire schema. The messages/service currently match, but their `go_package` options differ. The canonical source and drift prevention need to be made explicit.
+5. The SDK server uses insecure gRPC transport credentials for its downstream Module connection and does not show a production transport-security/bootstrap policy.
+6. The concrete Gemini runtime currently implements `text.generate`; the broader AI Capability specification defines a wider capability surface that has not been demonstrated by the current runtime implementation.
+7. Persistence implementations exist, but the standalone Module executable does not compose them.
+8. Provider/runtime lifecycle, health/readiness, observability, and real end-to-end conformance need a production acceptance gate.
+
+**Do not integrate Core against assumptions that these gaps are already closed.**
+
+## 2. Evidence-based implementation audit
+
+### 2.1 Existing foundations
+
+| Area | Evidence found | Assessment |
+|---|---|---|
+| AI Configuration domain | Configuration types, validation, service, stores, SQLite implementation and tests | Foundation exists; production composition and operational behavior still need verification |
+| Credential domain | Credential service, encrypted store, SQLite implementation, key-source abstractions and tests | Foundation exists; production key management, rotation, backup/restore and deployment policy need verification |
+| Active selection | Selection service and memory store | Foundation exists; durable production selection and consistency need verification |
+| Execution orchestration | Executor, configuration/credential resolution, implementation resolver and execution tests | Foundation exists |
+| Provider abstraction | `provider.Provider`, provider request/response, resolver and client cache | Foundation exists; lifecycle/cache behavior must be generalized and verified for all concrete providers |
+| Gemini | Concrete `RealProvider` using Google GenAI SDK; `text.generate`; provider factory; cache-aware adapter; error handling; tests | Only concrete real provider implementation found |
+| OpenAI | `implementation/openai/Adapter` | Adapter only; tests use a fake `provider.Provider`; no concrete OpenAI API client implementation found |
+| Local | `implementation/local/Adapter` | Adapter only; tests use a fake `provider.Provider`; no concrete Ollama/LM Studio/llama.cpp/vLLM runtime implementation found |
+| AI Module gRPC | AI service server, transport mapper, error mapping, and transport/E2E-style tests | Transport foundation exists |
+| AI SDK | Separate Go module, `pride.ai.v1` Protobuf/gRPC contract, SDK server, downstream client adapter, and test client | SDK foundation exists; production transport and lifecycle policy remain |
+| Executable composition | `Modules/AI_Module/pride-ai-module/cmd/ai-module/main.go` | Currently registers `integration.echo`, hardcodes an integration credential, and uses memory stores |
+| Live Gemini test | Opt-in tests gated by `GEMINI_RUN_LIVE_API_TEST=1` (legacy test has a separate opt-in flag) | Test mechanism exists; audit did not execute or verify a live request |
+
+### 2.2 Provider/runtime status
+
+| Runtime target | Current evidence | Required next state |
+|---|---|---|
+| Gemini | Concrete provider implementation and opt-in live API tests | Production composition, capability conformance, credential/configuration lifecycle, real SDK-to-provider E2E evidence |
+| OpenAI | Generic adapter and fake-provider tests | Concrete API provider, configuration validation, error mapping, lifecycle, and real opt-in integration test |
+| Ollama | No concrete runtime provider found | Concrete local runtime provider with endpoint/model configuration and runtime-specific error/health handling |
+| Other local runtimes | No concrete implementations found | Add through the stable provider contract when prioritized; do not claim support from the generic Local adapter alone |
+| Other remote providers | No concrete implementations found in the audited tree | Extend through provider implementations without changing the public AI SDK contract |
+
+A provider is **implemented** only when a concrete provider can execute the agreed capability against its real external API/runtime. A fake provider proves adapter/contract behavior only.
+
+### 2.3 SDK and Protobuf audit
+
+The following files currently contain the same visible wire schema:
+
+- `sdks/ai/proto/ai_sdk.proto`
+- `Modules/AI_Module/proto/ai_sdk.proto`
+
+Both declare package `pride.ai.v1`, `AIService.Execute`, `ExecuteRequest`, `ExecuteResponse`, `AIError`, `TextGenerateInput`, and `TextGenerateOutput`. Their `go_package` values differ because they generate bindings for different Go modules.
+
+This is not currently evidence of a wire-schema mismatch. It is a **source-of-truth and drift risk**: future changes could update one copy without the other.
+
+The current SDK documentation describes `sdks/ai/proto/ai_sdk.proto` as the canonical protocol source. The implementation should preserve that ownership and make the Module-side generated binding reproducible from the same schema, or adopt another explicit generation arrangement that does not create two independently edited contracts.
+
+### 2.4 Production composition and transport audit
+
+The current standalone Module executable is explicitly an integration bootstrap:
+
+- It registers `integration.echo`, not Gemini/OpenAI/Local production providers.
+- It creates a hardcoded integration credential.
+- It uses in-memory configuration and credential stores.
+- It creates an integration configuration and selection on startup.
+
+The SDK executable currently uses `grpc.WithTransportCredentials(insecure.NewCredentials())` for its connection to the Module. Its inspected `main.go` does not implement graceful shutdown or a production TLS/authentication configuration.
+
+These are valid development shortcuts only when clearly isolated as such. They are not an acceptable production deployment posture.
+
+### 2.5 Capability coverage
+
+The AI Capability specification defines a broader capability model (including conversation, reasoning, planning, and generation). The inspected Protobuf currently defines a generic `Execute` envelope and canonical `TextGenerateInput/Output`; the concrete Gemini provider handles `text.generate`.
+
+Before adding capability implementations, establish a capability matrix that distinguishes:
+
+- specified by platform contract;
+- represented by a versioned input/output schema;
+- implemented by a concrete provider/runtime;
+- covered by contract tests;
+- verified against a real provider/runtime.
+
+Do not imply that every capability listed in a stable specification is already executable merely because the generic `Execute` RPC accepts a capability string.
+
+---
+
+## 3. Target architecture and invariants
+
+The target request path remains:
+
+```text
+Core / AI Capability
+        |
+        v
+     AI SDK
+        |
+        v
+    AI Module
+        |
+        +--> Configuration + user-selected implementation reference
+        |
+        +--> Credential boundary (secret material stays inside Module)
+        |
+        v
+ Implementation / Provider resolver
+        |
+        +--> Remote provider (Gemini, OpenAI, ...)
+        |
+        +--> Local runtime (Ollama, ...)
+        |
+        v
+ External AI service or local inference runtime
+```
+
+Architecture invariants:
+
+1. AI SDK is the stable communication contract. It does not own provider selection, configuration, credentials, inference, or Memory.
+2. AI Module owns AI Configuration, credential resolution boundary, implementation resolution, and execution dispatch.
+3. A provider implementation translates PRIDE capability contracts to a provider/runtime API and normalizes results/errors.
+4. Core and AI Capabilities never import provider SDKs or call provider APIs directly.
+5. Provider selection remains governed by the user's selected AI Configuration. No silent provider fallback or automatic configuration switching.
+6. Memory remains an independent Module. AI SDK metadata is not persistent conversation history or a Memory substitute.
+7. New providers must be addable without changing Core or the public AI SDK contract, unless the capability contract itself intentionally evolves.
+8. Secrets must never appear in logs, request metadata, public SDK messages, or diagnostics.
+
+---
+
+## 4. Milestone plan
+
+### M0 — Contract and architecture alignment
+
+**Status: In progress — audit completed; implementation decisions remain.**
+
+- [x] Inspect AI Module and AI SDK repository layout and key runtime/transport files.
+- [x] Compare the current AI Module and AI SDK Protobuf wire schemas.
+- [x] Identify concrete provider implementations versus adapter-only packages.
+- [x] Identify the current standalone Module executable composition.
+- [ ] Reconcile stable AI Module, AI SDK, AI Configuration, and AI Capability specifications with actual implementation boundaries.
+- [ ] Publish a capability support matrix with explicit implementation/evidence status.
+- [ ] Record the canonical Protobuf source and generated-code policy.
+- [ ] Define the minimum supported provider/runtime baseline for the first production milestone.
+- [ ] Record explicit development-only versus production configuration behavior.
+
+**Exit criteria:** No ambiguity about the canonical SDK contract, provider support claims, capability coverage, or production composition target.
+
+### M1 — Provider runtime foundation
+
+**Goal:** Establish concrete remote and local runtime implementations behind the existing provider contract.
+
+#### M1.1 Gemini completion
+
+- [ ] Keep the current real Gemini provider as the reference implementation.
+- [ ] Verify supported model/configuration validation and safe diagnostics.
+- [ ] Verify cancellation, deadlines, provider error normalization, empty/malformed responses, and client lifecycle.
+- [ ] Run and record an opt-in live Gemini request using a test credential outside source control.
+- [ ] Verify the real request through the final SDK → Module → Gemini path, not only a direct adapter test.
+- [ ] Ensure cache invalidation follows configuration/credential changes and retired clients close after active leases complete.
+
+#### M1.2 OpenAI provider
+
+- [ ] Implement a concrete OpenAI `provider.Provider` using an appropriate maintained API client or a bounded HTTP client.
+- [ ] Define endpoint, model, authentication, and optional connection parameters in the AI Configuration boundary.
+- [ ] Map the baseline capability request and response to the canonical PRIDE capability messages.
+- [ ] Normalize authentication, authorization, rate-limit, timeout, unavailable, malformed-response, and provider errors.
+- [ ] Implement client lifecycle/cache behavior consistent with the shared provider lifecycle contract.
+- [ ] Add unit tests with HTTP/API fakes and an opt-in live API integration test.
+- [ ] Verify end-to-end execution through AI SDK and AI Module.
+
+#### M1.3 Local runtime provider — Ollama baseline
+
+- [ ] Implement a concrete Ollama `provider.Provider`; the Local adapter alone does not count as runtime support.
+- [ ] Define runtime endpoint, model, request options, and configuration validation.
+- [ ] Implement capability request/response mapping and bounded response parsing.
+- [ ] Handle connection refused, unavailable runtime, model missing, timeout, cancellation, malformed response, and runtime shutdown.
+- [ ] Add deterministic tests using an HTTP test server.
+- [ ] Add an opt-in local-runtime integration test that requires an explicitly configured Ollama instance/model.
+- [ ] Verify local execution through the SDK → Module → Ollama path.
+
+#### M1.4 Extensibility and additional providers
+
+- [ ] Confirm a new provider can be registered without modifying Core or the public AI SDK.
+- [ ] Define a provider conformance suite reusable by remote and local implementations.
+- [ ] Add other providers/runtimes only as separate implementation work (for example Anthropic, OpenRouter, LM Studio, llama.cpp, or vLLM).
+- [ ] Do not advertise a provider/runtime as supported until it passes the conformance gate.
+
+**M1 exit criteria:** At least one remote provider and one local runtime execute a shared baseline capability through the real SDK-to-Module path. Additional providers remain independently pluggable.
+
+### M2 — Configuration, credentials, and durable state
+
+**Goal:** Make the existing configuration and credential foundations usable by a production composition.
+
+- [ ] Verify SQLite configuration store behavior under restart, concurrent access, corruption, and schema evolution.
+- [ ] Wire persistent configuration storage into the production Module composition.
+- [ ] Verify active selection durability and behavior when a selected configuration is disabled, deleted, or invalid.
+- [ ] Wire encrypted credential storage into production composition; remove hardcoded integration credentials from production paths.
+- [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
+- [ ] Ensure configuration deletion/update invalidates provider clients and credentials safely.
+- [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
+- [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
+- [ ] Keep in-memory stores available only as explicit test/development fixtures.
+
+**M2 exit criteria:** Configuration and credential state survive supported restarts, secrets remain protected, and provider client lifecycle follows configuration changes.
+
+### M3 — AI SDK contract and transport hardening
+
+**Goal:** Make the public SDK a stable, secure, versioned boundary.
+
+- [ ] Keep `sdks/ai/proto/ai_sdk.proto` as the canonical editable wire schema unless a documented architecture decision replaces it.
+- [ ] Generate SDK and Module Go bindings reproducibly from the canonical schema, accounting for each module's Go package path.
+- [ ] Add CI drift detection so generated bindings cannot silently diverge.
+- [ ] Align the SDK specification, protocol specification, boundary design, usage guide, and README with actual behavior; remove stale Draft/Stable contradictions.
+- [ ] Define compatibility rules for additive fields, unknown fields, capability payload evolution, and breaking changes.
+- [ ] Define request/response validation, request correlation, metadata limits, payload size limits, and error semantics.
+- [ ] Define production transport security (TLS or authenticated local IPC as appropriate to deployment profile); keep insecure transport restricted to explicit local development.
+- [ ] Define Module authentication/authorization for SDK callers and protect the Module listener from unintended network exposure.
+- [ ] Add health/readiness behavior, connection retry policy, bounded deadlines, and graceful shutdown.
+- [ ] Add transport-level tests for malformed payloads, oversized metadata, unknown fields, cancellation, deadline propagation, and remote errors.
+
+**M3 exit criteria:** One canonical protocol source, reproducible generated bindings, documented compatibility policy, and a production-appropriate authenticated transport profile.
+
+### M4 — Production Module composition
+
+**Goal:** Replace the integration echo bootstrap with an explicit, configurable composition of real domain services.
+
+- [ ] Separate the integration echo executable/test harness from the production AI Module executable.
+- [ ] Build a composition root that wires configuration store, credential store/key source, selection, provider registry/factories, implementation resolver, execution service, transport server, and lifecycle.
+- [ ] Register only provider implementations that are configured and supported; do not silently fall back to echo or another provider.
+- [ ] Load configuration from validated environment/config files or the approved platform configuration boundary; do not hardcode credentials.
+- [ ] Define listener bind defaults and deployment profiles; avoid exposing unauthenticated listeners on all interfaces.
+- [ ] Implement startup validation and fail-fast diagnostics without printing secrets.
+- [ ] Implement health/readiness and dependency checks.
+- [ ] Implement graceful shutdown with bounded drain and provider/cache cleanup.
+- [ ] Ensure provider cache/client close errors are observable without leaking sensitive data.
+- [ ] Add a reproducible local development mode with explicit fake/test providers.
+
+**M4 exit criteria:** The production executable can start with persistent state and explicitly configured providers, reports readiness accurately, and shuts down cleanly. The echo harness is clearly development/test-only.
+
+### M5 — Capability and provider conformance
+
+**Goal:** Prove that implementations behave consistently through the stable contract.
+
+- [ ] Publish a matrix for each capability and provider/runtime: unsupported, implemented, contract-tested, live-verified.
+- [ ] Validate capability-specific `Any` type URLs and payload semantics, not only that `Any` is non-nil.
+- [ ] Define shared conformance fixtures for text generation (and each later capability).
+- [ ] Verify output normalization and metadata rules.
+- [ ] Verify error-code normalization across providers.
+- [ ] Verify cancellation, timeout, retry policy, rate limits, and resource cleanup.
+- [ ] Verify user-selected configuration is honored and no hidden fallback occurs.
+- [ ] Verify credentials never cross the public AI SDK boundary.
+- [ ] Run real provider/runtime E2E tests as opt-in acceptance jobs with secrets supplied securely.
+- [ ] Record test evidence per supported provider/runtime; do not mark opt-in tests as passed when skipped.
+
+**M5 exit criteria:** Every advertised provider/capability pair has repeatable contract evidence, and every production-supported pair has real runtime evidence.
+
+### M6 — Core and Host integration readiness
+
+**Goal:** Make AI Module a stable dependency for Core without leaking internal implementation details.
+
+- [ ] Publish the stable SDK contract and consumer integration guide.
+- [ ] Verify Core can call AI capabilities only through the public AI SDK contract.
+- [ ] Verify Host owns AI Module process/lifecycle composition and configuration injection.
+- [ ] Define how AI Module readiness and failure affect Host readiness without silently disabling required AI workflows.
+- [ ] Add Host-level E2E tests for provider selection, unavailable provider, configuration changes, cancellation, and graceful shutdown.
+- [ ] Verify AI Module can evolve provider implementations without requiring Core changes.
+- [ ] Document deployment requirements, secret provisioning, supported runtimes, and operational diagnostics.
+
+**M6 exit criteria:** Core and Host consume AI through the public contract, and provider implementation changes remain isolated within AI Module.
+
+---
+
+## 5. Required acceptance matrix
+
+Do not mark a row supported until its required evidence exists.
+
+| Dimension | Minimum acceptance evidence |
+|---|---|
+| Provider implementation | Concrete provider client; no fake-only implementation |
+| Capability | Canonical input/output schema and semantic validation |
+| Configuration | Invalid/missing/disabled configuration fails safely |
+| Credentials | Secret resolution remains inside AI Module; no secret leakage |
+| Runtime lifecycle | Timeout, cancellation, close, restart, and cache invalidation verified |
+| Errors | Provider-specific failures map to stable PRIDE errors |
+| SDK boundary | Real SDK client → SDK server → AI Module → provider path |
+| Transport | Authenticated production profile and bounded payload/deadline behavior |
+| Persistence | Restart, migration, backup/restore, and key-management behavior verified |
+| Observability | Correlation IDs and useful diagnostics without secret exposure |
+| Compatibility | Generated bindings and protocol compatibility checks pass |
+| Documentation | Setup, supported capability/provider matrix, and limitations are current |
+
+## 6. Non-goals and guardrails
+
+- The AI Module does not own workflow planning or task orchestration; those belong to Core.
+- The AI Module does not own persistent Memory or conversation-history policy.
+- The AI SDK does not select providers, models, or configurations.
+- The AI Module does not install or manage local model files; external runtimes own model installation and storage.
+- Do not put vendor-specific fields into the public SDK request envelope merely to support one provider.
+- Do not silently fall back to Gemini, OpenAI, Ollama, or another configuration when the user's selected configuration fails.
+- Do not treat an adapter, mock test, or skipped live test as proof of real provider support.
+- Do not duplicate protocol definitions as independently maintained sources of truth.
+- Do not enable production insecure gRPC transport as a convenience default.
+
+## 7. Immediate next PR sequence
+
+1. **AI contract alignment:** capability/provider support matrix, canonical Protobuf generation policy, specification/document alignment, and explicit development-vs-production boundary.
+2. **Gemini production path:** complete real SDK-to-Module composition and record live E2E evidence.
+3. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
+4. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
+5. **Persistent production composition:** wire SQLite configuration and encrypted credential stores with approved key provisioning.
+6. **SDK transport hardening:** authentication, transport security, limits, health/readiness, and graceful shutdown.
+7. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
+
+PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
+
+**Current recommendation:** Finish the contract/runtime gaps before Core uses AI as a platform dependency. The next implementation should start with M0 contract alignment, not a new Core dependency or another provider adapter without a concrete runtime.
