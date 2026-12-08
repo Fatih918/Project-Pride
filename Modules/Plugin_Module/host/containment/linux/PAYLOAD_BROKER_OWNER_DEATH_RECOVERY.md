@@ -21,7 +21,7 @@ executable path, or arbitrary cgroup operation.
 2. Recovery acquires the same persistent `startup.RecoveryLock` used by the
    Host for its complete subsystem lifetime.
 3. It requires the exact configured Host unit to be inactive, delegated, and
-   to report the required `cpu`, `memory`, `pids`, and `io` controllers.
+   to report the required `cpu`, `memory`, `pids`, and `io` controllers. A failed unit is accepted only when systemd confirms its main process is absent.
 4. It lists only the latest durable cgroup binding for each runtime instance.
 5. It recomputes each generation name from the immutable runtime identity,
    operation ID, Host session ID, and generation. The binding path must match
