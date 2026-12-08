@@ -189,8 +189,34 @@ func (p *Provisioner) ensureGroup(ctx context.Context, name string, allowedMembe
 		if member == "" {
 			continue
 		}
-		if _, allowed := allowedMembers[member]; !allowed {
+		if _, allowed := allowedMembers[member]; allowed {
+			continue
+		}
+		// A Bootstrap account that is absent from the authoritative runtime
+		// inventory has already lost its runtime identity. Revoke only its
+		// broker socket-group membership; retain the OS account for explicit,
+		// reference-aware uninstall handling.
+		if !isBootstrapAccountName(member) {
 			return 0, ErrProvisioning
+		}
+		if _, err := p.ensureUser(ctx, member, true); err != nil {
+			return 0, err
+		}
+		if _, err := p.runner.Run(ctx, "gpasswd", "-d", member, name); err != nil {
+			return 0, errors.Join(ErrProvisioning, err)
+		}
+		verifiedGroup, verifyErr := p.runner.Run(ctx, "getent", "-s", "files", "group", name)
+		if verifyErr != nil {
+			return 0, errors.Join(ErrProvisioning, verifyErr)
+		}
+		verifiedFields := strings.Split(strings.TrimSpace(string(verifiedGroup)), ":")
+		if len(verifiedFields) != 4 || verifiedFields[0] != name {
+			return 0, ErrProvisioning
+		}
+		for _, remaining := range strings.Split(strings.TrimSpace(verifiedFields[3]), ",") {
+			if remaining == member {
+				return 0, ErrProvisioning
+			}
 		}
 	}
 	gid, err := strconv.ParseUint(fields[2], 10, 32)
@@ -276,6 +302,18 @@ func validateRuntimes(runtimes []RuntimeIdentity) error {
 		seenAccounts[payloadName] = struct{}{}
 	}
 	return nil
+}
+
+func isBootstrapAccountName(name string) bool {
+	if !strings.HasPrefix(name, "pride-b-") || len(name) != len("pride-b-")+16 {
+		return false
+	}
+	for _, char := range strings.TrimPrefix(name, "pride-b-") {
+		if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func accountNames(instanceID string) (string, string) {
