@@ -65,7 +65,8 @@ func NewPayloadBrokerOwnerDeathRecovery(
 }
 
 // Recover processes only the latest durable generation for each runtime. The
-// exact Host unit must be inactive while the shared recovery lock is held.
+// exact Host unit must be inactive or failed with MainPID=0 while the shared
+// recovery lock is held.
 // READY authority is revoked before termination; REMOVED is recorded only
 // after the remover has proved the generation empty and removed it.
 func (r *PayloadBrokerOwnerDeathRecovery) Recover(ctx context.Context) error {
