@@ -328,7 +328,6 @@ func TestRuntimeCleanupCoordinatorRevokesBindingAfterEmptyContainment(t *testing
 	}
 }
 
-
 func TestRuntimeCleanupCoordinatorKeepsReleasingWhenBrokerStatePublicationFails(t *testing.T) {
 	record := cleanupRecord()
 	supervisor := &cleanupSupervisor{owned: true}
