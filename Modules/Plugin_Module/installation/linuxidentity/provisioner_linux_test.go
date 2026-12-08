@@ -199,7 +199,8 @@ func TestWriteRootOwnedAssignmentFileUsesAtomicRootOnlyPermissions(t *testing.T)
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "assignments.json")
-	if err := writeRootOwnedAssignmentFile(path, []byte("{\\"version\\":1,\\"identities\\":[]}\\n")); err != nil {
+	expected := "{\"version\":1,\"identities\":[]}\n"
+	if err := writeRootOwnedAssignmentFile(path, []byte(expected)); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(path)
@@ -210,7 +211,7 @@ func TestWriteRootOwnedAssignmentFileUsesAtomicRootOnlyPermissions(t *testing.T)
 		t.Fatalf("assignment file mode=%#o, want 0600", info.Mode().Perm())
 	}
 	data, err := os.ReadFile(path)
-	if err != nil || string(data) != "{\\"version\\":1,\\"identities\\":[]}\\n" {
+	if err != nil || string(data) != expected {
 		t.Fatalf("assignment data=%q err=%v", data, err)
 	}
 }
