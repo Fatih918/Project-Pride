@@ -42,14 +42,15 @@ type RuntimeIdentity struct {
 }
 
 type ProvisionedIdentity struct {
-	InstanceID     string `json:"instance_id"`
-	PluginID       string `json:"plugin_id"`
-	PluginVersion  string `json:"plugin_version"`
-	ArtifactSHA256 string `json:"artifact_sha256"`
-	BootstrapUID   uint32 `json:"bootstrap_uid"`
-	BootstrapGID   uint32 `json:"bootstrap_gid"`
-	PayloadUID     uint32 `json:"payload_uid"`
-	PayloadGID     uint32 `json:"payload_gid"`
+	InstanceID        string `json:"instance_id"`
+	PluginID          string `json:"plugin_id"`
+	PluginVersion     string `json:"plugin_version"`
+	ArtifactSHA256    string `json:"artifact_sha256"`
+	BootstrapUID      uint32 `json:"bootstrap_uid"`
+	BootstrapGID      uint32 `json:"bootstrap_gid"`
+	BootstrapSocketGID uint32 `json:"bootstrap_socket_gid"`
+	PayloadUID        uint32 `json:"payload_uid"`
+	PayloadGID        uint32 `json:"payload_gid"`
 }
 
 type assignmentDocument struct {
@@ -133,11 +134,12 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 		result = append(result, ProvisionedIdentity{
 			InstanceID: runtime.InstanceID, PluginID: runtime.PluginID,
 			PluginVersion: runtime.PluginVersion, ArtifactSHA256: strings.ToLower(runtime.ArtifactSHA256),
-			BootstrapUID: bootstrap.uid, BootstrapGID: bootstrapGID,
+			BootstrapUID: bootstrap.uid, BootstrapGID: bootstrap.gid,
+			BootstrapSocketGID: bootstrapGID,
 			PayloadUID: payload.uid, PayloadGID: payload.gid,
 		})
 	}
-	document := assignmentDocument{Version: 1, Identities: result}
+	document := assignmentDocument{Version: 2, Identities: result}
 	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return nil, errors.Join(ErrProvisioning, err)
