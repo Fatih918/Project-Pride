@@ -140,7 +140,7 @@ func TestPayloadBrokerHostStatePublisherRejectsReadyBindingWithoutExactAssignmen
 	}
 	dir := t.TempDir()
 	assignmentPath := filepath.Join(dir, "assignments.json")
-	if err := os.WriteFile(assignmentPath, []byte(`{"version":1,"identities":[]}`), 0600); err != nil {
+	if err := os.WriteFile(assignmentPath, []byte(`{"version":2,"identities":[]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	sessionPath := filepath.Join(dir, "session-id")
@@ -173,7 +173,7 @@ func TestPayloadBrokerHostStatePublisherReplacesSymlinkEntryWithoutFollowingIt(t
 	if err := os.Symlink(outside, identityPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(assignmentPath, []byte(`{"version":1,"identities":[]}`), 0600); err != nil {
+	if err := os.WriteFile(assignmentPath, []byte(`{"version":2,"identities":[]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	publisher, err := NewPayloadBrokerHostStatePublisher(store, sessionPath, identityPath, assignmentPath, ownerUID)
