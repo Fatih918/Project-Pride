@@ -153,7 +153,7 @@ type brokerConfigDocument struct {
 	BootstrapGID    uint32 `json:"bootstrap_gid"`
 }
 
-var brokerUnitNamePattern = regexp.MustCompile(`^[A-Za-z0-9:_.@-]+\\.service$`)
+var brokerUnitNamePattern = regexp.MustCompile(`^[A-Za-z0-9:_.@-]+\.service$`)
 
 // FileBrokerConfigUpdater securely reads a root-owned mode-0600 broker
 // configuration and atomically replaces it after changing only bootstrap_gid.
