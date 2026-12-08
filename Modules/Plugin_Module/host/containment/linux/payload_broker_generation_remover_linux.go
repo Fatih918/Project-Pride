@@ -89,11 +89,16 @@ func (r *SystemdPayloadBrokerGenerationRemover) RemoveGeneration(
 	return ctx.Err()
 }
 
-func validOwnerDeathSystemdUnit(unit SystemdUnitSnapshot, expectedName string) bool {
+func validOwnerDeathHostState(unit SystemdUnitSnapshot, expectedName string) bool {
 	return unit.Name == expectedName &&
 		(unit.ActiveState == "inactive" || unit.ActiveState == "failed") &&
-		unit.MainPID == 0 && validAbsoluteCleanPath(unit.ControlGroup) &&
-		unit.Delegate && hasRequiredControllers(unit.DelegateControllers)
+		unit.MainPID == 0 && unit.Delegate &&
+		hasRequiredControllers(unit.DelegateControllers)
+}
+
+func validOwnerDeathSystemdUnit(unit SystemdUnitSnapshot, expectedName string) bool {
+	return validOwnerDeathHostState(unit, expectedName) &&
+		validAbsoluteCleanPath(unit.ControlGroup)
 }
 
 func sameOwnerDeathSystemdUnit(before, after SystemdUnitSnapshot) bool {
