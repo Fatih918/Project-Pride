@@ -30,12 +30,12 @@ type PayloadBrokerGenerationRemover interface {
 // PayloadBrokerOwnerDeathRecovery is a separate recovery authority. It is not
 // used by normal broker requests and must never be wired into their resolver.
 type PayloadBrokerOwnerDeathRecovery struct {
-	lock    PayloadBrokerRecoveryLock
+	lock     PayloadBrokerRecoveryLock
 	bindings CgroupBindingLister
-	store   CgroupBindingStore
-	units   SystemdUnitReader
-	remover PayloadBrokerGenerationRemover
-	unit    string
+	store    CgroupBindingStore
+	units    SystemdUnitReader
+	remover  PayloadBrokerGenerationRemover
+	unit     string
 }
 
 func NewPayloadBrokerOwnerDeathRecovery(
