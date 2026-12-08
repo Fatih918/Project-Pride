@@ -106,7 +106,6 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 	if err != nil {
 		return nil, err
 	}
-	p.bootstrapGID = bootstrapGID
 	result := make([]ProvisionedIdentity, 0, len(runtimes))
 	seenUIDs := make(map[uint32]struct{}, len(runtimes)*2)
 	for _, runtime := range runtimes {
@@ -150,6 +149,7 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 	if err := p.writeAssignment(p.assignmentPath, encoded); err != nil {
 		return nil, errors.Join(ErrProvisioning, err)
 	}
+	p.bootstrapGID = bootstrapGID
 	return result, nil
 }
 
