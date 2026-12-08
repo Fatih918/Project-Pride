@@ -51,8 +51,8 @@ func (f coordinatorLockFake) Acquire(context.Context) (func() error, error) {
 }
 
 type coordinatorBrokerFake struct {
-	gid  uint32
-	err  error
+	gid   uint32
+	err   error
 	calls *[]string
 }
 
@@ -68,9 +68,9 @@ func validLifecycleRuntimeIdentity() lifecycle.RuntimeIdentity {
 	return lifecycle.RuntimeIdentity{
 		InstanceID: "runtime-coordinator",
 		Artifact: lifecycle.RuntimeArtifact{
-			PluginID: domain.PluginID("com.example.coordinator"),
+			PluginID:      domain.PluginID("com.example.coordinator"),
 			PluginVersion: "1.2.3",
-			SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			SHA256:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 	}
 }
