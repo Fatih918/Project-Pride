@@ -192,3 +192,25 @@ func TestProvisionerDoesNotPublishAssignmentsWhenAccountProvisioningFails(t *tes
 	}
 	if writes != 0 { t.Fatalf("assignment writes=%d, want 0", writes) }
 }
+
+func TestWriteRootOwnedAssignmentFileUsesAtomicRootOnlyPermissions(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires root to verify installer-owned file metadata")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "assignments.json")
+	if err := writeRootOwnedAssignmentFile(path, []byte("{\\"version\\":1,\\"identities\\":[]}\\n")); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("assignment file mode=%#o, want 0600", info.Mode().Perm())
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "{\\"version\\":1,\\"identities\\":[]}\\n" {
+		t.Fatalf("assignment data=%q err=%v", data, err)
+	}
+}
