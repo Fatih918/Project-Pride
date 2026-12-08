@@ -62,6 +62,7 @@ type Provisioner struct {
 	runner          CommandRunner
 	assignmentPath  string
 	bootstrapGroup  string
+	bootstrapGID    uint32
 	noLoginShell    string
 	homeDirectory   string
 	writeAssignment func(string, []byte) error
@@ -105,6 +106,7 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 	if err != nil {
 		return nil, err
 	}
+	p.bootstrapGID = bootstrapGID
 	result := make([]ProvisionedIdentity, 0, len(runtimes))
 	seenUIDs := make(map[uint32]struct{}, len(runtimes)*2)
 	for _, runtime := range runtimes {
@@ -149,6 +151,19 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 		return nil, errors.Join(ErrProvisioning, err)
 	}
 	return result, nil
+}
+
+
+func (p *Provisioner) BootstrapGroupGID() (uint32, error) {
+	if p == nil {
+		return 0, ErrProvisioning
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.bootstrapGID == 0 {
+		return 0, ErrProvisioning
+	}
+	return p.bootstrapGID, nil
 }
 
 type account struct {
