@@ -132,11 +132,23 @@ type RecoveryFileInstallationLock struct {
 }
 
 func (l RecoveryFileInstallationLock) Acquire(ctx context.Context) (func() error, error) {
-	if ctx == nil || !filepath.IsAbs(l.Path) || filepath.Clean(l.Path) != l.Path {
+	if ctx == nil || os.Geteuid() != 0 || !filepath.IsAbs(l.Path) || filepath.Clean(l.Path) != l.Path {
 		return nil, ErrInstallationLock
 	}
+	parentFD, err := openRootDirectory(filepath.Dir(l.Path))
+	if err != nil {
+		return nil, errors.Join(ErrInstallationLock, err)
+	}
+	_ = unix.Close(parentFD)
 	lock, err := startup.AcquireRecoveryLock(ctx, l.Path)
 	if err != nil {
+		return nil, errors.Join(ErrInstallationLock, err)
+	}
+	var stat unix.Stat_t
+	if err := unix.Lstat(l.Path, &stat); err != nil ||
+		stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Uid != 0 ||
+		stat.Nlink != 1 || stat.Mode&0777 != 0600 {
+		_ = lock.Close()
 		return nil, errors.Join(ErrInstallationLock, err)
 	}
 	return lock.Close, nil
@@ -202,12 +214,12 @@ func (u FileBrokerConfigUpdater) SetBootstrapGID(ctx context.Context, gid uint32
 
 func (c brokerConfigDocument) validForUpdate() bool {
 	return c.Version == 1 &&
-		absoluteCleanPath(c.DatabasePath) &&
+		absoluteCleanPath(c.DatabasePath) && c.DatabasePath != "/" &&
 		absoluteCleanPath(c.CgroupRoot) && c.CgroupRoot != "/" &&
 		brokerUnitNamePattern.MatchString(c.HostUnit) &&
-		absoluteCleanPath(c.IdentityFile) &&
-		absoluteCleanPath(c.HostSessionFile) &&
-		absoluteCleanPath(c.SocketPath) && len(c.SocketPath) < 104
+		absoluteCleanPath(c.IdentityFile) && c.IdentityFile != "/" &&
+		absoluteCleanPath(c.HostSessionFile) && c.HostSessionFile != "/" &&
+		absoluteCleanPath(c.SocketPath) && c.SocketPath != "/" && len(c.SocketPath) < 104
 }
 
 func readRootOwnedBrokerConfig(path string) ([]byte, error) {
