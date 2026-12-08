@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"pride-plugin-module/installation"
 	"pride-plugin-module/lifecycle"
 	"pride-plugin-module/startup"
 )
@@ -34,13 +35,6 @@ type RuntimeInventory interface {
 	ListRuntimeIdentities(context.Context) ([]lifecycle.RuntimeIdentity, error)
 }
 
-// InstallationLock serializes account and broker-configuration reconciliation
-// against install/upgrade/uninstall operations. The lock is distinct from the
-// Host's process-lifetime startup recovery lock.
-type InstallationLock interface {
-	Acquire(context.Context) (func() error, error)
-}
-
 // BrokerConfigUpdater changes only the trusted broker's Bootstrap socket GID.
 // Implementations must preserve the other validated broker settings and use
 // atomic, root-owned replacement.
@@ -50,14 +44,14 @@ type BrokerConfigUpdater interface {
 
 type InstallationLifecycleCoordinator struct {
 	inventory  RuntimeInventory
-	lock       InstallationLock
+	lock       installation.OperationLock
 	provisioner *Provisioner
 	broker     BrokerConfigUpdater
 }
 
 func NewInstallationLifecycleCoordinator(
 	inventory RuntimeInventory,
-	lock InstallationLock,
+	lock installation.OperationLock,
 	provisioner *Provisioner,
 	broker BrokerConfigUpdater,
 ) (*InstallationLifecycleCoordinator, error) {
@@ -246,5 +240,5 @@ func readRootOwnedBrokerConfig(path string) ([]byte, error) {
 	return data, nil
 }
 
-var _ InstallationLock = RecoveryFileInstallationLock{}
+var _ installation.OperationLock = RecoveryFileInstallationLock{}
 var _ BrokerConfigUpdater = FileBrokerConfigUpdater{}
