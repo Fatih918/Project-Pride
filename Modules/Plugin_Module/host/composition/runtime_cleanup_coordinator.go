@@ -39,15 +39,15 @@ type RuntimeBindingStatePublisher interface {
 // endpoint cleanup, fresh recursive containment emptiness evidence, and (when
 // configured) revocation of the platform containment binding.
 type RuntimeCleanupCoordinator struct {
-	mu             sync.Mutex
-	repository     runtimeattachment.Repository
-	sessions       *BootstrapSessionCoordinator
-	supervisor     RuntimeCleanupSupervisor
-	endpoints      *bootstrapendpoint.Manager
-	containment    runtimeattachment.ContainmentEvidencePort
-	bindingRevoker runtimeattachment.ContainmentBindingRevoker
+	mu               sync.Mutex
+	repository       runtimeattachment.Repository
+	sessions         *BootstrapSessionCoordinator
+	supervisor       RuntimeCleanupSupervisor
+	endpoints        *bootstrapendpoint.Manager
+	containment      runtimeattachment.ContainmentEvidencePort
+	bindingRevoker   runtimeattachment.ContainmentBindingRevoker
 	bindingPublisher RuntimeBindingStatePublisher
-	now            func() time.Time
+	now              func() time.Time
 }
 
 func NewRuntimeCleanupCoordinator(
