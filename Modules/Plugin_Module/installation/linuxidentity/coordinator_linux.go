@@ -246,15 +246,5 @@ func readRootOwnedBrokerConfig(path string) ([]byte, error) {
 	return data, nil
 }
 
-var _ RuntimeInventory = interface {
-	ListRuntimeIdentities(context.Context) ([]lifecycle.RuntimeIdentity, error)
-}((*lifecycleInventoryCompileCheck)(nil))
-
-type lifecycleInventoryCompileCheck struct{}
-
-func (*lifecycleInventoryCompileCheck) ListRuntimeIdentities(context.Context) ([]lifecycle.RuntimeIdentity, error) {
-	return nil, nil
-}
-
 var _ InstallationLock = RecoveryFileInstallationLock{}
 var _ BrokerConfigUpdater = FileBrokerConfigUpdater{}
