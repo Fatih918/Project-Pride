@@ -76,14 +76,14 @@ type payloadBrokerIdentityRecord struct {
 type FilePayloadBrokerIdentityProvider struct {
 	path         string
 	ownerUID     uint32
-	bootstrapGID uint32
+	bootstrapSocketGID uint32
 }
 
-func NewFilePayloadBrokerIdentityProvider(path string, ownerUID, bootstrapGID uint32) (*FilePayloadBrokerIdentityProvider, error) {
-	if !validAbsoluteCleanPath(path) || bootstrapGID == 0 {
+func NewFilePayloadBrokerIdentityProvider(path string, ownerUID, bootstrapSocketGID uint32) (*FilePayloadBrokerIdentityProvider, error) {
+	if !validAbsoluteCleanPath(path) || bootstrapSocketGID == 0 {
 		return nil, ErrPayloadBrokerTrustedFile
 	}
-	return &FilePayloadBrokerIdentityProvider{path: path, ownerUID: ownerUID, bootstrapGID: bootstrapGID}, nil
+	return &FilePayloadBrokerIdentityProvider{path: path, ownerUID: ownerUID, bootstrapSocketGID: bootstrapSocketGID}, nil
 }
 
 func (p *FilePayloadBrokerIdentityProvider) ResolvePayloadBrokerIdentity(ctx context.Context, binding CgroupBinding) (PayloadBrokerIdentity, error) {
@@ -126,7 +126,7 @@ func (p *FilePayloadBrokerIdentityProvider) ResolvePayloadBrokerIdentity(ctx con
 		found.PluginVersion != binding.Identity.Artifact.PluginVersion ||
 		found.ArtifactSHA256 != binding.Identity.Artifact.SHA256 ||
 		found.BootstrapUID == 0 || found.BootstrapGID == 0 ||
-		found.BootstrapSocketGID != p.bootstrapGID || found.PayloadUID == 0 || found.PayloadGID == 0 || found.BootstrapUID == found.PayloadUID {
+		found.BootstrapSocketGID != p.bootstrapSocketGID || found.PayloadUID == 0 || found.PayloadGID == 0 || found.BootstrapUID == found.PayloadUID {
 		return PayloadBrokerIdentity{}, ErrPayloadBrokerBinding
 	}
 	identity := PayloadBrokerIdentity{
