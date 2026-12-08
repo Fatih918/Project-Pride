@@ -154,10 +154,10 @@ Architecture invariants:
 - [x] Identify concrete provider implementations versus adapter-only packages.
 - [x] Identify the current standalone Module executable composition.
 - [ ] Reconcile stable AI Module, AI SDK, AI Configuration, and AI Capability specifications with actual implementation boundaries.
-- [ ] Publish a capability support matrix with explicit implementation/evidence status.
-- [ ] Record the canonical Protobuf source and generated-code policy.
-- [ ] Define the minimum supported provider/runtime baseline for the first production milestone.
-- [ ] Record explicit development-only versus production configuration behavior.
+- [x] Publish a capability support matrix with explicit implementation/evidence status (`docs/capability-support-matrix.md`).
+- [x] Record the canonical Protobuf source and generated-code policy (`docs/contract-alignment.md`); reproducible generation and CI drift checks remain follow-up implementation work.
+- [x] Define the minimum supported provider/runtime baseline for the first production milestone (Gemini remote + Ollama local, behind one versioned text-generation capability contract).
+- [x] Record explicit development-only versus production configuration behavior (`docs/contract-alignment.md`).
 
 **Exit criteria:** No ambiguity about the canonical SDK contract, provider support claims, capability coverage, or production composition target.
 
@@ -317,7 +317,14 @@ Do not mark a row supported until its required evidence exists.
 - Do not duplicate protocol definitions as independently maintained sources of truth.
 - Do not enable production insecure gRPC transport as a convenience default.
 
-## 7. Immediate next PR sequence
+## 7. M0 alignment artifacts
+
+- [AI contract alignment](docs/contract-alignment.md) records ownership boundaries, configuration/credential resolution, Protobuf source policy, first provider baseline, and development-versus-production behavior.
+- [Capability support matrix](docs/capability-support-matrix.md) distinguishes specified capabilities from protocol representation, concrete provider operations, SDK-to-Module evidence, and live verification.
+- The AI Configuration specification was clarified so configuration and credential resolution belong to the AI Module, not the AI SDK.
+- The remaining M0 gap is formal mapping of the existing `text.generate` operation to a versioned stable capability contract, plus a full reconciliation of all normative specification language.
+
+## 8. Immediate next PR sequence
 
 1. **AI contract alignment:** capability/provider support matrix, canonical Protobuf generation policy, specification/document alignment, and explicit development-vs-production boundary.
 2. **Gemini production path:** complete real SDK-to-Module composition and record live E2E evidence.
