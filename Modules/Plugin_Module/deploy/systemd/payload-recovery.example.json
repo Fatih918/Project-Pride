@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "database_path": "/var/lib/pride/plugin-storage/runtime.db",
+  "cgroup_root": "/sys/fs/cgroup",
+  "host_unit": "pride-host.service",
+  "lock_path": "/var/lib/pride/plugin-storage/startup-recovery.lock"
+}
