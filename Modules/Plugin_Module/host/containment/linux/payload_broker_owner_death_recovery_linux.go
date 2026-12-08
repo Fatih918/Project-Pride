@@ -85,9 +85,7 @@ func (r *PayloadBrokerOwnerDeathRecovery) Recover(ctx context.Context) error {
 	}
 
 	unit, err := r.units.ReadUnit(ctx, r.unit)
-	if err != nil || unit.Name != r.unit || unit.ActiveState != "inactive" ||
-		!validAbsoluteCleanPath(unit.ControlGroup) || !unit.Delegate ||
-		!hasRequiredControllers(unit.DelegateControllers) {
+	if err != nil || !validOwnerDeathSystemdUnit(unit, r.unit) {
 		return errors.Join(ErrPayloadBrokerOwnerDeathRecovery, err)
 	}
 	bindings, err := r.bindings.ListLatest(ctx)
