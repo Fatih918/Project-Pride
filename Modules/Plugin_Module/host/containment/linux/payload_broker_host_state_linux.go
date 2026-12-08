@@ -208,8 +208,14 @@ func writePayloadBrokerTrustedFileAtomic(filePath string, ownerUID uint32, data 
 			_ = unix.Unlinkat(parentFD, tempName, 0)
 		}
 	}()
-	if err := unix.Fchown(fd, int(ownerUID), -1); err != nil {
+	var initialStat unix.Stat_t
+	if err := unix.Fstat(fd, &initialStat); err != nil {
 		return errors.Join(ErrPayloadBrokerTrustedFile, err)
+	}
+	if initialStat.Uid != ownerUID {
+		if err := unix.Fchown(fd, int(ownerUID), -1); err != nil {
+			return errors.Join(ErrPayloadBrokerTrustedFile, err)
+		}
 	}
 	if err := unix.Fchmod(fd, 0600); err != nil {
 		return errors.Join(ErrPayloadBrokerTrustedFile, err)
