@@ -165,7 +165,7 @@ func TestFilePayloadBrokerIdentityProviderRejectsDuplicateAndSharedUID(t *testin
 		PluginID:       string(binding.Identity.Artifact.PluginID),
 		PluginVersion:  binding.Identity.Artifact.PluginVersion,
 		ArtifactSHA256: binding.Identity.Artifact.SHA256,
-		BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
+		BootstrapUID:   1200, BootstrapGID: 1300, BootstrapSocketGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
 	}
 	path := filepath.Join(newPayloadBrokerSecureTempDir(t), "identities.json")
 	document := payloadBrokerIdentityFile{Version: 1, Identities: []payloadBrokerIdentityRecord{record}}
