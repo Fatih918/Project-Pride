@@ -229,3 +229,26 @@ func TestOwnerDeathRecoveryAcceptsFailedHostWithNoMainProcess(t *testing.T) {
 			store.revoked, remover.calls, store.removed)
 	}
 }
+
+func TestOwnerDeathRecoveryAllowsEmptyControlGroupWhenNoGenerationNeedsCleanup(t *testing.T) {
+	lock := &ownerDeathLockFake{}
+	store := &ownerDeathBindingFake{}
+	units := ownerDeathUnitFake{snapshot: SystemdUnitSnapshot{
+		Name: "pride-host.service", ActiveState: "inactive", MainPID: 0,
+		Delegate: true, DelegateControllers: []string{"cpu", "memory", "pids", "io"},
+	}}
+	remover := &ownerDeathRemoverFake{}
+	recovery, err := NewPayloadBrokerOwnerDeathRecovery(
+		lock, store, store, units, remover, "pride-host.service",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recovery.Recover(context.Background()); err != nil {
+		t.Fatalf("empty Host cgroup with no pending generations should be a no-op: %v", err)
+	}
+	if lock.released != 1 || store.revoked != 0 || remover.calls != 0 || store.removed != 0 {
+		t.Fatalf("unexpected empty recovery: lock=%d revoke=%d remover=%d removed=%d",
+			lock.released, store.revoked, remover.calls, store.removed)
+	}
+}
