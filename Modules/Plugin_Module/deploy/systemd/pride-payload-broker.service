@@ -1,0 +1,34 @@
+[Unit]
+Description=PRIDE privileged payload delegation broker
+Documentation=man:systemd.service(5)
+After=dbus.socket
+Requires=dbus.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/pride/pride-payload-broker --config=/etc/pride/payload-broker.json
+User=root
+Group=root
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=10s
+KillMode=control-group
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=no
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictSUIDSGID=yes
+ReadWritePaths=/sys/fs/cgroup /var/lib/pride
+ReadOnlyPaths=/etc/pride /run/pride-host
+
+[Install]
+# Activated by pride-payload-broker.socket. Do not bind this service lifetime
+# to pride-host.service: it must survive Host process exit for recovery work.

@@ -104,25 +104,48 @@ type PayloadBrokerIdentityProvider interface {
 // SQLitePayloadBrokerBindingResolver authorizes only the latest durable READY
 // systemd-service generation. The identity provider is trusted Host
 // configuration; no peer identity is accepted from the wire request.
+type PayloadBrokerHostSessionProvider interface {
+	CurrentHostSessionID(context.Context) (string, error)
+}
+
+type staticPayloadBrokerHostSession string
+
+func (s staticPayloadBrokerHostSession) CurrentHostSessionID(context.Context) (string, error) {
+	return string(s), nil
+}
+
 type SQLitePayloadBrokerBindingResolver struct {
-	store         CgroupBindingStore
-	hostSessionID string
+	store         CgroupBindingReader
+	hostSession   PayloadBrokerHostSessionProvider
 	systemdReader SystemdUnitReader
 	identity      PayloadBrokerIdentityProvider
 }
 
 func NewSQLitePayloadBrokerBindingResolver(
-	store CgroupBindingStore,
+	store CgroupBindingReader,
 	hostSessionID string,
 	systemdReader SystemdUnitReader,
 	identity PayloadBrokerIdentityProvider,
 ) (*SQLitePayloadBrokerBindingResolver, error) {
-	if store == nil || strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 ||
-		systemdReader == nil || identity == nil {
+	if strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 {
+		return nil, ErrPayloadBrokerBinding
+	}
+	return NewSQLitePayloadBrokerBindingResolverWithSessionProvider(
+		store, staticPayloadBrokerHostSession(hostSessionID), systemdReader, identity,
+	)
+}
+
+func NewSQLitePayloadBrokerBindingResolverWithSessionProvider(
+	store CgroupBindingReader,
+	hostSession PayloadBrokerHostSessionProvider,
+	systemdReader SystemdUnitReader,
+	identity PayloadBrokerIdentityProvider,
+) (*SQLitePayloadBrokerBindingResolver, error) {
+	if store == nil || hostSession == nil || systemdReader == nil || identity == nil {
 		return nil, ErrPayloadBrokerBinding
 	}
 	return &SQLitePayloadBrokerBindingResolver{
-		store: store, hostSessionID: hostSessionID, systemdReader: systemdReader, identity: identity,
+		store: store, hostSession: hostSession, systemdReader: systemdReader, identity: identity,
 	}, nil
 }
 
@@ -140,9 +163,14 @@ func (r *SQLitePayloadBrokerBindingResolver) ResolvePayloadBrokerRuntime(
 	if binding.Validate() != nil || binding.State != CgroupBindingReady || binding.Removed ||
 		binding.Identity.InstanceID != request.InstanceID ||
 		binding.OperationID != request.OperationID || binding.Generation != request.Generation ||
-		binding.HostSessionID != r.hostSessionID || binding.DeploymentMode != DeploymentSystemdService ||
+		binding.DeploymentMode != DeploymentSystemdService ||
 		!validSystemdServiceName(binding.ManagerUnit) {
 		return PayloadBrokerRuntime{}, ErrPayloadBrokerBinding
+	}
+	hostSessionID, err := r.hostSession.CurrentHostSessionID(ctx)
+	if err != nil || strings.TrimSpace(hostSessionID) == "" || len(hostSessionID) > 128 ||
+		binding.HostSessionID != hostSessionID {
+		return PayloadBrokerRuntime{}, errors.Join(ErrPayloadBrokerBinding, err)
 	}
 	snapshot, err := r.systemdReader.ReadUnit(ctx, binding.ManagerUnit)
 	if err != nil || snapshot.Name != binding.ManagerUnit || snapshot.ActiveState != "active" ||

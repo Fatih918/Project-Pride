@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "identities": [
+    {
+      "instance_id": "replace-with-host-runtime-instance-id",
+      "plugin_id": "replace-with-verified-plugin-id",
+      "plugin_version": "1.0.0",
+      "artifact_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bootstrap_uid": 1201,
+      "bootstrap_gid": 1200,
+      "payload_uid": 1202,
+      "payload_gid": 1202
+    }
+  ]
+}
