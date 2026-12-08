@@ -70,6 +70,27 @@ func (r *testRepository) GetSelectedVersion(context.Context, domain.PluginID) (i
 	return r.selected, nil
 }
 
+type testOperationLock struct {
+	acquireErr error
+	releaseErr error
+	calls      *[]string
+}
+
+func (l testOperationLock) Acquire(context.Context) (func() error, error) {
+	if l.calls != nil {
+		*l.calls = append(*l.calls, "lock")
+	}
+	if l.acquireErr != nil {
+		return nil, l.acquireErr
+	}
+	return func() error {
+		if l.calls != nil {
+			*l.calls = append(*l.calls, "unlock")
+		}
+		return l.releaseErr
+	}, nil
+}
+
 type testIDs struct{}
 
 func (testIDs) NewOperationID(context.Context) (installation.OperationID, error) {
@@ -259,5 +280,54 @@ func TestInstallVerifiesArtifactBeforeExtraction(t *testing.T) {
 	}
 	if len(order) != 3 || order[0] != "verify" || order[1] != "extract" || order[2] != "verify" {
 		t.Fatalf("expected verification, extraction, then verification again, got %#v", order)
+	}
+}
+
+func TestInstallAcquiresConfiguredCrossProcessOperationLock(t *testing.T) {
+	repo := &testRepository{selectedErr: installation.ErrVersionNotFound}
+	plugin := validPlugin()
+	calls := []string{}
+	lock := testOperationLock{calls: &calls}
+	service, err := NewService(
+		repo, testIDs{}, testOperationStorage{}, testAcquirer{},
+		testInspector{pkg: installation.InspectedPackage{Manifest: plugin.Manifest}},
+		testExtractor{}, testVerifier{result: installation.VerifiedArtifact{
+			FinalArtifactPath: "installed/example.plugin/1.2.0",
+			DigestAlgorithm: "SHA-256", DigestValue: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			VerificationPolicy: "policy-v1", ManifestJSON: `{"plugin":"opaque"}`,
+		}}, testPromoter{}, lock,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Install(context.Background(), Request{
+		PluginID: plugin.ID, Version: "1.2.0", SourceReference: "release:1.2.0", Kind: installation.KindInstall,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 2 || calls[0] != "lock" || calls[1] != "unlock" {
+		t.Fatalf("operation lock calls=%v, want lock then unlock", calls)
+	}
+}
+
+func TestInstallDoesNotBeginWhenOperationLockCannotBeAcquired(t *testing.T) {
+	repo := &testRepository{selectedErr: installation.ErrVersionNotFound}
+	plugin := validPlugin()
+	service, err := NewService(
+		repo, testIDs{}, testOperationStorage{}, testAcquirer{},
+		testInspector{pkg: installation.InspectedPackage{Manifest: plugin.Manifest}},
+		testExtractor{}, testVerifier{}, testPromoter{},
+		testOperationLock{acquireErr: errors.New("installer is busy")},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Install(context.Background(), Request{
+		PluginID: plugin.ID, Version: "1.2.0", SourceReference: "release:1.2.0", Kind: installation.KindInstall,
+	}); err == nil {
+		t.Fatal("expected lock acquisition failure")
+	}
+	if repo.operation.OperationID != "" {
+		t.Fatal("installation journal began despite lock acquisition failure")
 	}
 }
