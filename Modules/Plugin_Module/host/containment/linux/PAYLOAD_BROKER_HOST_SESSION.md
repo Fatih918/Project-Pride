@@ -64,9 +64,12 @@ entry point. The older `Pride_prototype` repository contains a Windows
 service/desktop prototype that starts a Python Brain; it is not the current
 Go Plugin Host and must not be wired into this Linux cgroup flow.
 
-The application-level Host still must:
+The application-level Host must:
 - create the publisher and provisioner from trusted installation configuration;
-- construct and start `PayloadBrokerHostRuntime` before Plugin subsystem exposure;
+- construct `PayloadBrokerHostRuntime` and pass it to
+  `startup.InitializeSystemdHostWithPayloadBrokerRuntime`; that startup entry
+  point starts the broker session after placement and all recovery/reconciliation
+  but before constructing or returning Plugin discovery;
 - use that same runtime adapter for process preparation and launch-boundary resolution;
 - configure it as the cleanup coordinator's binding-state publisher alongside the platform revoker; and
 - keep activation deny-by-default until the Bootstrap and payload launch boundary is implemented and validated.
@@ -74,3 +77,23 @@ The application-level Host still must:
 This PR does not implement the application-level Host executable, installer
 account provisioning, owner-death cleanup, Bootstrap cgroup management, or
 payload launch-before-execution. It does not authorize Plugin activation.
+
+
+## Startup integration
+
+Use `startup.InitializeSystemdHostWithPayloadBrokerRuntime` for Linux
+systemd-service deployments. Its enforced order is:
+
+1. Host cgroup placement and controller verification.
+2. Installation recovery.
+3. Lifecycle recovery.
+4. Runtime attachment reconciliation.
+5. Persisted runtime observation/reconciliation.
+6. `PayloadBrokerHostRuntime.Start`, which publishes the fresh empty session
+   and identity snapshot.
+7. Plugin discovery construction and return.
+
+If broker session publication fails, startup returns no discovery service.
+The generic systemd startup entry point remains available for configurations
+that do not enable the payload broker, but it does not provide this session
+authorization guarantee.

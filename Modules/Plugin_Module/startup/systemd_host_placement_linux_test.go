@@ -173,3 +173,74 @@ func TestSystemdStartupHonorsCancellationBeforePlacement(t *testing.T) {
 		t.Fatal("canceled startup must not place Host or expose discovery")
 	}
 }
+
+func TestSystemdStartupPublishesFreshBrokerSessionAfterRecoveryBeforeDiscovery(t *testing.T) {
+	var order []string
+	place := func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+		order = append(order, "placement")
+		return verifiedSystemdPlacement(), nil
+	}
+	installation := recoveryFunc(func(context.Context) error { order = append(order, "installation"); return nil })
+	lifecycle := lifecycleRecoveryFunc(func(context.Context) error { order = append(order, "lifecycle"); return nil })
+	attachments := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "attachments"); return nil })
+	runtime := runtimeReconcilerFunc(func(context.Context) error { order = append(order, "runtime"); return nil })
+	brokerStart := func(context.Context) error { order = append(order, "broker-session"); return nil }
+
+	service, placement, err := initializeSystemdHostWithPayloadBrokerRuntime(
+		context.Background(), installation, lifecycle, attachments, runtime,
+		registry.NewMemoryRepository(), place, brokerStart,
+	)
+	if err != nil {
+		t.Fatalf("initialize systemd Host with broker session: %v", err)
+	}
+	if service == nil || !placement.PlacementVerified || placement.ActivationAuthorized {
+		t.Fatalf("service/placement = %v/%+v", service, placement)
+	}
+	want := []string{"placement", "installation", "lifecycle", "attachments", "runtime", "broker-session"}
+	if !reflect.DeepEqual(order, want) {
+		t.Fatalf("startup order = %#v, want %#v", order, want)
+	}
+}
+
+func TestSystemdStartupFailsClosedWhenFreshBrokerSessionPublicationFails(t *testing.T) {
+	brokerErr := errors.New("broker session file publication failed")
+	var discoveryShouldRemainHidden bool
+	service, placement, err := initializeSystemdHostWithPayloadBrokerRuntime(
+		context.Background(),
+		recoveryFunc(func(context.Context) error { return nil }),
+		lifecycleRecoveryFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return nil }),
+		registry.NewMemoryRepository(),
+		func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+			return verifiedSystemdPlacement(), nil
+		},
+		func(context.Context) error { discoveryShouldRemainHidden = true; return brokerErr },
+	)
+	if !errors.Is(err, brokerErr) {
+		t.Fatalf("startup error = %v, want broker publication failure", err)
+	}
+	if service != nil || placement.PlacementVerified || !discoveryShouldRemainHidden {
+		t.Fatalf("service/placement/start callback = %v/%+v/%v; startup must fail closed", service, placement, discoveryShouldRemainHidden)
+	}
+}
+
+func TestSystemdStartupDoesNotStartBrokerSessionWhenRecoveryFails(t *testing.T) {
+	installationErr := errors.New("installation recovery failed")
+	brokerStarted := false
+	service, _, err := initializeSystemdHostWithPayloadBrokerRuntime(
+		context.Background(),
+		recoveryFunc(func(context.Context) error { return installationErr }),
+		lifecycleRecoveryFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return nil }),
+		runtimeReconcilerFunc(func(context.Context) error { return nil }),
+		registry.NewMemoryRepository(),
+		func(context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+			return verifiedSystemdPlacement(), nil
+		},
+		func(context.Context) error { brokerStarted = true; return nil },
+	)
+	if !errors.Is(err, installationErr) || service != nil || brokerStarted {
+		t.Fatalf("error/service/brokerStarted = %v/%v/%v; expected recovery failure before broker start", err, service, brokerStarted)
+	}
+}
