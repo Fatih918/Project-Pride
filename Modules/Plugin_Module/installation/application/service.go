@@ -105,13 +105,13 @@ func NewService(
 		return nil, ErrMissingPort
 	}
 	return &Service{
-		repository: repository,
-		ids:        ids,
-		storage:    storage,
-		acquirer:   acquirer,
-		inspector:  inspector,
-		extractor:  extractor,
-		verifier:   verifier,
+		repository:    repository,
+		ids:           ids,
+		storage:       storage,
+		acquirer:      acquirer,
+		inspector:     inspector,
+		extractor:     extractor,
+		verifier:      verifier,
 		promoter:      promoter,
 		operationLock: operationLock,
 		now:           func() time.Time { return time.Now().UTC() },
