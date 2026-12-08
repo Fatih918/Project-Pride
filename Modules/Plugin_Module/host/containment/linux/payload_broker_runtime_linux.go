@@ -12,7 +12,10 @@ import (
 	"pride-plugin-module/runtimeprocess"
 )
 
-var ErrPayloadBrokerRuntimeNotStarted = errors.New("payload broker runtime integration is not started")
+var (
+	ErrPayloadBrokerRuntimeNotStarted = errors.New("payload broker runtime integration is not started")
+	ErrPayloadBrokerHostRuntime       = errors.New("payload broker Host runtime integration failed")
+)
 
 // PayloadBrokerHostRuntime composes the Host session publisher with the
 // systemd-service worker preparation path. Start must complete before the
