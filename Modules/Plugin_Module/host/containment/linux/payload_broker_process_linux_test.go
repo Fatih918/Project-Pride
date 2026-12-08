@@ -164,11 +164,11 @@ func TestFilePayloadBrokerIdentityProviderRejectsSocketGIDMismatch(t *testing.T)
 	document := payloadBrokerIdentityFile{
 		Version: 1,
 		Identities: []payloadBrokerIdentityRecord{{
-			InstanceID: binding.Identity.InstanceID,
-			PluginID: string(binding.Identity.Artifact.PluginID),
-			PluginVersion: binding.Identity.Artifact.PluginVersion,
+			InstanceID:     binding.Identity.InstanceID,
+			PluginID:       string(binding.Identity.Artifact.PluginID),
+			PluginVersion:  binding.Identity.Artifact.PluginVersion,
 			ArtifactSHA256: binding.Identity.Artifact.SHA256,
-			BootstrapUID: 1200, BootstrapGID: 1300, BootstrapSocketGID: 1200,
+			BootstrapUID:   1200, BootstrapGID: 1300, BootstrapSocketGID: 1200,
 			PayloadUID: 1201, PayloadGID: 1201,
 		}},
 	}
