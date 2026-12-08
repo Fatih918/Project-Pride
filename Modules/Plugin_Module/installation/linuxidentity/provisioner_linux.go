@@ -82,8 +82,9 @@ func NewProvisioner(runner CommandRunner, assignmentPath string) (*Provisioner, 
 
 // Provision is idempotent. It creates one unprivileged Bootstrap account and
 // one distinct unprivileged Payload account per verified runtime. The
-// Bootstrap account is a member of the shared socket-access group; its
-// private primary GID is deliberately not used as the broker's BootstrapGID.
+// Bootstrap account is a member of the shared socket-access group. Its
+// private primary GID is published for SO_PEERCRED authentication; the shared
+// socket group GID is published separately for broker socket validation.
 // Accounts created before a later failure are retained (never opportunistically
 // deleted); without a published assignment they confer no broker authority.
 func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity) ([]ProvisionedIdentity, error) {
