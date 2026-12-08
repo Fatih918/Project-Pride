@@ -153,3 +153,21 @@ func TestSystemdPayloadBrokerGenerationRemoverPropagatesBackendFailure(t *testin
 		t.Fatalf("backend calls=%d want 1", backend.calls)
 	}
 }
+
+func TestSystemdPayloadBrokerGenerationRemoverRejectsFailedHostWithMainPID(t *testing.T) {
+	binding := ownerDeathTestBinding(CgroupBindingRevoked)
+	snapshot := generationRemoverSnapshot("failed")
+	snapshot.MainPID = 4321
+	reader := &generationRemoverUnitReader{snapshots: []SystemdUnitSnapshot{snapshot}}
+	backend := &generationRemoverBackend{}
+	remover, err := newSystemdPayloadBrokerGenerationRemover(reader, "/sys/fs/cgroup", backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remover.RemoveGeneration(context.Background(), binding); !errors.Is(err, ErrPayloadBrokerGenerationRemoval) {
+		t.Fatalf("expected live MainPID rejection, got %v", err)
+	}
+	if backend.calls != 0 {
+		t.Fatal("failed unit with a live MainPID must not be cleaned")
+	}
+}
