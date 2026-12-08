@@ -4,6 +4,7 @@ package linuxidentity
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -231,7 +232,7 @@ func TestFileBrokerConfigUpdaterAtomicallySetsBootstrapGID(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got brokerConfigDocument
-	if err := jsonUnmarshalStrictTest(data, &got); err != nil {
+	if err := json.Unmarshal(data, &got); err != nil {
 		t.Fatal(err)
 	}
 	if got.BootstrapGID != 4567 || got.HostUnit != "pride-host.service" ||
