@@ -37,16 +37,16 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 	f.calls[key]++
 	switch name {
 	case "getent":
-		if len(args) != 2 { return nil, errors.New("bad getent args") }
-		switch args[0] {
+		if len(args) != 4 || args[0] != "-s" || args[1] != "files" { return nil, errors.New("bad getent args") }
+		switch args[2] {
 		case "group":
-			gid, ok := f.groups[args[1]]
+			gid, ok := f.groups[args[3]]
 			if !ok { return nil, errors.New("group not found") }
-			return []byte(fmt.Sprintf("%s:x:%d:\n", args[1], gid)), nil
+			return []byte(fmt.Sprintf("%s:x:%d:\n", args[3], gid)), nil
 		case "passwd":
-			user, ok := f.users[args[1]]
+			user, ok := f.users[args[3]]
 			if !ok { return nil, errors.New("user not found") }
-			return []byte(fmt.Sprintf("%s:x:%d:%d::%s:%s\n", args[1], user.uid, user.gid, user.home, user.shell)), nil
+			return []byte(fmt.Sprintf("%s:x:%d:%d::%s:%s\n", args[3], user.uid, user.gid, user.home, user.shell)), nil
 		}
 	case "groupadd":
 		if len(args) != 2 { return nil, errors.New("bad groupadd args") }
