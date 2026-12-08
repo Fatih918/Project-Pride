@@ -74,8 +74,8 @@ type payloadBrokerIdentityRecord struct {
 // request. Updates therefore take effect without restarting the privileged
 // broker, and no peer-supplied identity is trusted.
 type FilePayloadBrokerIdentityProvider struct {
-	path         string
-	ownerUID     uint32
+	path               string
+	ownerUID           uint32
 	bootstrapSocketGID uint32
 }
 
