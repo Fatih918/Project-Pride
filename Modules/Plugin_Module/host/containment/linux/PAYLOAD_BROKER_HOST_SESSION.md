@@ -30,6 +30,31 @@ Therefore an old identity entry left on disk after a failed refresh does not
 restore authority for a revoked binding. A newly READY binding is not
 delegated until the corresponding identity snapshot is published.
 
+## Runtime lifecycle composition
+
+`PayloadBrokerHostRuntime` is the Linux systemd-service composition adapter
+that connects the session coordinator to the runtime process lifecycle:
+
+1. Construct it with the broker state publisher, ordinary worker preparation
+   delegate, trusted Bootstrap cgroup resolver, cgroup binding provisioner,
+   systemd Host unit, and resource-limit policy.
+2. Call `Start` before exposing Runtime Start, Bootstrap, or Plugin discovery.
+   The adapter is not usable before the fresh empty session snapshot succeeds.
+3. Pass the same `PayloadBrokerHostRuntime` to the runtime process adapter as
+   its worker preparation, launch-boundary provider, operation-scoped releaser,
+   and launch committer. It injects one session ID into provisioning requests.
+4. Worker preparation returns a launch request only after the READY binding
+   has been projected into the broker identity snapshot. If publication fails,
+   the exact start operation is rolled back and no launch request is returned.
+5. Configure the same object through
+   `RuntimeCleanupCoordinator.SetBindingStatePublisher` alongside the Linux
+   containment binding revoker. Disconnect cleanup then refreshes the broker
+   snapshot after durable revocation and before marking the attachment RELEASED.
+
+If broker-state refresh fails during normal cleanup, the attachment remains
+RELEASING and supervisor ownership is retained for retry. The broker's
+independent durable-binding validation remains the authorization backstop.
+
 ## Integration boundary
 
 This coordinator is a reusable primitive, not a claim that the repository has
@@ -40,14 +65,11 @@ service/desktop prototype that starts a Python Brain; it is not the current
 Go Plugin Host and must not be wired into this Linux cgroup flow.
 
 The application-level Host still must:
-- create the publisher from its trusted installation configuration;
-- call `Start` before Plugin subsystem exposure;
-- retain the returned session object for the Host process lifetime;
-- inject the session into every runtime provisioning request;
-- refresh publication after each successful READY/revoked/removed binding
-  transition; and
-- keep activation deny-by-default until the Bootstrap and payload launch
-  boundary is implemented and validated.
+- create the publisher and provisioner from trusted installation configuration;
+- construct and start `PayloadBrokerHostRuntime` before Plugin subsystem exposure;
+- use that same runtime adapter for process preparation and launch-boundary resolution;
+- configure it as the cleanup coordinator's binding-state publisher alongside the platform revoker; and
+- keep activation deny-by-default until the Bootstrap and payload launch boundary is implemented and validated.
 
 This PR does not implement the application-level Host executable, installer
 account provisioning, owner-death cleanup, Bootstrap cgroup management, or

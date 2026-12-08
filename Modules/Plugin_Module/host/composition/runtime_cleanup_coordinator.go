@@ -28,19 +28,26 @@ type RuntimeCleanupSupervisor interface {
 	Forget(lifecycle.RuntimeIdentity) error
 }
 
+// RuntimeBindingStatePublisher refreshes broker-visible authorization state
+// after the durable platform binding has changed.
+type RuntimeBindingStatePublisher interface {
+	PublishAfterBindingChange(context.Context) error
+}
+
 // RuntimeCleanupCoordinator turns a disconnected authenticated attachment
 // into a durably released attachment. RELEASED requires process reaping,
 // endpoint cleanup, fresh recursive containment emptiness evidence, and (when
 // configured) revocation of the platform containment binding.
 type RuntimeCleanupCoordinator struct {
-	mu             sync.Mutex
-	repository     runtimeattachment.Repository
-	sessions       *BootstrapSessionCoordinator
-	supervisor     RuntimeCleanupSupervisor
-	endpoints      *bootstrapendpoint.Manager
-	containment    runtimeattachment.ContainmentEvidencePort
-	bindingRevoker runtimeattachment.ContainmentBindingRevoker
-	now            func() time.Time
+	mu               sync.Mutex
+	repository       runtimeattachment.Repository
+	sessions         *BootstrapSessionCoordinator
+	supervisor       RuntimeCleanupSupervisor
+	endpoints        *bootstrapendpoint.Manager
+	containment      runtimeattachment.ContainmentEvidencePort
+	bindingRevoker   runtimeattachment.ContainmentBindingRevoker
+	bindingPublisher RuntimeBindingStatePublisher
+	now              func() time.Time
 }
 
 func NewRuntimeCleanupCoordinator(
@@ -76,6 +83,19 @@ func (c *RuntimeCleanupCoordinator) SetContainmentBindingRevoker(revoker runtime
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.bindingRevoker = revoker
+	return nil
+}
+
+// SetBindingStatePublisher installs the broker-state publisher. When a
+// binding revoker is configured, this publisher should be configured as well
+// so broker-visible identities are refreshed after revocation.
+func (c *RuntimeCleanupCoordinator) SetBindingStatePublisher(publisher RuntimeBindingStatePublisher) error {
+	if c == nil || publisher == nil {
+		return runtimeattachment.ErrInvalidRecord
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bindingPublisher = publisher
 	return nil
 }
 
@@ -170,6 +190,11 @@ func (c *RuntimeCleanupCoordinator) DisconnectAndCleanup(
 	if c.bindingRevoker != nil {
 		if err := c.bindingRevoker.RevokeAfterContainmentEmpty(ctx, current); err != nil {
 			return false, err
+		}
+		if c.bindingPublisher != nil {
+			if err := c.bindingPublisher.PublishAfterBindingChange(ctx); err != nil {
+				return false, err
+			}
 		}
 	}
 
