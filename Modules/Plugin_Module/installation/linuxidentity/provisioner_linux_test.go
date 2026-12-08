@@ -169,7 +169,7 @@ func TestProvisionerCreatesDistinctBootstrapAndPayloadAccounts(t *testing.T) {
 	if err := json.Unmarshal(written, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Version != 1 || len(document.Identities) != 2 ||
+	if document.Version != 2 || len(document.Identities) != 2 ||
 		document.Identities[0].BootstrapUID != identities[0].BootstrapUID ||
 		document.Identities[1].PayloadUID != identities[1].PayloadUID {
 		t.Fatalf("assignment document=%+v", document)
