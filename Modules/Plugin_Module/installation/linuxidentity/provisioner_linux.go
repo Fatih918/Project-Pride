@@ -156,7 +156,7 @@ func (p *Provisioner) ensureGroup(ctx context.Context, name string) (uint32, err
 		if _, addErr := p.runner.Run(ctx, "groupadd", "--system", name); addErr != nil {
 			return 0, errors.Join(ErrProvisioning, addErr)
 		}
-		output, err = p.runner.Run(ctx, "getent", "group", name)
+		output, err = p.runner.Run(ctx, "getent", "-s", "files", "group", name)
 	}
 	if err != nil {
 		return 0, errors.Join(ErrProvisioning, err)
@@ -184,7 +184,7 @@ func (p *Provisioner) ensureUser(ctx context.Context, name string, bootstrap boo
 		if _, addErr := p.runner.Run(ctx, "useradd", args...); addErr != nil {
 			return account{}, errors.Join(ErrProvisioning, addErr)
 		}
-		output, err = p.runner.Run(ctx, "getent", "passwd", name)
+		output, err = p.runner.Run(ctx, "getent", "-s", "files", "passwd", name)
 	}
 	if err != nil {
 		return account{}, errors.Join(ErrProvisioning, err)
