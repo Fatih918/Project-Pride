@@ -54,6 +54,9 @@ func listLatestCgroupBindings(ctx context.Context, db *sql.DB) ([]CgroupBinding,
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate latest Host cgroup bindings: %w", err)
 	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close latest Host cgroup binding rows: %w", err)
+	}
 	bindings := make([]CgroupBinding, 0, len(instanceIDs))
 	for _, instanceID := range instanceIDs {
 		binding, err := getLatestCgroupBinding(ctx, db, instanceID)
