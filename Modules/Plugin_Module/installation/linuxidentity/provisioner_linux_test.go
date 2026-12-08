@@ -12,17 +12,17 @@ import (
 )
 
 type fakeAccount struct {
-	uid, gid uint32
+	uid, gid    uint32
 	home, shell string
-	groups []string
+	groups      []string
 }
 
 type fakeCommandRunner struct {
-	groups map[string]uint32
-	users map[string]fakeAccount
+	groups  map[string]uint32
+	users   map[string]fakeAccount
 	nextUID uint32
 	nextGID uint32
-	calls map[string]int
+	calls   map[string]int
 }
 
 func newFakeCommandRunner() *fakeCommandRunner {
@@ -37,24 +37,34 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 	f.calls[key]++
 	switch name {
 	case "getent":
-		if len(args) != 4 || args[0] != "-s" || args[1] != "files" { return nil, errors.New("bad getent args") }
+		if len(args) != 4 || args[0] != "-s" || args[1] != "files" {
+			return nil, errors.New("bad getent args")
+		}
 		switch args[2] {
 		case "group":
 			gid, ok := f.groups[args[3]]
-			if !ok { return nil, errors.New("group not found") }
+			if !ok {
+				return nil, errors.New("group not found")
+			}
 			return []byte(fmt.Sprintf("%s:x:%d:\n", args[3], gid)), nil
 		case "passwd":
 			user, ok := f.users[args[3]]
-			if !ok { return nil, errors.New("user not found") }
+			if !ok {
+				return nil, errors.New("user not found")
+			}
 			return []byte(fmt.Sprintf("%s:x:%d:%d::%s:%s\n", args[3], user.uid, user.gid, user.home, user.shell)), nil
 		}
 	case "groupadd":
-		if len(args) != 2 { return nil, errors.New("bad groupadd args") }
+		if len(args) != 2 {
+			return nil, errors.New("bad groupadd args")
+		}
 		f.groups[args[1]] = f.nextGID
 		f.nextGID++
 		return nil, nil
 	case "useradd":
-		if len(args) < 2 { return nil, errors.New("bad useradd args") }
+		if len(args) < 2 {
+			return nil, errors.New("bad useradd args")
+		}
 		username := args[len(args)-1]
 		gid := f.nextGID
 		f.nextGID++
@@ -70,9 +80,13 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 		f.users[username] = fakeAccount{uid: uid, gid: gid, home: defaultHome, shell: defaultNoLoginShell, groups: groups}
 		return nil, nil
 	case "id":
-		if len(args) != 2 || args[0] != "-nG" { return nil, errors.New("bad id args") }
+		if len(args) != 2 || args[0] != "-nG" {
+			return nil, errors.New("bad id args")
+		}
 		user, ok := f.users[args[1]]
-		if !ok { return nil, errors.New("user not found") }
+		if !ok {
+				return nil, errors.New("user not found")
+			}
 		return []byte(strings.Join(user.groups, " ") + "\n"), nil
 	}
 	return nil, fmt.Errorf("unexpected command: %s", key)
@@ -90,7 +104,9 @@ func TestProvisionerCreatesDistinctBootstrapAndPayloadAccounts(t *testing.T) {
 	var writtenPath string
 	var written []byte
 	provisioner, err := NewProvisioner(runner, "/etc/pride/payload-broker-identity-assignments.json")
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	provisioner.writeAssignment = func(path string, data []byte) error {
 		writtenPath = path
 		written = append([]byte(nil), data...)
@@ -98,8 +114,12 @@ func TestProvisionerCreatesDistinctBootstrapAndPayloadAccounts(t *testing.T) {
 	}
 
 	identities, err := provisioner.Provision(context.Background(), validRuntimeIdentities())
-	if err != nil { t.Fatal(err) }
-	if len(identities) != 2 { t.Fatalf("identities=%d, want 2", len(identities)) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(identities) != 2 {
+		t.Fatalf("identities=%d, want 2", len(identities))
+	}
 	if identities[0].BootstrapUID == identities[0].PayloadUID ||
 		identities[0].BootstrapUID == identities[1].BootstrapUID ||
 		identities[0].PayloadUID == identities[1].PayloadUID {
@@ -130,12 +150,20 @@ func TestProvisionerIsIdempotentForExistingAccounts(t *testing.T) {
 	provisioner, _ := NewProvisioner(runner, "/etc/pride/assignments.json")
 	provisioner.writeAssignment = func(string, []byte) error { return nil }
 	first, err := provisioner.Provision(context.Background(), validRuntimeIdentities())
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	second, err := provisioner.Provision(context.Background(), validRuntimeIdentities())
-	if err != nil { t.Fatal(err) }
-	if len(first) != len(second) { t.Fatalf("first/second=%d/%d", len(first), len(second)) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != len(second) {
+		t.Fatalf("first/second=%d/%d", len(first), len(second))
+	}
 	for i := range first {
-		if first[i] != second[i] { t.Fatalf("identity %d changed: %+v != %+v", i, first[i], second[i]) }
+		if first[i] != second[i] {
+			t.Fatalf("identity %d changed: %+v != %+v", i, first[i], second[i])
+		}
 	}
 	for command, count := range runner.calls {
 		if strings.HasPrefix(command, "useradd ") && count != 1 {
@@ -147,8 +175,8 @@ func TestProvisionerIsIdempotentForExistingAccounts(t *testing.T) {
 func TestProvisionerRejectsInvalidOrDuplicateRuntimeIdentity(t *testing.T) {
 	cases := map[string][]RuntimeIdentity{
 		"duplicate instance": {validRuntimeIdentities()[0], validRuntimeIdentities()[0]},
-		"invalid digest": {{InstanceID: "runtime", PluginID: "plugin", PluginVersion: "1.0.0", ArtifactSHA256: "not-a-digest"}},
-		"missing plugin": {{InstanceID: "runtime", PluginVersion: "1.0.0", ArtifactSHA256: strings.Repeat("a", 64)}},
+		"invalid digest":     {{InstanceID: "runtime", PluginID: "plugin", PluginVersion: "1.0.0", ArtifactSHA256: "not-a-digest"}},
+		"missing plugin":     {{InstanceID: "runtime", PluginVersion: "1.0.0", ArtifactSHA256: strings.Repeat("a", 64)}},
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -190,7 +218,9 @@ func TestProvisionerDoesNotPublishAssignmentsWhenAccountProvisioningFails(t *tes
 	if _, err := provisioner.Provision(context.Background(), validRuntimeIdentities()); !errors.Is(err, ErrProvisioning) {
 		t.Fatalf("Provision() error=%v, want account provisioning failure", err)
 	}
-	if writes != 0 { t.Fatalf("assignment writes=%d, want 0", writes) }
+	if writes != 0 {
+		t.Fatalf("assignment writes=%d, want 0", writes)
+	}
 }
 
 func TestWriteRootOwnedAssignmentFileUsesAtomicRootOnlyPermissions(t *testing.T) {
