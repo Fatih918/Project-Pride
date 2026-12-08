@@ -322,6 +322,25 @@ func TestPayloadBrokerRejectsMismatchedPeerUIDGID(t *testing.T) {
 	}
 }
 
+func TestPayloadBrokerAuthenticatesBootstrapPrimaryGIDFromSOPEERCRED(t *testing.T) {
+	runtime := matchingPayloadBrokerRuntime()
+	runtime.BootstrapGID++
+	resolver := &payloadBrokerResolverStub{runtime: runtime}
+	operations := &payloadBrokerOperationsStub{}
+	broker, err := NewPayloadDelegationBroker(resolver, operations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(validPayloadBrokerRequest())
+	response, serveErr := exchangePayloadBrokerRequest(t, broker, string(encoded))
+	if !errors.Is(serveErr, ErrPayloadBrokerPeer) || response.OK {
+		t.Fatalf("response=%+v ServeConn()=%v, want primary-GID peer rejection", response, serveErr)
+	}
+	if operations.created != 0 || operations.killed != 0 {
+		t.Fatalf("wrong primary GID reached privileged operations: %+v", operations)
+	}
+}
+
 func TestPayloadBrokerExecutesOnlyRequestedFixedOperation(t *testing.T) {
 	request := validPayloadBrokerRequest()
 	request.Action = PayloadBrokerKillPayload
