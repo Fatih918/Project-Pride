@@ -70,9 +70,9 @@ func InitializeSystemdHostWithPayloadBrokerRuntime(
 // InitializeSystemdHostWithPayloadBrokerInstallation is the complete Linux
 // systemd startup entry point when per-runtime OS identity provisioning is
 // enabled. It reconciles installation/lifecycle/attachment/runtime state,
- // provisions Bootstrap and Payload identities from the verified persisted
+// provisions Bootstrap and Payload identities from the verified persisted
 // runtime inventory, and only then publishes the fresh broker Host session.
- // Discovery is not exposed if any stage fails.
+// Discovery is not exposed if any stage fails.
 func InitializeSystemdHostWithPayloadBrokerInstallation(
 	ctx context.Context,
 	reader containmentlinux.SystemdUnitReader,
