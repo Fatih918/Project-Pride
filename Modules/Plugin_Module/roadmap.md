@@ -2,7 +2,7 @@
 
 > **Purpose:** Track the work required to complete the PRIDE Plugin Module foundation, from trusted installation through managed and isolated Plugin runtime execution.
 >
-> **Last reviewed:** 2026-12-03  
+> **Last reviewed:** 2026-12-08  
 > **Scope:** Plugin Module, its Host Runtime boundary, Bootstrap Protocol, and the integration points required by the Plugin SDK and PRIDE Core.
 
 This is an execution roadmap, not a claim that the Plugin Module is production-ready. Update the checkboxes and status whenever a milestone or acceptance gate changes. A design/ADR being complete does not mean its implementation is complete.
@@ -16,13 +16,18 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 
 ## Current position
 
-**Current milestone: M4 — Bootstrap Protocol v2 transport and connection integration.**
+**Current milestone: M5 — OS-enforced runtime and payload containment.**
 
-- M1 and M2 foundations are implemented.
-- M3 process, IPC, supervision, and persistence foundations are substantially implemented; final Host composition and recovery integration remain.
-- M4 handshake, session sequencing, framed transport, typed dispatcher, and connection failure-path tests are merged. PR #165 adds a generation-safe Host Bootstrap connection owner; full attachment/connection composition remains.
-- M5 containment has architecture decisions, but platform enforcement implementations and adversarial verification remain.
-- M6 end-to-end integration and SDK-to-runtime verification remain.
+- M1 and M2 foundations are implemented for their stated scope.
+- M3 lifecycle, process, IPC, supervision, persistence, and runtime attachment foundations are substantially implemented. Final Host composition and cross-platform startup reattachment verification remain.
+- M4 Bootstrap Protocol v2 framing, handshake, session sequencing, typed dispatch, and connection-owner primitives are merged. Full Host composition and end-to-end adversarial connection lifecycle tests remain.
+- M5 Linux systemd-service containment has progressed from architecture into concrete provisioning, Host placement, delegated controller enablement, generation-scoped cgroups, worker preparation, authenticated payload delegation, independent broker lifecycle, Host authorization-state publication, and owner-death recovery.
+- PR #233 is merged. It adds the concrete Linux systemd owner-death generation remover, recovery-only SQLite state adapter, root recovery process, and required systemd oneshot ordering before Host startup.
+- The selected Linux privilege model is **root Host with unprivileged, per-runtime Bootstrap and Payload identities**. Root is reserved for trusted platform processes; it does not imply that Plugin code runs as root.
+- Linux installer integration and real systemd+cgroup v2 smoke/E2E validation remain. Desktop-mode recovery, Windows containment, and macOS native payload containment are not complete.
+- M6 full Host/runtime composition and end-to-end lifecycle integration remain.
+
+The merged Linux work is a set of concrete primitives and a systemd-service recovery path; it is not yet proof that the complete installer-to-runtime workflow is operational or that all platforms are supported.
 
 ## Milestone overview
 
@@ -30,10 +35,10 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 |---|---|---|
 | M1 | Plugin domain, registry, discovery, installation, trust, and recovery | Done |
 | M2 | Capability contracts, schemas, catalog, and dependency evaluation | Done |
-| M3 | Lifecycle persistence, worker process, IPC, supervision, and runtime attachment foundations | In progress — integration gaps remain |
-| M4 | Bootstrap Protocol v2 handshake, session, framing, and connection | In progress — dispatcher and Host integration remain |
-| M5 | OS-enforced runtime and payload containment | Pending implementation |
-| M6 | Host composition, startup reattachment, end-to-end and SDK integration | Pending |
+| M3 | Lifecycle persistence, worker process, IPC, supervision, and runtime attachment foundations | In progress — final Host composition and cross-platform reattachment verification remain |
+| M4 | Bootstrap Protocol v2 handshake, session, framing, and connection | In progress — Host composition and end-to-end adversarial lifecycle tests remain |
+| M5 | OS-enforced runtime and payload containment, including Linux owner-death recovery | In progress — Linux systemd-service path implemented; installer/E2E and other platforms remain |
+| M6 | Host composition, startup reattachment, end-to-end and SDK integration | Pending integration |
 
 ---
 
@@ -160,33 +165,69 @@ This is an execution roadmap, not a claim that the Plugin Module is production-r
 
 ## M5 — OS-enforced runtime and payload containment
 
-**Goal:** The Host runtime and Plugin payload occupy independently controllable containment boundaries. A Bootstrap failure must not prevent the Host from terminating the entire runtime; Bootstrap must be able to terminate its payload boundary without terminating itself.
+**Goal:** The Host runtime and Plugin payload occupy independently controllable containment boundaries. A Bootstrap failure must not prevent the Host from terminating the entire runtime; Bootstrap must be able to terminate its payload boundary without terminating itself. A Host crash must not leave an authorized or running orphan generation.
 
-### Work
+### Linux systemd-service implementation
 
 - [x] Define the two-boundary containment contract.
 - [x] Review Linux cgroup v2 containment architecture.
+- [x] Implement durable Host-owned cgroup binding records and generation-aware resolution.
+- [x] Implement Linux cgroup v2 launch boundary using CLONE_INTO_CGROUP; verify attachment before accepting the process.
+- [x] Implement binding revocation during runtime cleanup and Host restart recovery.
+- [x] Coordinate cgroup provisioning, verification, and durable binding publication.
+- [x] Verify exact active delegated systemd unit, required controllers, service-root membership, and Host placement prerequisites.
+- [x] Provision and verify the fixed host-control cgroup before Host placement.
+- [x] Place the Host inside host-control before Plugin recovery/discovery.
+- [x] Enable and read back delegated cpu, memory, pids, and io controllers.
+- [x] Provision generation-scoped runtime cgroups and resource limits.
+- [x] Gate worker preparation on verified systemd cgroup provisioning.
+- [x] Add peer-authenticated payload delegation broker using kernel SO_PEERCRED.
+- [x] Add filesystem Unix-socket lifecycle and independent systemd broker service.
+- [x] Publish fresh Host session identity and exact current runtime identity assignments for broker authorization.
+- [x] Provision isolated per-runtime Bootstrap and Payload OS accounts; keep their identities unprivileged and distinct.
+- [x] Coordinate account/broker configuration reconciliation under the installation operation lock.
+- [x] Require a fresh payload-broker Host session after startup recovery and before Plugin discovery.
+- [x] Add owner-death recovery coordinator with revoke-before-cleanup and retryable failure semantics.
+- [x] Implement concrete generation-scoped cgroup v2 removal, recursive emptiness verification, and recovery-only SQLite state updates without schema migration.
+- [x] Add root-owned recovery process and systemd oneshot ordering before pride-host.service; require Host MainPID=0 and inactive/failed state before cleanup — [PR #233](https://github.com/Fatih918/Project-Pride/pull/233).
+- [x] Adopt the Linux privilege decision: Host and trusted platform services run as root; Plugin Bootstrap and Payload processes remain unprivileged.
+- [ ] Integrate installer provisioning for recovery binary/unit/config, root-owned storage, database schema v2, broker config, assignment file, OS accounts/groups, and Host drop-in/dependencies.
+- [ ] Verify Host and recovery process use the exact same persistent recovery-lock path and storage root in the installed deployment.
+- [ ] Run Linux systemd+cgroup v2 integration smoke tests on a real supported Linux environment.
+- [ ] Run crash/restart E2E: Host crash → systemd process termination → authority revoke → cgroup.kill → recursive empty proof → generation removal → REMOVED → Host startup.
+- [ ] Validate failure/retry behavior for interrupted recovery, unavailable systemd, stale bindings, DB errors, and cgroup removal errors.
+- [ ] Verify first-install, upgrade, rollback, and uninstall ordering; do not enable Host startup dependency before schema v2 and recovery prerequisites are installed.
+
+### Other platform containment
+
 - [x] Review Windows nested Job Object containment architecture.
 - [x] Review macOS feasibility and document current limitations.
-- [ ] Implement Linux Host-owned outer runtime boundary and Bootstrap-owned inner payload boundary.
-- [ ] Prove race-free placement before untrusted payload code executes.
-- [ ] Implement required cgroup ownership/delegation and cleanup behavior.
 - [ ] Implement Windows outer and inner nested Job Object boundaries.
-- [ ] Verify kill-on-close, no-breakaway behavior, effective limits, handle isolation, and supported OS build requirements.
-- [ ] Complete adversarial containment tests for supported platforms.
+- [ ] Verify Windows kill-on-close, no-breakaway behavior, effective limits, handle isolation, and supported OS build requirements.
+- [ ] Complete Windows adversarial containment and lifecycle/cleanup tests.
+- [ ] Define and implement a supported macOS containment mechanism, or explicitly keep native payload activation disabled.
+- [ ] Complete cross-platform conformance tests against the shared containment contract.
 - [ ] Define the initial supported platform profile and explicitly reject unsupported activation paths.
-- [ ] Keep native macOS payload activation disabled unless a supported, independently owned containment primitive is proven.
+
+### Security and activation boundary
+
+- [x] Keep normal payload-broker authorization separate from owner-death recovery; normal requests still require the exact active Host session.
+- [x] Keep activation deny-by-default; provisioning cgroups or publishing broker identity state does not itself authorize Plugin execution.
+- [ ] Prove race-free payload placement before any untrusted payload code executes across each supported platform.
+- [ ] Verify that Host root privilege never propagates to Plugin Bootstrap or Payload identities.
+- [ ] Prove resource limits, process termination, and authority restrictions through kernel-observed evidence rather than configuration-only assertions.
 
 ### Exit criteria
 
 - Untrusted payload code cannot execute before assignment to its required inner boundary.
 - Host can terminate the complete runtime tree independently of Bootstrap cooperation.
 - Bootstrap can terminate the payload boundary independently.
+- Host crash recovery revokes authority before cleanup and records REMOVED only after kernel-observed termination, recursive emptiness, and successful cgroup removal.
+- Recovery and Host startup serialize through the same trusted lock and storage configuration.
 - Resource limits and authority restrictions are enforced, not merely documented.
-- Failure to establish or verify containment prevents activation.
-- Each supported platform passes adversarial tests; unsupported platforms fail closed.
+- Each supported platform passes adversarial and lifecycle tests; unsupported platforms fail closed.
 
-**Status: Pending implementation.** Architecture decisions are not platform activation approval. Linux and Windows still require implementation and proof; macOS remains unsupported for native payload activation under the reviewed design.
+**Status: In progress.** Linux systemd-service primitives and concrete owner-death recovery are merged through PR #233. The installer and real-environment E2E path are not yet proven. Desktop-mode recovery, Windows containment, and macOS native payload containment remain incomplete. A green unit-test suite does not establish deployment readiness or production support.
 
 ## M6 — Host composition and end-to-end integration
 
@@ -235,11 +276,12 @@ These items should be tracked after M1–M6 acceptance or as separate release-re
 
 ## Dependency order and working rules
 
-1. Build the Bootstrap dispatcher on top of the merged framed session transport.
-2. Integrate dispatcher and lifecycle coordination into Host composition.
-3. Implement and prove platform containment before enabling payload activation.
-4. Complete startup reattachment and end-to-end lifecycle verification.
-5. Verify SDK integration against the final Module/Host contracts.
+1. Complete Linux installer provisioning and verify the shared root-owned storage/lock configuration.
+2. Run Linux systemd+cgroup v2 owner-death recovery smoke and crash/restart E2E tests.
+3. Implement and prove Windows containment; define the supported macOS activation boundary.
+4. Complete Bootstrap dispatcher, attachment persistence, and lifecycle integration in Host composition.
+5. Complete cross-platform startup reattachment and end-to-end lifecycle verification.
+6. Verify SDK integration against the final Module/Host contracts.
 
 Working rules:
 
