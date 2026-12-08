@@ -257,6 +257,49 @@ func TestWriteRootOwnedAssignmentFileUsesAtomicRootOnlyPermissions(t *testing.T)
 	}
 }
 
+func TestProvisionerRejectsUnexpectedSupplementaryGroups(t *testing.T) {
+	cases := []struct {
+		name             string
+		account          string
+		group            string
+		addToSocketGroup bool
+	}{
+		{name: "bootstrap extra privileged group", account: "bootstrap", group: "wheel"},
+		{name: "payload extra group", account: "payload", group: "video"},
+		{name: "payload socket group membership", account: "payload", group: defaultBootstrapGroup, addToSocketGroup: true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			runner := newFakeCommandRunner()
+			provisioner, _ := NewProvisioner(runner, "/etc/pride/assignments.json")
+			writes := 0
+			provisioner.writeAssignment = func(string, []byte) error { writes++; return nil }
+			if _, err := provisioner.Provision(context.Background(), validRuntimeIdentities()); err != nil {
+				t.Fatal(err)
+			}
+
+			bootstrapName, payloadName := accountNames("runtime-one")
+			username := bootstrapName
+			if testCase.account == "payload" {
+				username = payloadName
+			}
+			user := runner.users[username]
+			user.groups = append(user.groups, testCase.group)
+			runner.users[username] = user
+			if testCase.addToSocketGroup {
+				runner.groupMembers[defaultBootstrapGroup] = append(runner.groupMembers[defaultBootstrapGroup], username)
+			}
+
+			if _, err := provisioner.Provision(context.Background(), validRuntimeIdentities()); !errors.Is(err, ErrProvisioning) {
+				t.Fatalf("Provision() error=%v, want unexpected supplementary group rejection", err)
+			}
+			if writes != 1 {
+				t.Fatalf("assignment writes=%d, want only the initial successful publication", writes)
+			}
+		})
+	}
+}
+
 func TestProvisionerRejectsUnexpectedSocketGroupMembers(t *testing.T) {
 	runner := newFakeCommandRunner()
 	runner.groups[defaultBootstrapGroup] = 1500

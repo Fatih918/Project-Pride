@@ -234,11 +234,16 @@ func (p *Provisioner) ensureUser(ctx context.Context, name string, bootstrap boo
 	if len(groupFields) != 4 || groupFields[0] != name || groupFields[2] != fields[3] {
 		return account{}, ErrProvisioning
 	}
+	groups, groupErr := p.runner.Run(ctx, "id", "-nG", name)
+	if groupErr != nil {
+		return account{}, errors.Join(ErrProvisioning, groupErr)
+	}
+	expectedGroups := []string{name}
 	if bootstrap {
-		groups, groupErr := p.runner.Run(ctx, "id", "-nG", name)
-		if groupErr != nil || !containsWord(string(groups), p.bootstrapGroup) {
-			return account{}, errors.Join(ErrProvisioning, groupErr)
-		}
+		expectedGroups = append(expectedGroups, p.bootstrapGroup)
+	}
+	if !hasExactWords(string(groups), expectedGroups) {
+		return account{}, fmt.Errorf("%w: account %q has unexpected supplementary group membership", ErrProvisioning, name)
 	}
 	return account{uid: uint32(uid), gid: uint32(gid)}, nil
 }
@@ -279,13 +284,28 @@ func accountNames(instanceID string) (string, string) {
 	return "pride-b-" + suffix, "pride-p-" + suffix
 }
 
-func containsWord(value, expected string) bool {
-	for _, item := range strings.Fields(value) {
-		if item == expected {
-			return true
-		}
+func hasExactWords(value string, expected []string) bool {
+	actual := strings.Fields(value)
+	if len(actual) != len(expected) {
+		return false
 	}
-	return false
+	set := make(map[string]struct{}, len(expected))
+	for _, item := range expected {
+		if item == "" {
+			return false
+		}
+		if _, exists := set[item]; exists {
+			return false
+		}
+		set[item] = struct{}{}
+	}
+	for _, item := range actual {
+		if _, exists := set[item]; !exists {
+			return false
+		}
+		delete(set, item)
+	}
+	return len(set) == 0
 }
 
 func absoluteCleanPath(value string) bool {

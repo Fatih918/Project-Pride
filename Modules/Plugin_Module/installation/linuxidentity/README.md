@@ -36,7 +36,10 @@ bindings into the broker's separate identity snapshot.
 
 - Existing accounts are accepted only when their local passwd records match
   the expected no-login shell and `/nonexistent` home, their private primary
-  group matches, and Bootstrap supplementary membership is correct.
+  group matches, and their complete supplementary group set is exact:
+  Bootstrap may have only its private primary group plus
+  `pride-bootstrap`; Payload may have only its private primary group. Extra
+  groups, including privileged groups such as `sudo` or `wheel`, are rejected.
 - Local NSS `files` records are used for account/group lookup; remote LDAP or
   other NSS identities are not accepted as installer-created accounts.
 - Provisioning is serialized within one Provisioner instance and is
