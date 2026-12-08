@@ -259,9 +259,9 @@ func TestWriteRootOwnedAssignmentFileUsesAtomicRootOnlyPermissions(t *testing.T)
 
 func TestProvisionerRejectsUnexpectedSupplementaryGroups(t *testing.T) {
 	cases := []struct {
-		name     string
-		account  string
-		group    string
+		name             string
+		account          string
+		group            string
 		addToSocketGroup bool
 	}{
 		{name: "bootstrap extra privileged group", account: "bootstrap", group: "wheel"},
