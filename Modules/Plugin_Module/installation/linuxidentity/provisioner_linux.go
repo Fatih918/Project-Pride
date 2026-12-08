@@ -153,7 +153,6 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 	return result, nil
 }
 
-
 func (p *Provisioner) BootstrapGroupGID() (uint32, error) {
 	if p == nil {
 		return 0, ErrProvisioning
