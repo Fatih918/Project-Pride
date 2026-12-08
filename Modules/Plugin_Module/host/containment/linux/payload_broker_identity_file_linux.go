@@ -94,7 +94,7 @@ func (p *FilePayloadBrokerIdentityProvider) ResolvePayloadBrokerIdentity(ctx con
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	var document payloadBrokerIdentityFile
-	if err := decoder.Decode(&document); err != nil || document.Version != 1 || len(document.Identities) == 0 {
+	if err := decoder.Decode(&document); err != nil || document.Version != 1 {
 		return PayloadBrokerIdentity{}, errors.Join(ErrPayloadBrokerTrustedFile, err)
 	}
 	var trailing any

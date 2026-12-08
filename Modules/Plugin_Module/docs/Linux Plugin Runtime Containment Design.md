@@ -219,3 +219,40 @@ Linux activation remains disabled until:
 ## 12. Payload delegation feasibility review
 
 The follow-up review is recorded in [Linux Payload Delegation Feasibility Review](Linux%20Payload%20Delegation%20Feasibility%20Review.md). It confirms that the current runtime directory topology is not proof of a Bootstrap/payload authority boundary. Ownership and common-ancestor migration permissions, distinct identities, namespace restrictions, and independent owner-death cleanup remain unproven. No payload delegation implementation or activation is approved by that review.
+
+
+## 13. Host publication of broker authorization state
+
+The Linux Host now has a concrete publication primitive in
+`host/containment/linux/payload_broker_host_state_linux.go`.
+
+- A Host process creates one unpredictable session identifier with
+  `NewPayloadBrokerHostSessionID`. The exact identifier must be supplied to
+  every runtime cgroup provisioning request created during that Host session.
+- Installer-provisioned numeric UID/GID assignments are input from a separate
+  root-owned, mode-0600 assignment file. The example is
+  `deploy/systemd/payload-broker-identity-assignments.example.json`. These
+  values are not inferred from Plugin metadata and this component does not
+  allocate operating-system users or groups.
+- The publisher lists the latest durable cgroup binding for each runtime and
+  emits only exact artifact-matching, READY, non-removed
+  `systemd-service` bindings whose `HostSessionID` matches the current
+  Host session. A READY binding without an exact identity assignment aborts
+  publication.
+- The generated identity snapshot and session file are written through
+  descriptor-relative, no-follow directory traversal and atomic same-directory
+  replacement. Files are mode 0600; file and parent directory are fsynced.
+  The identity snapshot is replaced before the session file, so the new
+  session identifier is not exposed before its corresponding snapshot exists.
+- An empty identity snapshot is valid and denies every runtime identity. A
+  revoked, removed, desktop, stale-session, or otherwise non-READY binding is
+  never published.
+
+This is a publication primitive, not yet a complete installer or Runtime Start
+integration. The Host composition must create the session ID before runtime
+provisioning, pass it to all provisioning requests, and invoke publication
+after recovery/reconciliation and after every durable binding/identity change.
+The installer must provision the assignment file and its UID/GID values from
+trusted OS account setup. Until those call sites and installer ordering are
+wired and tested end-to-end, the payload broker remains deny-by-default and
+Plugin activation remains disabled.
