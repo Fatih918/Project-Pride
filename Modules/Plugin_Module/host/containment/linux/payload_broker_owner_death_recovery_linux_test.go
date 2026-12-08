@@ -218,3 +218,14 @@ func TestOwnerDeathRecoveryDoesNotClaimRemovedWhenPersistenceFails(t *testing.T)
 		t.Fatalf("removed evidence must not be claimed: backend=%d marked=%d", remover.calls, store.removed)
 	}
 }
+
+func TestOwnerDeathRecoveryAcceptsFailedHostWithNoMainProcess(t *testing.T) {
+	recovery, _, store, remover := ownerDeathRecoveryFixture(CgroupBindingReady, "failed")
+	if err := recovery.Recover(context.Background()); err != nil {
+		t.Fatalf("failed Host with MainPID=0 should be recoverable: %v", err)
+	}
+	if store.revoked != 1 || remover.calls != 1 || store.removed != 1 {
+		t.Fatalf("unexpected failed-Host recovery: revoked=%d remover=%d removed=%d",
+			store.revoked, remover.calls, store.removed)
+	}
+}
