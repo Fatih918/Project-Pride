@@ -96,6 +96,32 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 			return nil, errors.New("user not found")
 		}
 		return []byte(strings.Join(user.groups, " ") + "\n"), nil
+	case "gpasswd":
+		if len(args) != 3 || args[0] != "-d" {
+			return nil, errors.New("bad gpasswd args")
+		}
+		username, group := args[1], args[2]
+		members := f.groupMembers[group]
+		filtered := members[:0]
+		for _, member := range members {
+			if member != username {
+				filtered = append(filtered, member)
+			}
+		}
+		f.groupMembers[group] = filtered
+		user, ok := f.users[username]
+		if !ok {
+			return nil, errors.New("user not found")
+		}
+		groups := user.groups[:0]
+		for _, memberGroup := range user.groups {
+			if memberGroup != group {
+				groups = append(groups, memberGroup)
+			}
+		}
+		user.groups = groups
+		f.users[username] = user
+		return []byte("removed"), nil
 	}
 	return nil, fmt.Errorf("unexpected command: %s", key)
 }
@@ -133,8 +159,9 @@ func TestProvisionerCreatesDistinctBootstrapAndPayloadAccounts(t *testing.T) {
 		identities[0].PayloadUID == identities[1].PayloadUID {
 		t.Fatalf("UIDs are not isolated: %+v", identities)
 	}
-	if identities[0].BootstrapGID != identities[1].BootstrapGID || identities[0].BootstrapGID == 0 {
-		t.Fatalf("Bootstrap socket GIDs differ or are zero: %+v", identities)
+	if identities[0].BootstrapGID == identities[1].BootstrapGID || identities[0].BootstrapGID == 0 ||
+		identities[0].BootstrapSocketGID != identities[1].BootstrapSocketGID || identities[0].BootstrapSocketGID == 0 {
+		t.Fatalf("Bootstrap primary GIDs are not isolated or socket GIDs differ: %+v", identities)
 	}
 	if writtenPath != "/etc/pride/payload-broker-identity-assignments.json" {
 		t.Fatalf("assignment path=%q", writtenPath)
@@ -143,7 +170,7 @@ func TestProvisionerCreatesDistinctBootstrapAndPayloadAccounts(t *testing.T) {
 	if err := json.Unmarshal(written, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Version != 1 || len(document.Identities) != 2 ||
+	if document.Version != 2 || len(document.Identities) != 2 ||
 		document.Identities[0].BootstrapUID != identities[0].BootstrapUID ||
 		document.Identities[1].PayloadUID != identities[1].PayloadUID {
 		t.Fatalf("assignment document=%+v", document)
@@ -330,5 +357,57 @@ func TestProvisionerExposesResolvedBootstrapGroupForEmptyInventory(t *testing.T)
 	gid, err := provisioner.BootstrapGroupGID()
 	if err != nil || gid == 0 {
 		t.Fatalf("BootstrapGroupGID()=(%d,%v), want resolved nonzero GID", gid, err)
+	}
+}
+
+func TestProvisionerRevokesStaleBootstrapSocketMembershipWithoutDeletingAccounts(t *testing.T) {
+	runner := newFakeCommandRunner()
+	provisioner, _ := NewProvisioner(runner, "/etc/pride/assignments.json")
+	provisioner.writeAssignment = func(string, []byte) error { return nil }
+
+	if _, err := provisioner.Provision(context.Background(), validRuntimeIdentities()); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(runner.groupMembers[defaultBootstrapGroup]); got != 2 {
+		t.Fatalf("initial Bootstrap socket group members=%d, want 2", got)
+	}
+
+	identities, err := provisioner.Provision(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("reconcile empty verified runtime inventory: %v", err)
+	}
+	if len(identities) != 0 {
+		t.Fatalf("identities=%d, want 0", len(identities))
+	}
+	if got := len(runner.groupMembers[defaultBootstrapGroup]); got != 0 {
+		t.Fatalf("stale Bootstrap socket group members=%d, want 0", got)
+	}
+	if got := len(runner.users); got != 4 {
+		t.Fatalf("account count=%d, want 4 retained accounts", got)
+	}
+	for name, user := range runner.users {
+		if strings.HasPrefix(name, "pride-b-") && len(user.groups) != 1 {
+			t.Fatalf("stale Bootstrap account %q still has supplementary groups: %v", name, user.groups)
+		}
+	}
+}
+
+func TestProvisionerRejectsMalformedStaleBootstrapAccountBeforeRevocation(t *testing.T) {
+	runner := newFakeCommandRunner()
+	provisioner, _ := NewProvisioner(runner, "/etc/pride/assignments.json")
+	provisioner.writeAssignment = func(string, []byte) error { return nil }
+	if _, err := provisioner.Provision(context.Background(), validRuntimeIdentities()); err != nil {
+		t.Fatal(err)
+	}
+	bootstrapName, _ := accountNames("runtime-one")
+	user := runner.users[bootstrapName]
+	user.shell = "/bin/bash"
+	runner.users[bootstrapName] = user
+
+	if _, err := provisioner.Provision(context.Background(), nil); !errors.Is(err, ErrProvisioning) {
+		t.Fatalf("Provision() error=%v, want unsafe stale account rejection", err)
+	}
+	if len(runner.groupMembers[defaultBootstrapGroup]) != 2 {
+		t.Fatal("unsafe stale account membership was modified")
 	}
 }

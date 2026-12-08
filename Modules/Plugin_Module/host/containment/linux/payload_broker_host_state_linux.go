@@ -144,8 +144,8 @@ func (p *PayloadBrokerHostStatePublisher) Publish(
 func decodePayloadBrokerIdentityAssignments(data []byte) ([]payloadBrokerIdentityRecord, error) {
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
 	decoder.DisallowUnknownFields()
-	var document payloadBrokerIdentityFile
-	if err := decoder.Decode(&document); err != nil || document.Version != 1 {
+	var document payloadBrokerAssignmentFile
+	if err := decoder.Decode(&document); err != nil || document.Version != 2 {
 		return nil, errors.Join(ErrPayloadBrokerHostState, err)
 	}
 	var trailing any
@@ -158,7 +158,7 @@ func decodePayloadBrokerIdentityAssignments(data []byte) ([]payloadBrokerIdentit
 			strings.TrimSpace(record.PluginID) == "" || strings.TrimSpace(record.PluginVersion) == "" ||
 			len(record.PluginVersion) > 128 || len(record.ArtifactSHA256) != 64 ||
 			record.BootstrapUID == 0 || record.BootstrapGID == 0 ||
-			record.PayloadUID == 0 || record.PayloadGID == 0 ||
+			record.BootstrapSocketGID == 0 || record.PayloadUID == 0 || record.PayloadGID == 0 ||
 			record.BootstrapUID == record.PayloadUID {
 			return nil, ErrPayloadBrokerHostState
 		}

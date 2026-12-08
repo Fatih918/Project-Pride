@@ -41,7 +41,9 @@ type PayloadBrokerProcessConfig struct {
 	IdentityFile    string `json:"identity_file"`
 	HostSessionFile string `json:"host_session_file"`
 	SocketPath      string `json:"socket_path"`
-	BootstrapGID    uint32 `json:"bootstrap_gid"`
+	// BootstrapGID is the shared pride-bootstrap socket group GID, not the
+	// primary GID returned by SO_PEERCRED for an individual Bootstrap account.
+	BootstrapGID uint32 `json:"bootstrap_gid"`
 }
 
 func (c PayloadBrokerProcessConfig) Validate() error {

@@ -53,31 +53,37 @@ type payloadBrokerIdentityFile struct {
 	Identities []payloadBrokerIdentityRecord `json:"identities"`
 }
 
+type payloadBrokerAssignmentFile struct {
+	Version    int                           `json:"version"`
+	Identities []payloadBrokerIdentityRecord `json:"identities"`
+}
+
 type payloadBrokerIdentityRecord struct {
-	InstanceID     string `json:"instance_id"`
-	PluginID       string `json:"plugin_id"`
-	PluginVersion  string `json:"plugin_version"`
-	ArtifactSHA256 string `json:"artifact_sha256"`
-	BootstrapUID   uint32 `json:"bootstrap_uid"`
-	BootstrapGID   uint32 `json:"bootstrap_gid"`
-	PayloadUID     uint32 `json:"payload_uid"`
-	PayloadGID     uint32 `json:"payload_gid"`
+	InstanceID         string `json:"instance_id"`
+	PluginID           string `json:"plugin_id"`
+	PluginVersion      string `json:"plugin_version"`
+	ArtifactSHA256     string `json:"artifact_sha256"`
+	BootstrapUID       uint32 `json:"bootstrap_uid"`
+	BootstrapGID       uint32 `json:"bootstrap_gid"`
+	BootstrapSocketGID uint32 `json:"bootstrap_socket_gid"`
+	PayloadUID         uint32 `json:"payload_uid"`
+	PayloadGID         uint32 `json:"payload_gid"`
 }
 
 // FilePayloadBrokerIdentityProvider reads the root-owned identity map on every
 // request. Updates therefore take effect without restarting the privileged
 // broker, and no peer-supplied identity is trusted.
 type FilePayloadBrokerIdentityProvider struct {
-	path         string
-	ownerUID     uint32
-	bootstrapGID uint32
+	path               string
+	ownerUID           uint32
+	bootstrapSocketGID uint32
 }
 
-func NewFilePayloadBrokerIdentityProvider(path string, ownerUID, bootstrapGID uint32) (*FilePayloadBrokerIdentityProvider, error) {
-	if !validAbsoluteCleanPath(path) || bootstrapGID == 0 {
+func NewFilePayloadBrokerIdentityProvider(path string, ownerUID, bootstrapSocketGID uint32) (*FilePayloadBrokerIdentityProvider, error) {
+	if !validAbsoluteCleanPath(path) || bootstrapSocketGID == 0 {
 		return nil, ErrPayloadBrokerTrustedFile
 	}
-	return &FilePayloadBrokerIdentityProvider{path: path, ownerUID: ownerUID, bootstrapGID: bootstrapGID}, nil
+	return &FilePayloadBrokerIdentityProvider{path: path, ownerUID: ownerUID, bootstrapSocketGID: bootstrapSocketGID}, nil
 }
 
 func (p *FilePayloadBrokerIdentityProvider) ResolvePayloadBrokerIdentity(ctx context.Context, binding CgroupBinding) (PayloadBrokerIdentity, error) {
@@ -119,8 +125,8 @@ func (p *FilePayloadBrokerIdentityProvider) ResolvePayloadBrokerIdentity(ctx con
 	if found == nil || found.PluginID != string(binding.Identity.Artifact.PluginID) ||
 		found.PluginVersion != binding.Identity.Artifact.PluginVersion ||
 		found.ArtifactSHA256 != binding.Identity.Artifact.SHA256 ||
-		found.BootstrapUID == 0 || found.BootstrapGID != p.bootstrapGID ||
-		found.PayloadUID == 0 || found.PayloadGID == 0 || found.BootstrapUID == found.PayloadUID {
+		found.BootstrapUID == 0 || found.BootstrapGID == 0 ||
+		found.BootstrapSocketGID != p.bootstrapSocketGID || found.PayloadUID == 0 || found.PayloadGID == 0 || found.BootstrapUID == found.PayloadUID {
 		return PayloadBrokerIdentity{}, ErrPayloadBrokerBinding
 	}
 	identity := PayloadBrokerIdentity{

@@ -25,10 +25,10 @@ func TestPayloadBrokerHostStatePublisherPublishesOnlyCurrentReadySystemdBindings
 	sessionPath := filepath.Join(dir, "session-id")
 	identityPath := filepath.Join(dir, "identities.json")
 	assignmentPath := filepath.Join(dir, "assignments.json")
-	assignment := payloadBrokerIdentityFile{Version: 1, Identities: []payloadBrokerIdentityRecord{{
+	assignment := payloadBrokerAssignmentFile{Version: 2, Identities: []payloadBrokerIdentityRecord{{
 		InstanceID: binding.Identity.InstanceID, PluginID: string(binding.Identity.Artifact.PluginID),
 		PluginVersion: binding.Identity.Artifact.PluginVersion, ArtifactSHA256: binding.Identity.Artifact.SHA256,
-		BootstrapUID: 1201, BootstrapGID: 1200, PayloadUID: 1202, PayloadGID: 1202,
+		BootstrapUID: 1201, BootstrapGID: 1300, BootstrapSocketGID: 1200, PayloadUID: 1202, PayloadGID: 1202,
 	}}}
 	assignmentBytes, err := json.Marshal(assignment)
 	if err != nil {
@@ -81,7 +81,7 @@ func TestPayloadBrokerHostStatePublisherPublishesOnlyCurrentReadySystemdBindings
 	if err != nil {
 		t.Fatal(err)
 	}
-	if identity != (PayloadBrokerIdentity{BootstrapUID: 1201, BootstrapGID: 1200, PayloadUID: 1202, PayloadGID: 1202}) {
+	if identity != (PayloadBrokerIdentity{BootstrapUID: 1201, BootstrapGID: 1300, PayloadUID: 1202, PayloadGID: 1202}) {
 		t.Fatalf("resolved identity=%+v", identity)
 	}
 }
@@ -95,7 +95,7 @@ func TestPayloadBrokerHostStatePublisherWritesEmptySnapshotForNewSession(t *test
 	dir := t.TempDir()
 	ownerUID := uint32(os.Getuid())
 	assignmentPath := filepath.Join(dir, "assignments.json")
-	if err := os.WriteFile(assignmentPath, []byte(`{"version":1,"identities":[]}`), 0600); err != nil {
+	if err := os.WriteFile(assignmentPath, []byte(`{"version":2,"identities":[]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	publisher, err := NewPayloadBrokerHostStatePublisher(
@@ -140,7 +140,7 @@ func TestPayloadBrokerHostStatePublisherRejectsReadyBindingWithoutExactAssignmen
 	}
 	dir := t.TempDir()
 	assignmentPath := filepath.Join(dir, "assignments.json")
-	if err := os.WriteFile(assignmentPath, []byte(`{"version":1,"identities":[]}`), 0600); err != nil {
+	if err := os.WriteFile(assignmentPath, []byte(`{"version":2,"identities":[]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	sessionPath := filepath.Join(dir, "session-id")
@@ -173,7 +173,7 @@ func TestPayloadBrokerHostStatePublisherReplacesSymlinkEntryWithoutFollowingIt(t
 	if err := os.Symlink(outside, identityPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(assignmentPath, []byte(`{"version":1,"identities":[]}`), 0600); err != nil {
+	if err := os.WriteFile(assignmentPath, []byte(`{"version":2,"identities":[]}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	publisher, err := NewPayloadBrokerHostStatePublisher(store, sessionPath, identityPath, assignmentPath, ownerUID)
@@ -200,7 +200,7 @@ func TestPayloadBrokerHostStatePublisherRejectsDuplicateAndInvalidAssignments(t 
 	base := payloadBrokerIdentityRecord{
 		InstanceID: "runtime-01", PluginID: "example/plugin", PluginVersion: "1.0.0",
 		ArtifactSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-		BootstrapUID:   1201, BootstrapGID: 1200, PayloadUID: 1202, PayloadGID: 1202,
+		BootstrapUID:   1201, BootstrapGID: 1300, BootstrapSocketGID: 1200, PayloadUID: 1202, PayloadGID: 1202,
 	}
 	cases := map[string][]payloadBrokerIdentityRecord{
 		"duplicate":      {base, base},
@@ -209,7 +209,7 @@ func TestPayloadBrokerHostStatePublisherRejectsDuplicateAndInvalidAssignments(t 
 	}
 	for name, records := range cases {
 		t.Run(name, func(t *testing.T) {
-			data, err := json.Marshal(payloadBrokerIdentityFile{Version: 1, Identities: records})
+			data, err := json.Marshal(payloadBrokerAssignmentFile{Version: 2, Identities: records})
 			if err != nil {
 				t.Fatal(err)
 			}

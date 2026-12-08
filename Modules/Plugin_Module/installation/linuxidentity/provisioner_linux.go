@@ -42,14 +42,15 @@ type RuntimeIdentity struct {
 }
 
 type ProvisionedIdentity struct {
-	InstanceID     string `json:"instance_id"`
-	PluginID       string `json:"plugin_id"`
-	PluginVersion  string `json:"plugin_version"`
-	ArtifactSHA256 string `json:"artifact_sha256"`
-	BootstrapUID   uint32 `json:"bootstrap_uid"`
-	BootstrapGID   uint32 `json:"bootstrap_gid"`
-	PayloadUID     uint32 `json:"payload_uid"`
-	PayloadGID     uint32 `json:"payload_gid"`
+	InstanceID         string `json:"instance_id"`
+	PluginID           string `json:"plugin_id"`
+	PluginVersion      string `json:"plugin_version"`
+	ArtifactSHA256     string `json:"artifact_sha256"`
+	BootstrapUID       uint32 `json:"bootstrap_uid"`
+	BootstrapGID       uint32 `json:"bootstrap_gid"`
+	BootstrapSocketGID uint32 `json:"bootstrap_socket_gid"`
+	PayloadUID         uint32 `json:"payload_uid"`
+	PayloadGID         uint32 `json:"payload_gid"`
 }
 
 type assignmentDocument struct {
@@ -81,8 +82,9 @@ func NewProvisioner(runner CommandRunner, assignmentPath string) (*Provisioner, 
 
 // Provision is idempotent. It creates one unprivileged Bootstrap account and
 // one distinct unprivileged Payload account per verified runtime. The
-// Bootstrap account is a member of the shared socket-access group; its
-// private primary GID is deliberately not used as the broker's BootstrapGID.
+// Bootstrap account is a member of the shared socket-access group. Its
+// private primary GID is published for SO_PEERCRED authentication; the shared
+// socket group GID is published separately for broker socket validation.
 // Accounts created before a later failure are retained (never opportunistically
 // deleted); without a published assignment they confer no broker authority.
 func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity) ([]ProvisionedIdentity, error) {
@@ -133,11 +135,12 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 		result = append(result, ProvisionedIdentity{
 			InstanceID: runtime.InstanceID, PluginID: runtime.PluginID,
 			PluginVersion: runtime.PluginVersion, ArtifactSHA256: strings.ToLower(runtime.ArtifactSHA256),
-			BootstrapUID: bootstrap.uid, BootstrapGID: bootstrapGID,
-			PayloadUID: payload.uid, PayloadGID: payload.gid,
+			BootstrapUID: bootstrap.uid, BootstrapGID: bootstrap.gid,
+			BootstrapSocketGID: bootstrapGID,
+			PayloadUID:         payload.uid, PayloadGID: payload.gid,
 		})
 	}
-	document := assignmentDocument{Version: 1, Identities: result}
+	document := assignmentDocument{Version: 2, Identities: result}
 	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
 		return nil, errors.Join(ErrProvisioning, err)
@@ -189,8 +192,34 @@ func (p *Provisioner) ensureGroup(ctx context.Context, name string, allowedMembe
 		if member == "" {
 			continue
 		}
-		if _, allowed := allowedMembers[member]; !allowed {
+		if _, allowed := allowedMembers[member]; allowed {
+			continue
+		}
+		// A Bootstrap account that is absent from the authoritative runtime
+		// inventory has already lost its runtime identity. Revoke only its
+		// broker socket-group membership; retain the OS account for explicit,
+		// reference-aware uninstall handling.
+		if !isBootstrapAccountName(member) {
 			return 0, ErrProvisioning
+		}
+		if _, err := p.ensureUser(ctx, member, true); err != nil {
+			return 0, err
+		}
+		if _, err := p.runner.Run(ctx, "gpasswd", "-d", member, name); err != nil {
+			return 0, errors.Join(ErrProvisioning, err)
+		}
+		verifiedGroup, verifyErr := p.runner.Run(ctx, "getent", "-s", "files", "group", name)
+		if verifyErr != nil {
+			return 0, errors.Join(ErrProvisioning, verifyErr)
+		}
+		verifiedFields := strings.Split(strings.TrimSpace(string(verifiedGroup)), ":")
+		if len(verifiedFields) != 4 || verifiedFields[0] != name {
+			return 0, ErrProvisioning
+		}
+		for _, remaining := range strings.Split(strings.TrimSpace(verifiedFields[3]), ",") {
+			if remaining == member {
+				return 0, ErrProvisioning
+			}
 		}
 	}
 	gid, err := strconv.ParseUint(fields[2], 10, 32)
@@ -276,6 +305,18 @@ func validateRuntimes(runtimes []RuntimeIdentity) error {
 		seenAccounts[payloadName] = struct{}{}
 	}
 	return nil
+}
+
+func isBootstrapAccountName(name string) bool {
+	if !strings.HasPrefix(name, "pride-b-") || len(name) != len("pride-b-")+16 {
+		return false
+	}
+	for _, char := range strings.TrimPrefix(name, "pride-b-") {
+		if !(char >= '0' && char <= '9') && !(char >= 'a' && char <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func accountNames(instanceID string) (string, string) {

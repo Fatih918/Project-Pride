@@ -130,7 +130,7 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 			PluginID:       string(binding.Identity.Artifact.PluginID),
 			PluginVersion:  binding.Identity.Artifact.PluginVersion,
 			ArtifactSHA256: binding.Identity.Artifact.SHA256,
-			BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
+			BootstrapUID:   1200, BootstrapGID: 1300, BootstrapSocketGID: 1200, PayloadUID: 1201, PayloadGID: 1201,
 		}},
 	}
 	encoded, err := json.Marshal(document)
@@ -146,7 +146,7 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if identity != (PayloadBrokerIdentity{BootstrapUID: 1200, BootstrapGID: 1200, PayloadUID: 1201, PayloadGID: 1201}) {
+	if identity != (PayloadBrokerIdentity{BootstrapUID: 1200, BootstrapGID: 1300, PayloadUID: 1201, PayloadGID: 1201}) {
 		t.Fatalf("identity = %+v", identity)
 	}
 
@@ -158,6 +158,40 @@ func TestFilePayloadBrokerIdentityProviderBindsIdentityToArtifact(t *testing.T) 
 	}
 }
 
+func TestFilePayloadBrokerIdentityProviderRejectsSocketGIDMismatch(t *testing.T) {
+	binding := readySystemdPayloadBrokerBinding()
+	path := filepath.Join(newPayloadBrokerSecureTempDir(t), "identities.json")
+	document := payloadBrokerIdentityFile{
+		Version: 1,
+		Identities: []payloadBrokerIdentityRecord{{
+			InstanceID:     binding.Identity.InstanceID,
+			PluginID:       string(binding.Identity.Artifact.PluginID),
+			PluginVersion:  binding.Identity.Artifact.PluginVersion,
+			ArtifactSHA256: binding.Identity.Artifact.SHA256,
+			BootstrapUID:   1200, BootstrapGID: 1300, BootstrapSocketGID: 1200,
+			PayloadUID: 1201, PayloadGID: 1201,
+		}},
+	}
+	encoded, err := json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writePayloadBrokerTestFile(t, path, string(encoded))
+	provider, err := NewFilePayloadBrokerIdentityProvider(path, uint32(os.Getuid()), 1200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ResolvePayloadBrokerIdentity(context.Background(), binding); err != nil {
+		t.Fatalf("valid primary/socket GID split rejected: %v", err)
+	}
+	document.Identities[0].BootstrapSocketGID = 1201
+	encoded, _ = json.Marshal(document)
+	writePayloadBrokerTestFile(t, path, string(encoded))
+	if _, err := provider.ResolvePayloadBrokerIdentity(context.Background(), binding); !errors.Is(err, ErrPayloadBrokerBinding) {
+		t.Fatalf("socket GID mismatch error=%v, want binding rejection", err)
+	}
+}
+
 func TestFilePayloadBrokerIdentityProviderRejectsDuplicateAndSharedUID(t *testing.T) {
 	binding := readySystemdPayloadBrokerBinding()
 	record := payloadBrokerIdentityRecord{
@@ -165,7 +199,7 @@ func TestFilePayloadBrokerIdentityProviderRejectsDuplicateAndSharedUID(t *testin
 		PluginID:       string(binding.Identity.Artifact.PluginID),
 		PluginVersion:  binding.Identity.Artifact.PluginVersion,
 		ArtifactSHA256: binding.Identity.Artifact.SHA256,
-		BootstrapUID:   1200, BootstrapGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
+		BootstrapUID:   1200, BootstrapGID: 1300, BootstrapSocketGID: 1200, PayloadUID: 1200, PayloadGID: 1201,
 	}
 	path := filepath.Join(newPayloadBrokerSecureTempDir(t), "identities.json")
 	document := payloadBrokerIdentityFile{Version: 1, Identities: []payloadBrokerIdentityRecord{record}}
