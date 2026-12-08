@@ -62,6 +62,7 @@ type Provisioner struct {
 	bootstrapGroup  string
 	noLoginShell    string
 	homeDirectory   string
+	writeAssignment func(string, []byte) error
 }
 
 func NewProvisioner(runner CommandRunner, assignmentPath string) (*Provisioner, error) {
@@ -71,7 +72,7 @@ func NewProvisioner(runner CommandRunner, assignmentPath string) (*Provisioner, 
 	return &Provisioner{
 		runner: runner, assignmentPath: assignmentPath,
 		bootstrapGroup: defaultBootstrapGroup, noLoginShell: defaultNoLoginShell,
-		homeDirectory: defaultHome,
+		homeDirectory: defaultHome, writeAssignment: writeRootOwnedAssignmentFile,
 	}, nil
 }
 
@@ -132,7 +133,7 @@ func (p *Provisioner) Provision(ctx context.Context, runtimes []RuntimeIdentity)
 		return nil, errors.Join(ErrProvisioning, err)
 	}
 	encoded = append(encoded, '\n')
-	if err := writeRootOwnedAssignmentFile(p.assignmentPath, encoded); err != nil {
+	if p.writeAssignment == nil {\n\t\treturn nil, ErrProvisioning\n\t}\n\tif err := p.writeAssignment(p.assignmentPath, encoded); err != nil {
 		return nil, errors.Join(ErrProvisioning, err)
 	}
 	return result, nil
@@ -333,7 +334,7 @@ func openRootDirectory(directory string) (int, error) {
 		var stat unix.Stat_t
 		statErr := unix.Fstat(next, &stat)
 		if statErr != nil || stat.Mode&unix.S_IFMT != unix.S_IFDIR || stat.Uid != 0 ||
-			(stat.Mode&0022 != 0 && !(stat.Mode&unix.S_ISVTX != 0)) {
+			(stat.Mode&0022 != 0 && !(stat.Mode&01000 != 0)) {
 			_ = unix.Close(next)
 			_ = unix.Close(fd)
 			return -1, errors.Join(ErrProvisioning, statErr)
