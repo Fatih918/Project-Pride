@@ -14,6 +14,59 @@ import (
 
 var ErrSystemdHostPlacementRequired = errors.New("verified systemd Host placement is required before Plugin startup")
 
+// InitializeSystemdHostWithPayloadBrokerRuntime is the systemd-service
+// startup entry point for the Linux payload broker integration. It completes
+// verified Host placement and all recovery/reconciliation before starting the
+// broker Host session. The session's fresh empty authorization snapshot is
+// published before Plugin discovery is constructed or returned.
+//
+// The caller must retain the same brokerRuntime instance as the worker
+// preparation, launch-boundary, operation-scoped release, and cleanup-state
+// publisher adapter for the lifetime of the Host subsystem.
+func InitializeSystemdHostWithPayloadBrokerRuntime(
+	ctx context.Context,
+	reader containmentlinux.SystemdUnitReader,
+	unitName string,
+	installationRecoverer Recoverer,
+	lifecycleRecoverer LifecycleRecoverer,
+	attachmentRecoverer RuntimeAttachmentRecoverer,
+	runtimeReconciler interface{ Reconcile(context.Context) error },
+	repository registry.Repository,
+	brokerRuntime interface{ Start(context.Context) error },
+) (*discovery.Service, containmentlinux.SystemdHostControlPlacement, error) {
+	if brokerRuntime == nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, ErrMissingDependency
+	}
+	return initializeSystemdHostWithPayloadBrokerRuntime(
+		ctx, installationRecoverer, lifecycleRecoverer, attachmentRecoverer,
+		runtimeReconciler, repository,
+		func(ctx context.Context) (containmentlinux.SystemdHostControlPlacement, error) {
+			if _, err := containmentlinux.PrepareSystemdHostControl(ctx, reader, unitName); err != nil {
+				return containmentlinux.SystemdHostControlPlacement{}, err
+			}
+			placement, err := containmentlinux.PlaceCurrentHostInSystemdControl(ctx, reader, unitName)
+			if err != nil {
+				return containmentlinux.SystemdHostControlPlacement{}, err
+			}
+			controllers, err := containmentlinux.EnableSystemdDelegatedControllers(ctx, reader, unitName)
+			if err != nil {
+				return containmentlinux.SystemdHostControlPlacement{}, err
+			}
+			if !controllers.Verified || controllers.ActivationAuthorized ||
+				controllers.UnitName != placement.UnitName ||
+				controllers.ServiceRoot != placement.ServiceRoot ||
+				controllers.HostControl != placement.HostControl ||
+				controllers.HostPID != placement.HostPID {
+				return containmentlinux.SystemdHostControlPlacement{}, containmentlinux.ErrSystemdControllerEnablement
+			}
+			placement.ControllersEnabled = true
+			placement.EnabledControllers = append([]string(nil), controllers.EnabledControllers...)
+			return placement, nil
+		},
+		brokerRuntime.Start,
+	)
+}
+
 // InitializeSystemdHostWithRuntimeAttachmentRecovery is the Linux
 // systemd-service startup entry point. It safely creates or verifies the
 // host-control child, places the current Host process there, and enables the
@@ -75,6 +128,22 @@ func initializeSystemdHostWithRuntimeAttachmentRecovery(
 	repository registry.Repository,
 	place systemdHostPlacementFunc,
 ) (*discovery.Service, containmentlinux.SystemdHostControlPlacement, error) {
+	return initializeSystemdHostWithPayloadBrokerRuntime(
+		ctx, installationRecoverer, lifecycleRecoverer, attachmentRecoverer,
+		runtimeReconciler, repository, place, nil,
+	)
+}
+
+func initializeSystemdHostWithPayloadBrokerRuntime(
+	ctx context.Context,
+	installationRecoverer Recoverer,
+	lifecycleRecoverer LifecycleRecoverer,
+	attachmentRecoverer RuntimeAttachmentRecoverer,
+	runtimeReconciler interface{ Reconcile(context.Context) error },
+	repository registry.Repository,
+	place systemdHostPlacementFunc,
+	startBrokerRuntime func(context.Context) error,
+) (*discovery.Service, containmentlinux.SystemdHostControlPlacement, error) {
 	if ctx == nil || installationRecoverer == nil || lifecycleRecoverer == nil ||
 		attachmentRecoverer == nil || runtimeReconciler == nil || repository == nil || place == nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, ErrMissingDependency
@@ -96,13 +165,32 @@ func initializeSystemdHostWithRuntimeAttachmentRecovery(
 	if err := ctx.Err(); err != nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, err
 	}
-
-	service, err := InitializeWithRuntimeAttachmentRecovery(
-		ctx, installationRecoverer, lifecycleRecoverer, attachmentRecoverer,
-		runtimeReconciler, repository,
-	)
-	if err != nil {
+	if err := installationRecoverer.Recover(ctx); err != nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("recover Plugin installations before enabling subsystem: %w", err)
+	}
+	if err := lifecycleRecoverer.Recover(ctx); err != nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("recover Plugin lifecycle operations before enabling subsystem: %w", err)
+	}
+	if err := attachmentRecoverer.Reconcile(ctx); err != nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("recover runtime attachments before enabling subsystem: %w", err)
+	}
+	if err := runtimeReconciler.Reconcile(ctx); err != nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("reconcile Plugin runtimes before enabling subsystem: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, containmentlinux.SystemdHostControlPlacement{}, err
+	}
+	if startBrokerRuntime != nil {
+		if err := startBrokerRuntime(ctx); err != nil {
+			return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("publish fresh payload broker Host session before exposing Plugin subsystem: %w", err)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, err
+	}
+	service, err := discovery.NewService(repository)
+	if err != nil {
+		return nil, containmentlinux.SystemdHostControlPlacement{}, fmt.Errorf("initialize Plugin discovery after complete Host and broker recovery: %w", err)
 	}
 	return service, placement, nil
 }
