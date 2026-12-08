@@ -22,15 +22,19 @@ For each runtime instance the provisioner creates two distinct system users:
   own private primary group and no Bootstrap socket group membership.
 
 The account names are deterministic hashes of the runtime instance ID, not
-Plugin-controlled names. The shared `pride-bootstrap` GID is resolved from
-the local group database and becomes the broker configuration's
-`bootstrap_gid`. Bootstrap UIDs and Payload UIDs are resolved from the local
-account database; they are never hard-coded.
+Plugin-controlled names. The shared `pride-bootstrap` GID is resolved from the local group database and
+becomes the broker configuration's `bootstrap_gid`, which controls socket
+group ownership and access. Each Bootstrap account also has a distinct private
+primary GID. The assignment document stores that primary GID as
+`bootstrap_gid` (the GID returned by kernel `SO_PEERCRED`) and the shared
+socket group separately as `bootstrap_socket_gid`. Bootstrap UIDs and
+Payload UIDs are resolved from the local account database; they are never
+hard-coded.
 
-The generated version-1 assignment document matches the schema consumed by
-`PayloadBrokerHostStatePublisher`. It is atomically replaced as a root-owned
-mode-0600 file. The publisher later projects only exact current READY runtime
-bindings into the broker's separate identity snapshot.
+The generated version-2 assignment document is atomically replaced as a
+root-owned mode-0600 file. The publisher validates the socket GID against the
+broker config, then projects only exact current READY runtime bindings into
+the broker's version-1 identity snapshot while preserving both GIDs.
 
 ## Installer lifecycle coordinator
 
@@ -47,7 +51,7 @@ The coordinator performs this sequence while holding the installation lock:
    Bootstrap requests are not accepted as inventory sources.
 2. Validate and provision the per-runtime Bootstrap/Payload accounts.
 3. Atomically publish the assignment snapshot.
-4. Resolve the actual `pride-bootstrap` GID and atomically update only
+4. Resolve the actual shared `pride-bootstrap` GID and atomically update only
    `bootstrap_gid` in the root-owned broker configuration.
 5. Release the installation lock.
 
@@ -102,9 +106,6 @@ dedicated lock path, the Provisioner, and the broker config updater.
   workflow; this provisioner never guesses that an account is safe to delete.
 - The caller must run provisioning with sufficient privileges to create
   system accounts and atomically write the root-owned assignment file.
-- The coordinator never deletes accounts. Account reclamation
-  remains a separate reference-aware uninstall workflow and must not be inferred
-  from absence in the current runtime inventory.
 
 ## Explicit non-goals
 
