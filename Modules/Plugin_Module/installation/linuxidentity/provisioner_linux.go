@@ -172,8 +172,12 @@ func (p *Provisioner) ensureGroup(ctx context.Context, name string, allowedMembe
 		return 0, ErrProvisioning
 	}
 	for _, member := range strings.Split(strings.TrimSpace(fields[3]), ",") {
-		if member == "" { continue }
-		if _, allowed := allowedMembers[member]; !allowed { return 0, ErrProvisioning }
+		if member == "" {
+			continue
+		}
+		if _, allowed := allowedMembers[member]; !allowed {
+			return 0, ErrProvisioning
+		}
 	}
 	gid, err := strconv.ParseUint(fields[2], 10, 32)
 	if err != nil || gid == 0 {
