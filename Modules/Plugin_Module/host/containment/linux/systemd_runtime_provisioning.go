@@ -215,7 +215,7 @@ func validDelegatedRuntimeUnit(unit SystemdUnitSnapshot, expected string) bool {
 
 func sameRuntimeUnit(before, after SystemdUnitSnapshot) bool {
 	return before.Name == after.Name && before.ControlGroup == after.ControlGroup &&
-		after.ActiveState == "active" && after.Delegate &&
+		before.MainPID == after.MainPID && after.ActiveState == "active" && after.Delegate &&
 		sameControllerSet(before.DelegateControllers, after.DelegateControllers)
 }
 
