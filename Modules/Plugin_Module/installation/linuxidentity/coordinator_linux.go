@@ -101,9 +101,9 @@ func (c *InstallationLifecycleCoordinator) Reconcile(ctx context.Context) (ident
 			return nil, errors.Join(ErrInvalidInput, err)
 		}
 		provisioningInput = append(provisioningInput, RuntimeIdentity{
-			InstanceID: identity.InstanceID,
-			PluginID: string(identity.Artifact.PluginID),
-			PluginVersion: identity.Artifact.PluginVersion,
+			InstanceID:     identity.InstanceID,
+			PluginID:       string(identity.Artifact.PluginID),
+			PluginVersion:  identity.Artifact.PluginVersion,
 			ArtifactSHA256: identity.Artifact.SHA256,
 		})
 	}
