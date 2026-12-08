@@ -271,3 +271,21 @@ func TestProvisionerRejectsUnexpectedSocketGroupMembers(t *testing.T) {
 		t.Fatalf("users created despite unsafe shared group membership: %+v", runner.users)
 	}
 }
+
+func TestProvisionerExposesResolvedBootstrapGroupForEmptyInventory(t *testing.T) {
+	runner := newFakeCommandRunner()
+	provisioner, _ := NewProvisioner(runner, "/etc/pride/assignments.json")
+	provisioner.writeAssignment = func(string, []byte) error { return nil }
+
+	identities, err := provisioner.Provision(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(identities) != 0 {
+		t.Fatalf("identities=%d, want empty inventory", len(identities))
+	}
+	gid, err := provisioner.BootstrapGroupGID()
+	if err != nil || gid == 0 {
+		t.Fatalf("BootstrapGroupGID()=(%d,%v), want resolved nonzero GID", gid, err)
+	}
+}
