@@ -15,7 +15,7 @@ import (
 
 const (
 	defaultSDKServerAddress = "127.0.0.1:50051"
-	defaultAIModuleAddress  = "localhost:50052"
+	defaultAIModuleAddress  = "127.0.0.1:50052"
 )
 
 func main() {
