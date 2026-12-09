@@ -11,11 +11,10 @@ import (
 	grpcclient "pride-ai-sdk/server/internal/transport/grpc"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-)
+	)
 
 const (
-	defaultSDKServerAddress = ":50051"
+	defaultSDKServerAddress = "127.0.0.1:50051"
 	defaultAIModuleAddress  = "localhost:50052"
 )
 
@@ -42,11 +41,14 @@ func main() {
 	// 3. Connect SDK → AI Module
 	// ------------------------------------------------------------
 
+	moduleTransportCredentials, err := grpcclient.ModuleTransportCredentialsFromEnv(aiModuleAddress)
+	if err != nil {
+		log.Fatalf("configure AI Module transport security: %v", err)
+	}
+
 	moduleConn, err := grpc.NewClient(
 		aiModuleAddress,
-		grpc.WithTransportCredentials(
-			insecure.NewCredentials(),
-		),
+		grpc.WithTransportCredentials(moduleTransportCredentials),
 	)
 	if err != nil {
 		log.Fatalf(
@@ -89,8 +91,14 @@ func main() {
 		executor,
 	)
 
+	// The current SDK ingress is a local process boundary. Do not expose it
+	// beyond loopback until caller authentication is implemented.
+	if err := grpcclient.ValidateLoopbackListenAddress(sdkServerAddress); err != nil {
+		log.Fatal(err)
+	}
+
 	// ------------------------------------------------------------
-	// 8. Listen for external SDK clients
+	// 8. Listen for local SDK clients
 	// ------------------------------------------------------------
 
 	listener, err := net.Listen(
