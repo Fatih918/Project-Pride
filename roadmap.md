@@ -86,7 +86,7 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [ ] Implement additional providers through the provider contract without changing Core or the public AI SDK contract.
 - [x] Establish one canonical AI Protobuf schema, reproducible SDK/Module bindings, and CI drift checks (PR #240).
 - [ ] Verify real SDK → AI Module → Gemini and Ollama execution, error behavior, credential isolation, and lifecycle.
-- [ ] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E evidence with a fake provider (current PR; pending CI and merge).
+- [ ] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E evidence with a fake provider (PR #244; CI passed, merge pending).
 
 #### 1B. Memory Module + Memory SDK
 
