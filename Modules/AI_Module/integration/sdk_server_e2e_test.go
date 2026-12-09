@@ -151,6 +151,7 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 	sdkCommand.Env = setEnvironment(sdkProcessEnvironment(), map[string]string{
 		"PRIDE_AI_MODULE_ADDR": moduleServer.Address(),
 		"PRIDE_AI_SDK_ADDR":    sdkAddress,
+		"PRIDE_AI_TRANSPORT_MODE": "insecure-local",
 	})
 
 	stdout, err := sdkCommand.StdoutPipe()
