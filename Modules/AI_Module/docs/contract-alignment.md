@@ -83,18 +83,26 @@ The canonical editable schema is:
 
 `sdks/ai/proto/ai_sdk.proto`
 
-The SDK README already identifies this file as the source of truth. The duplicate file under `Modules/AI_Module/proto/ai_sdk.proto` is a drift risk and must not be treated as an independently maintained contract.
+The AI Module no longer maintains a second editable copy. Its generated Go bindings remain under `Modules/AI_Module/proto` to preserve the Module's internal package boundary, but they are generated from the canonical SDK schema.
+
+Generation is configured by:
+
+- `sdks/ai/buf.yaml` — Buf v2 module and lint policy.
+- `sdks/ai/buf.gen.yaml` — pinned Go and gRPC generators for both Go package destinations.
+- `.github/workflows/ai-sdk-proto.yml` — lint, generation, generated-file drift check, tests, and vet for both Go modules.
+
+The Module generation entries override only the Go import path with a Protobuf generator `M` mapping. The Protobuf package remains `pride.ai.v1`; the wire schema and descriptors are not forked.
 
 Policy:
 
-1. Changes to the wire contract are authored in the canonical SDK schema.
-2. SDK and AI Module generated bindings must be reproducible from that source.
-3. The different Go package import paths are generation outputs/configuration, not reasons to maintain two independently edited schemas.
+1. Changes to the wire contract are authored only in the canonical SDK schema.
+2. SDK and AI Module generated bindings are reproducible outputs from that source.
+3. Different Go package import paths are generation configuration, not separate schema ownership.
 4. Generated files must never be hand-edited.
-5. CI must regenerate bindings and fail when checked-in generated output is stale.
-6. The generation toolchain and exact reproducible command must be committed with the implementation of this policy; until then, the duplicate Module schema is transitional and must be compared against the canonical source during review.
+5. CI regenerates both bindings and fails when checked-in generated output is stale.
+6. Generator versions are pinned to `protoc-gen-go v1.36.12` and `protoc-gen-go-grpc v1.6.2`.
 
-This M0 decision does not yet remove the duplicate Module schema or regenerate Go code. That is a follow-up implementation task once the repository's Protobuf toolchain and module dependency direction are verified.
+The generation workflow and CI check are now implemented. Their successful execution is pending the pull-request workflow run; do not treat this documentation change as evidence that CI has passed.
 
 ## 6. Minimum supported provider/runtime baseline
 
