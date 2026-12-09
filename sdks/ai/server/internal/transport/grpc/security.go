@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
 
@@ -60,11 +61,71 @@ func ModuleTransportCredentialsFromEnv(moduleAddress string) (credentials.Transp
 	}
 }
 
+// SDKServerTransportCredentialsFromEnv secures the SDK Server ingress.
+// Production mTLS requires a trusted client CA and an exact caller SPIFFE URI.
+// Explicit insecure-local mode is permitted only on a loopback listener.
+func SDKServerTransportCredentialsFromEnv(sdkAddress string) (credentials.TransportCredentials, error) {
+	mode := strings.TrimSpace(os.Getenv("PRIDE_AI_TRANSPORT_MODE"))
+	switch mode {
+	case "insecure-local":
+		if err := ValidateLoopbackListenAddress(sdkAddress); err != nil {
+			return nil, err
+		}
+		return insecure.NewCredentials(), nil
+	case "mtls":
+		certFile, err := requiredFile("PRIDE_AI_SDK_TLS_CERT_FILE")
+		if err != nil { return nil, err }
+		keyFile, err := requiredFile("PRIDE_AI_SDK_TLS_KEY_FILE")
+		if err != nil { return nil, err }
+		clientCAFile, err := requiredFile("PRIDE_AI_SDK_TLS_CLIENT_CA_FILE")
+		if err != nil { return nil, err }
+		expectedIdentity, err := requiredSPIFFEIdentity("PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID")
+		if err != nil { return nil, err }
+
+		certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil { return nil, fmt.Errorf("load AI SDK Server TLS certificate: %w", err) }
+		caPEM, err := os.ReadFile(clientCAFile)
+		if err != nil { return nil, fmt.Errorf("read AI SDK client CA bundle: %w", err) }
+		clientCAs := x509.NewCertPool()
+		if !clientCAs.AppendCertsFromPEM(caPEM) { return nil, fmt.Errorf("AI SDK client CA bundle contains no valid certificates") }
+
+		return credentials.NewTLS(&tls.Config{
+			MinVersion: tls.VersionTLS13,
+			Certificates: []tls.Certificate{certificate},
+			ClientAuth: tls.RequireAndVerifyClientCert,
+			ClientCAs: clientCAs,
+			VerifyConnection: func(state tls.ConnectionState) error {
+				return verifyClientSPIFFEIdentity(state, expectedIdentity)
+			},
+		}), nil
+	default:
+		return nil, fmt.Errorf("PRIDE_AI_TRANSPORT_MODE must be %q or %q", "mtls", "insecure-local")
+	}
+}
+
 func ValidateLoopbackListenAddress(address string) error {
 	if !isLoopbackAddress(address) {
-		return fmt.Errorf("AI SDK listener must use a loopback address until inbound client authentication is implemented; got %q", address)
+		return fmt.Errorf("insecure-local AI SDK listener must use a loopback address; got %q", address)
 	}
 	return nil
+}
+
+func requiredSPIFFEIdentity(name string) (string, error) {
+	value, err := requiredFile(name)
+	if err != nil { return "", err }
+	identity, err := url.Parse(value)
+	if err != nil || identity.Scheme != "spiffe" || identity.Host == "" || identity.Path == "" || identity.RawQuery != "" || identity.Fragment != "" || identity.User != nil || identity.Port() != "" {
+		return "", fmt.Errorf("%s must be an absolute SPIFFE ID (spiffe://trust-domain/path)", name)
+	}
+	return identity.String(), nil
+}
+
+func verifyClientSPIFFEIdentity(state tls.ConnectionState, expected string) error {
+	if len(state.PeerCertificates) == 0 { return fmt.Errorf("AI SDK client certificate is missing") }
+	for _, identity := range state.PeerCertificates[0].URIs {
+		if identity.String() == expected { return nil }
+	}
+	return fmt.Errorf("AI SDK client certificate does not contain the authorized SPIFFE identity %q", expected)
 }
 
 func isLoopbackAddress(address string) bool {
