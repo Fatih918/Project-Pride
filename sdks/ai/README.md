@@ -37,4 +37,10 @@ The current protocol exposes one unary execution RPC. Generation v1 defines `tex
 
 The AI SDK forwards requests. It does not own active AI Configuration resolution, credentials, provider selection, or provider/runtime implementations. The AI Module resolves the user's active configuration and credential references behind its own boundary. Raw credential material must never cross the public SDK contract.
 
-The current AI Module executable remains an integration echo harness, not a production runtime composition. Concrete provider coverage and production transport/composition gaps are tracked in the [AI Module roadmap](../../Modules/AI_Module/roadmap.md).
+## Runtime transport
+
+The standalone SDK Server connects to the AI Module using mutual TLS (TLS 1.3 minimum) when PRIDE_AI_TRANSPORT_MODE=mtls. It loads the Module server CA bundle and its own client certificate/key from environment-provided file paths. The AI Module requires a client certificate issued by its configured dedicated trust bundle. Certificate issuance and rotation belong to the Host/platform identity boundary, not the SDK.
+
+For local development only, both processes may explicitly use PRIDE_AI_TRANSPORT_MODE=insecure-local. The SDK Server rejects non-loopback listener addresses, and the downstream Module target must also be loopback. The AI Module executable applies the same restriction to its plaintext listener. An unset/unknown mode or missing/invalid mTLS files fails startup; no insecure fallback occurs.
+
+The SDK Server ingress is currently loopback-only and does not yet authenticate local callers. It must not be exposed to a network interface. See the [AI transport security profile](../../Modules/AI_Module/docs/transport-security.md) and [AI Module roadmap](../../Modules/AI_Module/roadmap.md) for current boundaries and remaining work.

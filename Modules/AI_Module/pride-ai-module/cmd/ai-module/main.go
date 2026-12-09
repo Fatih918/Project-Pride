@@ -17,6 +17,7 @@ import (
 	"pride-ai-module/implementation/gemini"
 	"pride-ai-module/selection"
 	"pride-ai-module/server"
+	grpcsecurity "pride-ai-module/transport/grpc"
 )
 
 const (
@@ -42,6 +43,18 @@ func run() error {
 	address := envOrDefault("PRIDE_AI_MODULE_ADDR", defaultServerAddress)
 	databasePath := envOrDefault("PRIDE_AI_MODULE_DB", defaultDatabasePath)
 	dsn := "file:" + databasePath
+
+	// Validate transport policy before opening databases or bootstrapping
+	// credentials so an invalid deployment profile has no startup side effects.
+	transportCredentials, err := grpcsecurity.ServerTransportCredentialsFromEnv()
+	if err != nil {
+		return fmt.Errorf("configure AI Module transport security: %w", err)
+	}
+	if transportCredentials == nil {
+		if err := grpcsecurity.ValidateInsecureLocalAddress(address); err != nil {
+			return err
+		}
+	}
 
 	configurationStore, err := configuration.NewSQLiteStore(ctx, dsn)
 	if err != nil {
@@ -100,7 +113,7 @@ func run() error {
 		credentialResolver,
 	)
 
-	grpcServer, err := server.NewGRPCServer(executor, address)
+	grpcServer, err := server.NewGRPCServerWithCredentials(executor, address, transportCredentials)
 	if err != nil {
 		return fmt.Errorf("create AI Module gRPC server: %w", err)
 	}
