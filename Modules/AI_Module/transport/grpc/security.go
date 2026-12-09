@@ -5,23 +5,23 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"strings"
-	"net/url"
 
 	"google.golang.org/grpc/credentials"
 )
 
 const (
-	TransportModeMTLS         = "mtls"
+	TransportModeMTLS          = "mtls"
 	TransportModeInsecureLocal = "insecure-local"
 )
 
 const (
-	moduleServerCertEnv = "PRIDE_AI_MODULE_TLS_CERT_FILE"
-	moduleServerKeyEnv  = "PRIDE_AI_MODULE_TLS_KEY_FILE"
-	moduleClientCAEnv   = "PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE"
-	moduleAllowedClientIdentityEnv = "PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID"
+	moduleServerCertEnv             = "PRIDE_AI_MODULE_TLS_CERT_FILE"
+	moduleServerKeyEnv              = "PRIDE_AI_MODULE_TLS_KEY_FILE"
+	moduleClientCAEnv               = "PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE"
+	moduleAllowedClientIdentityEnv  = "PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID"
 )
 
 // ServerTransportCredentialsFromEnv loads the AI Module's inbound transport
@@ -80,7 +80,6 @@ func ServerTransportCredentialsFromEnv() (credentials.TransportCredentials, erro
 		)
 	}
 }
-
 
 func requiredSPIFFEIdentity(name string) (string, error) {
 	value, err := requiredFile(name)
