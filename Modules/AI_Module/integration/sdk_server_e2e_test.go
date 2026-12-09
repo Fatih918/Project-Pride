@@ -2,17 +2,18 @@ package integration
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"context"
 	"fmt"
-	"math/big"
 	"io"
+	"math/big"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,8 +41,8 @@ import (
 )
 
 const (
-	sdkBuildTimeout   = 90 * time.Second
-	sdkReadyTimeout   = 20 * time.Second
+	sdkBuildTimeout    = 90 * time.Second
+	sdkReadyTimeout    = 20 * time.Second
 	integrationTimeout = 120 * time.Second
 )
 
@@ -114,6 +115,7 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 	t.Setenv("PRIDE_AI_MODULE_TLS_CERT_FILE", serverCertFile)
 	t.Setenv("PRIDE_AI_MODULE_TLS_KEY_FILE", serverKeyFile)
 	t.Setenv("PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE", caFile)
+	t.Setenv("PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID", "spiffe://pride.test/service/ai-sdk-server")
 	moduleCredentials, err := grpcsecurity.ServerTransportCredentialsFromEnv()
 	if err != nil {
 		t.Fatalf("load Module mTLS credentials: %v", err)
@@ -298,7 +300,6 @@ func (p *sdkE2EFakeProvider) Execute(
 	}, nil
 }
 
-
 func createTestMTLSMaterial(t *testing.T) (string, string, string, string, string) {
 	t.Helper()
 	directory := t.TempDir()
@@ -340,6 +341,13 @@ func createTestMTLSMaterial(t *testing.T) (string, string, string, string, strin
 			ExtKeyUsage:  []x509.ExtKeyUsage{usage},
 			DNSNames:     []string{"localhost"},
 			IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		}
+		if name == "ai-sdk-client" {
+			identity, parseErr := url.Parse("spiffe://pride.test/service/ai-sdk-server")
+			if parseErr != nil {
+				t.Fatalf("parse SDK client SPIFFE identity: %v", parseErr)
+			}
+			template.URIs = []*url.URL{identity}
 		}
 		certificateDER, err := x509.CreateCertificate(rand.Reader, template, caTemplate, &key.PublicKey, caKey)
 		if err != nil {
@@ -448,6 +456,7 @@ func sdkProcessEnvironment() []string {
 		"PRIDE_AI_MODULE_TLS_CERT_FILE":       {},
 		"PRIDE_AI_MODULE_TLS_KEY_FILE":        {},
 		"PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE":  {},
+		"PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID": {},
 	}
 	environment := make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {

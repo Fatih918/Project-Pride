@@ -4,10 +4,12 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,6 +40,7 @@ func TestServerTransportCredentialsLoadMutualTLS(t *testing.T) {
 	t.Setenv(moduleServerCertEnv, certFile)
 	t.Setenv(moduleServerKeyEnv, keyFile)
 	t.Setenv(moduleClientCAEnv, caFile)
+	t.Setenv(moduleAllowedClientIdentityEnv, "spiffe://pride.test/service/ai-sdk-server")
 
 	credentials, err := ServerTransportCredentialsFromEnv()
 	if err != nil {
@@ -58,12 +61,57 @@ func TestServerTransportCredentialsRejectInvalidCA(t *testing.T) {
 	t.Setenv(moduleServerCertEnv, certFile)
 	t.Setenv(moduleServerKeyEnv, keyFile)
 	t.Setenv(moduleClientCAEnv, invalidCA)
+	t.Setenv(moduleAllowedClientIdentityEnv, "spiffe://pride.test/service/ai-sdk-server")
 
 	if credentials, err := ServerTransportCredentialsFromEnv(); err == nil || credentials != nil {
 		t.Fatalf("credentials = %v, error = %v; want invalid CA error", credentials, err)
 	}
 }
 
+func TestServerTransportCredentialsRequireAllowedClientIdentity(t *testing.T) {
+	certFile, keyFile, caFile := writeTransportTestCertificate(t)
+	t.Setenv("PRIDE_AI_TRANSPORT_MODE", TransportModeMTLS)
+	t.Setenv(moduleServerCertEnv, certFile)
+	t.Setenv(moduleServerKeyEnv, keyFile)
+	t.Setenv(moduleClientCAEnv, caFile)
+	t.Setenv(moduleAllowedClientIdentityEnv, "")
+
+	if credentials, err := ServerTransportCredentialsFromEnv(); err == nil || credentials != nil {
+		t.Fatalf("credentials = %v, error = %v; want missing identity error", credentials, err)
+	}
+}
+
+func TestRequiredSPIFFEIdentityRejectsMalformedValues(t *testing.T) {
+	for _, value := range []string{
+		"https://pride.test/service/ai-sdk-server",
+		"spiffe://",
+		"spiffe://pride.test",
+		"spiffe://pride.test/service?query=1",
+		"spiffe://pride.test:8443/service",
+	} {
+		t.Setenv(moduleAllowedClientIdentityEnv, value)
+		if identity, err := requiredSPIFFEIdentity(moduleAllowedClientIdentityEnv); err == nil {
+			t.Errorf("requiredSPIFFEIdentity(%q) = %q; want validation error", value, identity)
+		}
+	}
+}
+
+func TestVerifyClientSPIFFEIdentityRequiresExactMatch(t *testing.T) {
+	authorized, _ := url.Parse("spiffe://pride.test/service/ai-sdk-server")
+	other, _ := url.Parse("spiffe://pride.test/service/other")
+	state := tls.ConnectionState{
+		PeerCertificates: []*x509.Certificate{{URIs: []*url.URL{other, authorized}}},
+	}
+	if err := verifyClientSPIFFEIdentity(state, authorized.String()); err != nil {
+		t.Fatalf("authorized identity rejected: %v", err)
+	}
+	if err := verifyClientSPIFFEIdentity(state, "spiffe://pride.test/service/not-ai-sdk"); err == nil {
+		t.Fatal("unexpectedly accepted a different SPIFFE identity")
+	}
+	if err := verifyClientSPIFFEIdentity(tls.ConnectionState{}, authorized.String()); err == nil {
+		t.Fatal("unexpectedly accepted a connection without a peer certificate")
+	}
+}
 func TestValidateInsecureLocalAddress(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:50052", "[::1]:50052"} {
 		if err := ValidateInsecureLocalAddress(address); err != nil {
@@ -91,9 +139,10 @@ func writeTransportTestCertificate(t *testing.T) (string, string, string) {
 		NotBefore:             time.Now().Add(-time.Minute),
 		NotAfter:              time.Now().Add(time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:            []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,
 		IsCA:                  true,
+		URIs:                  []*url.URL{mustTestSPIFFEURL(t, "spiffe://pride.test/service/ai-sdk-server")},
 	}
 	certificateDER, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
 	if err != nil {
@@ -117,4 +166,13 @@ func writeTransportTestCertificate(t *testing.T) (string, string, string) {
 		t.Fatalf("write test CA: %v", err)
 	}
 	return certificateFile, keyFile, caFile
+}
+
+func mustTestSPIFFEURL(t *testing.T, value string) *url.URL {
+	t.Helper()
+	identity, err := url.Parse(value)
+	if err != nil {
+		t.Fatalf("parse test SPIFFE identity: %v", err)
+	}
+	return identity
 }
