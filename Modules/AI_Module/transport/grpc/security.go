@@ -87,9 +87,6 @@ func ValidateInsecureLocalAddress(address string) error {
 	if err != nil || host == "" {
 		return fmt.Errorf("insecure-local AI Module transport requires an explicit loopback host, got %q", address)
 	}
-	if strings.EqualFold(host, "localhost") {
-		return nil
-	}
 	ip := net.ParseIP(host)
 	if ip == nil || !ip.IsLoopback() {
 		return fmt.Errorf("insecure-local AI Module transport requires a loopback address, got %q", address)
