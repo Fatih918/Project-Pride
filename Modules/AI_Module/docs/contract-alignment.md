@@ -63,7 +63,7 @@ Any wording in the AI Configuration specification that says the SDK itself execu
 
 ## 4. Capability taxonomy versus protocol operations
 
-The stable AI Capability Specification defines logical capabilities. The current Protobuf contract defines a generic Execute envelope and a text-generation operation schema.
+The stable AI Capability Specification v3.1.0 defines logical capabilities and a normative Generation v1 contract. The current Protobuf contract defines a generic Execute envelope and the typed text-generation request/response schema.
 
 These are different abstraction levels:
 
@@ -71,9 +71,9 @@ These are different abstraction levels:
 - A protocol operation describes the typed request/response payload carried by the SDK.
 - A provider operation translates that request into a vendor/runtime-specific call.
 
-The identifier `text.generate` and the `TextGenerateInput/Output` messages currently exist, and Gemini has a concrete implementation for that operation. However, the stable capability specification does not explicitly map `text.generate` to its Generation capability or define the required semantics of that mapping.
+The Generation v1 contract now explicitly maps `text.generate` to the `TextGenerateInput/Output` messages. Its semantics are intentionally narrow: one non-empty prompt, one complete text response, no conversation history, and no streaming. See `docs/generation-v1-contract.md`.
 
-Until that mapping is formalized, `text.generate` must not be used as evidence that the complete stable Generation capability is supported. The capability support matrix records this limitation.
+This resolves the specification mapping but does not prove provider conformance. Gemini has a concrete implementation; real SDK-to-Module evidence and the Ollama implementation remain outstanding. The capability support matrix tracks those separate evidence levels.
 
 Conversation must remain distinct: a prompt-only request is not sufficient to claim multi-turn conversation semantics.
 
@@ -127,7 +127,7 @@ The current `cmd/ai-module` executable is an integration echo harness, not a pro
 ## 8. Required follow-up work
 
 1. Correct the AI Configuration specification wording for Module-owned configuration/credential resolution.
-2. Map logical Generation capability to a versioned protocol operation, including input/output semantics and unsupported behavior.
+2. [x] Map logical Generation capability to a versioned protocol operation, including input/output semantics and unsupported behavior (`docs/generation-v1-contract.md`).
 3. Keep the capability support matrix current as implementation evidence is added.
 4. Add reproducible Protobuf generation and drift-check CI.
 5. Separate the echo integration harness from the eventual production Module composition.

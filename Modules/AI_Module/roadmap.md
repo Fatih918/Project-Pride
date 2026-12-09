@@ -147,19 +147,19 @@ Architecture invariants:
 
 ### M0 — Contract and architecture alignment
 
-**Status: In progress — audit completed; implementation decisions remain.**
+**Status: In progress — Generation v1 semantics are defined; remaining M0 work is specification reconciliation and reproducible Protobuf generation.**
 
 - [x] Inspect AI Module and AI SDK repository layout and key runtime/transport files.
 - [x] Compare the current AI Module and AI SDK Protobuf wire schemas.
 - [x] Identify concrete provider implementations versus adapter-only packages.
 - [x] Identify the current standalone Module executable composition.
-- [ ] Reconcile stable AI Module, AI SDK, AI Configuration, and AI Capability specifications with actual implementation boundaries.
+- [x] Reconcile the AI Configuration and Capability contracts with actual implementation boundaries; remaining AI SDK/Module normative wording review is still required.
 - [x] Publish a capability support matrix with explicit implementation/evidence status (`docs/capability-support-matrix.md`).
 - [x] Record the canonical Protobuf source and generated-code policy (`docs/contract-alignment.md`); reproducible generation and CI drift checks remain follow-up implementation work.
-- [x] Define the minimum supported provider/runtime baseline for the first production milestone (Gemini remote + Ollama local, behind one versioned text-generation capability contract).
+- [x] Define the minimum supported provider/runtime baseline for the first production milestone (Gemini remote + Ollama local, behind Generation v1).
 - [x] Record explicit development-only versus production configuration behavior (`docs/contract-alignment.md`).
 
-**Exit criteria:** No ambiguity about the canonical SDK contract, provider support claims, capability coverage, or production composition target.
+**Exit criteria:** No ambiguity about the canonical SDK contract, provider support claims, capability coverage, or production composition target. Remaining: reconcile all normative SDK/Module protocol docs and implement reproducible Protobuf generation with drift CI.
 
 ### M1 — Provider runtime foundation
 
@@ -322,11 +322,13 @@ Do not mark a row supported until its required evidence exists.
 - [AI contract alignment](docs/contract-alignment.md) records ownership boundaries, configuration/credential resolution, Protobuf source policy, first provider baseline, and development-versus-production behavior.
 - [Capability support matrix](docs/capability-support-matrix.md) distinguishes specified capabilities from protocol representation, concrete provider operations, SDK-to-Module evidence, and live verification.
 - The AI Configuration specification was clarified so configuration and credential resolution belong to the AI Module, not the AI SDK.
-- The remaining M0 gap is formal mapping of the existing `text.generate` operation to a versioned stable capability contract, plus a full reconciliation of all normative specification language.
+- [Generation v1 contract](docs/generation-v1-contract.md) formalizes the stable `text.generate` operation and its narrow single-turn semantics.
+- [ ] Reconcile remaining normative AI SDK/Module protocol documentation.
+- [ ] Implement reproducible Protobuf generation and CI drift detection.
 
 ## 8. Immediate next PR sequence
 
-1. **AI contract alignment:** capability/provider support matrix, canonical Protobuf generation policy, specification/document alignment, and explicit development-vs-production boundary.
+1. **AI M0 completion:** reconcile normative SDK/Module protocol documentation and implement reproducible Protobuf generation plus CI drift detection.
 2. **Gemini production path:** complete real SDK-to-Module composition and record live E2E evidence.
 3. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
 4. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
