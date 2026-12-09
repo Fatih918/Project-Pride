@@ -11,7 +11,7 @@ import (
 	grpcclient "pride-ai-sdk/server/internal/transport/grpc"
 
 	"google.golang.org/grpc"
-	)
+)
 
 const (
 	defaultSDKServerAddress = "127.0.0.1:50051"
