@@ -36,8 +36,9 @@ For mtls mode, configure:
 | PRIDE_AI_MODULE_TLS_CERT_FILE | AI Module server certificate PEM. |
 | PRIDE_AI_MODULE_TLS_KEY_FILE | Matching private key PEM. |
 | PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE | Dedicated CA bundle used to verify SDK client certificates. |
+| PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID | Exact URI SAN identity authorized to call the Module, e.g. `spiffe://pride.local/service/ai-sdk-server`. |
 
-The client CA bundle must be narrowly scoped to the AI SDK service identity. Do not use a general-purpose machine or public CA bundle. The SDK client must present a certificate signed by this trust root, and its server CA bundle must validate the Module certificate. The configured Module address must match a DNS/IP SAN on that certificate.
+The client CA bundle must be narrowly scoped to the AI SDK service identity. Do not use a general-purpose machine or public CA bundle. The SDK client must present a certificate signed by this trust root **and** contain the exact SPIFFE URI SAN configured in `PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID`; a trusted chain without the expected service identity is rejected. The SDK client's server CA bundle must also validate the Module certificate. The configured Module address must match a DNS/IP SAN on that certificate.
 
 The SDK Server's own inbound listener remains loopback-only until caller authentication is implemented. Do not expose PRIDE_AI_SDK_ADDR beyond loopback.
 
