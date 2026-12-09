@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"pride-ai-module/configuration"
+	selectioncontract "pride-ai-module/contracts/selection"
 )
 
 // ConfigurationStoreAdapter persists the selected configuration through the
