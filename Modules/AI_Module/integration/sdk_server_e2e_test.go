@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -114,6 +115,7 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 	t.Setenv("PRIDE_AI_MODULE_TLS_CERT_FILE", serverCertFile)
 	t.Setenv("PRIDE_AI_MODULE_TLS_KEY_FILE", serverKeyFile)
 	t.Setenv("PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE", caFile)
+	t.Setenv("PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID", "spiffe://pride.test/service/ai-sdk-server")
 	moduleCredentials, err := grpcsecurity.ServerTransportCredentialsFromEnv()
 	if err != nil {
 		t.Fatalf("load Module mTLS credentials: %v", err)
@@ -340,6 +342,13 @@ func createTestMTLSMaterial(t *testing.T) (string, string, string, string, strin
 			ExtKeyUsage:  []x509.ExtKeyUsage{usage},
 			DNSNames:     []string{"localhost"},
 			IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		}
+		if name == "ai-sdk-client" {
+			identity, parseErr := url.Parse("spiffe://pride.test/service/ai-sdk-server")
+			if parseErr != nil {
+				t.Fatalf("parse SDK client SPIFFE identity: %v", parseErr)
+			}
+			template.URIs = []*url.URL{identity}
 		}
 		certificateDER, err := x509.CreateCertificate(rand.Reader, template, caTemplate, &key.PublicKey, caKey)
 		if err != nil {
