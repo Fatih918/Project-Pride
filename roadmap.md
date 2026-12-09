@@ -2,7 +2,7 @@
 
 > **Purpose:** Keep one authoritative, dependency-aware view of the work required to build PRIDE. This roadmap records project order, cross-module dependencies, current evidence, and acceptance gates.
 >
-> **Last reviewed:** 2026-12-08  
+> **Last reviewed:** 2026-12-09  
 > **Status:** Active — architecture and foundational modules are still being established.  
 > **Scope:** Entire PRIDE repository and its independently versioned Modules, SDKs, Core, Host, and Interfaces.
 
@@ -44,8 +44,8 @@ The following is based on the repository tree and source inspection on 2026-12-0
 
 | Area | Observed state | Project implication |
 |---|---|---|
-| AI Module | Configuration, credential, selection, execution, provider abstractions, and Gemini runtime exist. AI SDK single-source Protobuf generation and CI drift/test/vet checks are verified. OpenAI/Local adapters exist, but concrete runtimes were not found. Standalone Module executable remains an integration echo harness. | Implement and verify real Gemini and Ollama execution through the public SDK-to-Module path, then production composition and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
-| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified Buf lint, generation drift, tests, and vet for both Go modules. | Harden production transport, lifecycle, and deployment with AI Module. |
+| AI Module | PR #243 merged a persistent Gemini runtime composition (SQLite configuration, encrypted credentials, durable selection, fail-closed Gemini-only registration, loopback gRPC, bounded shutdown). A deterministic public SDK-server → AI Module → Gemini-adapter E2E test with a fake provider is being added in the current PR; authenticated transport and live Gemini API evidence remain open. OpenAI/Local still lack concrete runtimes. | Complete SDK-to-Module acceptance, harden transport, implement concrete Ollama runtime, then verify live provider/runtime behavior and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
+| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified Buf lint, generation drift, tests, and vet for both Go modules. Deterministic SDK-server → Module E2E acceptance is being added in the current integration-test PR. | Harden production transport, lifecycle, and deployment with AI Module. |
 | Memory Module | No `Modules/Memory_Module` implementation was found. | Design and implement Memory domain before Core assumes a Memory API. |
 | Memory SDK | No Memory SDK module was found. | Define stable contract before Core integration. |
 | Plugin Module | Substantial domain, installation, trust, capability, lifecycle, IPC, Bootstrap, and Linux containment foundations exist. M3–M6 integration and cross-platform work remain. | Continue as a parallel security/runtime workstream; do not treat Linux progress as cross-platform readiness. |
@@ -86,6 +86,7 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [ ] Implement additional providers through the provider contract without changing Core or the public AI SDK contract.
 - [x] Establish one canonical AI Protobuf schema, reproducible SDK/Module bindings, and CI drift checks (PR #240).
 - [ ] Verify real SDK → AI Module → Gemini and Ollama execution, error behavior, credential isolation, and lifecycle.
+- [ ] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E evidence with a fake provider (current PR; pending CI and merge).
 
 #### 1B. Memory Module + Memory SDK
 
@@ -221,7 +222,7 @@ These streams can progress while respecting the dependency gates above.
 
 1. Review/merge [PR #236 — Single Host architecture](https://github.com/Fatih918/Project-Pride/pull/236) when ready.
 2. Review this project roadmap and the [AI Module gap-closure roadmap](Modules/AI_Module/roadmap.md).
-3. Start with AI Module/SDK contract and runtime gaps; in parallel, begin Memory architecture and SDK specification.
+3. Complete the AI SDK-to-Module acceptance test, then prioritize authenticated transport and the concrete Ollama runtime. Continue Memory architecture and SDK specification as the next foundational dependency in parallel.
 4. Define the MCP Module boundary and protocol role before implementing its runtime.
 5. Revisit Core implementation only after minimum AI and Memory contracts are stable and the MCP/Plugin integration ports are specified.
 
