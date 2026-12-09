@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-09  
-> **Status:** Contract alignment and single-source Protobuf generation are verified. Gemini runtime composition is being implemented; transport security and real SDK-to-provider acceptance remain open.  
+> **Status:** Contract alignment, single-source Protobuf generation, and persistent Gemini runtime composition are merged. Deterministic public SDK-server → AI Module → Gemini-adapter acceptance is being added; authenticated transport and live Gemini API verification remain open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -20,11 +20,11 @@ The principal gaps are:
 
 1. Only Gemini has a concrete external provider implementation in the inspected implementation tree.
 2. OpenAI and Local currently expose adapters that wrap an injected `provider.Provider`; concrete OpenAI and local-runtime providers were not found.
-3. The standalone AI Module executable composes an `integration.echo` implementation with in-memory configuration and credential stores. It is an SDK ↔ Module integration bootstrap, not a production runtime composition.
-4. AI Module and AI SDK contain separate copies of the same Protobuf wire schema. The messages/service currently match, but their `go_package` options differ. The canonical source and drift prevention need to be made explicit.
+3. The standalone AI Module executable now composes persistent SQLite configuration, encrypted credentials, durable selection, the real Gemini adapter, and bounded graceful shutdown. It remains Gemini-only and its gRPC transport is not authenticated.
+4. The canonical editable Protobuf schema is now `sdks/ai/proto/ai_sdk.proto`; SDK and Module bindings are generated from it with CI drift detection.
 5. The SDK server uses insecure gRPC transport credentials for its downstream Module connection and does not show a production transport-security/bootstrap policy.
 6. The concrete Gemini runtime currently implements `text.generate`; the broader AI Capability specification defines a wider capability surface that has not been demonstrated by the current runtime implementation.
-7. Persistence implementations exist, but the standalone Module executable does not compose them.
+7. Persistent configuration and encrypted credential stores are wired into the standalone executable; key provisioning, rotation, backup/restore, and operational recovery policy remain incomplete.
 8. Provider/runtime lifecycle, health/readiness, observability, and real end-to-end conformance need a production acceptance gate.
 
 **Do not integrate Core against assumptions that these gaps are already closed.**
@@ -37,7 +37,7 @@ The principal gaps are:
 |---|---|---|
 | AI Configuration domain | Configuration types, validation, service, stores, SQLite implementation and tests | Foundation exists; production composition and operational behavior still need verification |
 | Credential domain | Credential service, encrypted store, SQLite implementation, key-source abstractions and tests | Foundation exists; production key management, rotation, backup/restore and deployment policy need verification |
-| Active selection | Selection service and memory store | Foundation exists; durable production selection and consistency need verification |
+| Active selection | Selection service, configuration-store adapter, SQLite-backed active state, and restart test | Durable selection is composed; behavior after configuration deletion/disablement still needs verification |
 | Execution orchestration | Executor, configuration/credential resolution, implementation resolver and execution tests | Foundation exists |
 | Provider abstraction | `provider.Provider`, provider request/response, resolver and client cache | Foundation exists; lifecycle/cache behavior must be generalized and verified for all concrete providers |
 | Gemini | Concrete `RealProvider` using Google GenAI SDK; `text.generate`; provider factory; cache-aware adapter; error handling; tests | Only concrete real provider implementation found |
@@ -45,7 +45,7 @@ The principal gaps are:
 | Local | `implementation/local/Adapter` | Adapter only; tests use a fake `provider.Provider`; no concrete Ollama/LM Studio/llama.cpp/vLLM runtime implementation found |
 | AI Module gRPC | AI service server, transport mapper, error mapping, and transport/E2E-style tests | Transport foundation exists |
 | AI SDK | Separate Go module, `pride.ai.v1` Protobuf/gRPC contract, SDK server, downstream client adapter, and test client | SDK foundation exists; production transport and lifecycle policy remain |
-| Executable composition | `Modules/AI_Module/pride-ai-module/cmd/ai-module/main.go` | Currently registers `integration.echo`, hardcodes an integration credential, and uses memory stores |
+| Executable composition | `Modules/AI_Module/pride-ai-module/cmd/ai-module/main.go` | PR #243 composes SQLite configuration, encrypted credentials, durable selection, and the real Gemini adapter; only Gemini is registered and unsupported selections fail closed |
 | Live Gemini test | Opt-in tests gated by `GEMINI_RUN_LIVE_API_TEST=1` (legacy test has a separate opt-in flag) | Test mechanism exists; audit did not execute or verify a live request |
 
 ### 2.2 Provider/runtime status
@@ -62,29 +62,19 @@ A provider is **implemented** only when a concrete provider can execute the agre
 
 ### 2.3 SDK and Protobuf audit
 
-The following files currently contain the same visible wire schema:
-
-- `sdks/ai/proto/ai_sdk.proto`
-- `Modules/AI_Module/proto/ai_sdk.proto`
-
-Both declare package `pride.ai.v1`, `AIService.Execute`, `ExecuteRequest`, `ExecuteResponse`, `AIError`, `TextGenerateInput`, and `TextGenerateOutput`. Their `go_package` values differ because they generate bindings for different Go modules.
-
-This is not currently evidence of a wire-schema mismatch. It is a **source-of-truth and drift risk**: future changes could update one copy without the other.
-
-The current SDK documentation describes `sdks/ai/proto/ai_sdk.proto` as the canonical protocol source. The implementation should preserve that ownership and make the Module-side generated binding reproducible from the same schema, or adopt another explicit generation arrangement that does not create two independently edited contracts.
+The only editable wire schema is `sdks/ai/proto/ai_sdk.proto`. The Module-side duplicate source was removed; both Go binding packages are generated reproducibly from the canonical schema with module-specific Go package mapping. CI verifies Buf lint, generation, and generated-file drift (PR #240). This removes independently edited protocol sources.
 
 ### 2.4 Production composition and transport audit
 
-The current standalone Module executable is explicitly an integration bootstrap:
+PR #243 replaced the integration-echo bootstrap with a Gemini-backed composition:
 
-- It registers `integration.echo`, not Gemini/OpenAI/Local production providers.
-- It creates a hardcoded integration credential.
-- It uses in-memory configuration and credential stores.
-- It creates an integration configuration and selection on startup.
+- SQLite-backed configuration and encrypted credential stores are opened at startup.
+- First-run Gemini configuration is bootstrapped only when no active configuration exists; an existing user selection is preserved.
+- The active configuration is resolved from persistent state, and only the Gemini implementation is registered. Unsupported selected implementations fail closed.
+- The listener defaults to `127.0.0.1:50052`; this limits exposure but does not authenticate callers.
+- The Module executable performs bounded graceful gRPC shutdown and closes its stores/provider cache.
 
-The SDK executable currently uses `grpc.WithTransportCredentials(insecure.NewCredentials())` for its connection to the Module. Its inspected `main.go` does not implement graceful shutdown or a production TLS/authentication configuration.
-
-These are valid development shortcuts only when clearly isolated as such. They are not an acceptable production deployment posture.
+The SDK executable still uses insecure gRPC credentials for its downstream Module connection and does not yet provide a production TLS/authentication profile. Loopback-only defaults are not a substitute for authenticated transport.
 
 ### 2.5 Capability coverage
 
@@ -168,12 +158,12 @@ Architecture invariants:
 
 #### M1.1 Gemini completion
 
-- [ ] Keep the current real Gemini provider as the reference implementation.
+- [x] Keep the current real Gemini provider as the reference implementation.
 - [ ] Verify supported model/configuration validation and safe diagnostics.
 - [ ] Verify cancellation, deadlines, provider error normalization, empty/malformed responses, and client lifecycle.
 - [ ] Run and record an opt-in live Gemini request using a test credential outside source control.
 - [x] Add deterministic Module gRPC E2E coverage from the public Module RPC through configuration/credential resolution, Gemini adapter/cache, and the concrete provider implementation (external Gemini API is faked).
-- [ ] Verify the real request through the final SDK Server → AI Module → Gemini path, not only the Module gRPC boundary.
+- [ ] Verify the public SDK Server → AI Module → Gemini adapter path with a deterministic fake provider (implementation is in the current integration-test PR; pending CI and merge).
 - [ ] Run and record an opt-in live Gemini request through the final SDK → Module → Gemini path using a test credential outside source control.
 - [ ] Ensure cache invalidation follows configuration/credential changes and retired clients close after active leases complete.
 
@@ -211,9 +201,9 @@ Architecture invariants:
 **Goal:** Make the existing configuration and credential foundations usable by a production composition.
 
 - [ ] Verify SQLite configuration store behavior under restart, concurrent access, corruption, and schema evolution.
-- [ ] Wire persistent configuration storage into the production Module composition.
-- [ ] Verify active selection durability and behavior when a selected configuration is disabled, deleted, or invalid.
-- [ ] Wire encrypted credential storage into production composition; remove hardcoded integration credentials from production paths.
+- [x] Wire persistent configuration storage into the production Module composition (PR #243).
+- [x] Verify active selection survives restart (PR #243); behavior after a selected configuration is disabled, deleted, or invalid remains open.
+- [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
 - [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
 - [ ] Ensure configuration deletion/update invalidates provider clients and credentials safely.
 - [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
@@ -243,14 +233,14 @@ Architecture invariants:
 
 **Goal:** Replace the integration echo bootstrap with an explicit, configurable composition of real domain services.
 
-- [ ] Separate the integration echo executable/test harness from the production AI Module executable.
-- [ ] Build a composition root that wires configuration store, credential store/key source, selection, provider registry/factories, implementation resolver, execution service, transport server, and lifecycle.
-- [ ] Register only provider implementations that are configured and supported; do not silently fall back to echo or another provider.
-- [ ] Load configuration from validated environment/config files or the approved platform configuration boundary; do not hardcode credentials.
-- [ ] Define listener bind defaults and deployment profiles; avoid exposing unauthenticated listeners on all interfaces.
-- [ ] Implement startup validation and fail-fast diagnostics without printing secrets.
+- [x] Replace the integration-echo executable composition with the Gemini-backed runtime composition (PR #243).
+- [x] Build a composition root wiring persistent configuration, encrypted credentials/key source, durable selection, Gemini provider factory/cache, implementation resolver, execution, gRPC transport, and lifecycle (PR #243).
+- [x] Register only the Gemini implementation currently supported by the executable; unsupported selected implementations fail closed (PR #243).
+- [x] Bootstrap initial Gemini configuration from environment variables only when no active configuration exists; persist configuration and encrypted credentials (PR #243).
+- [x] Default the Module listener to loopback; authenticated transport remains a separate requirement (PR #243).
+- [x] Validate key/configuration bootstrap and fail closed for unsupported active implementations (PR #243).
 - [ ] Implement health/readiness and dependency checks.
-- [ ] Implement graceful shutdown with bounded drain and provider/cache cleanup.
+- [x] Implement bounded graceful gRPC shutdown and provider/store cleanup (PR #243).
 - [ ] Ensure provider cache/client close errors are observable without leaking sensitive data.
 - [ ] Add a reproducible local development mode with explicit fake/test providers.
 
@@ -331,9 +321,9 @@ Do not mark a row supported until its required evidence exists.
 
 ## 8. Immediate next PR sequence
 
-1. **Gemini runtime composition:** use persistent configuration and encrypted credentials, register the real Gemini provider factory, and verify startup/restart behavior.
-2. **Gemini SDK-to-provider acceptance:** exercise the public SDK client through SDK server, AI Module gRPC, execution, and Gemini; keep live API evidence opt-in.
-3. **SDK transport hardening:** authentication, TLS, limits, health/readiness, and graceful shutdown before any non-loopback deployment.
+1. **Completed — Gemini runtime composition (PR #243):** persistent configuration, encrypted credentials, durable selection, Gemini provider registration, fail-closed startup, loopback binding, and bounded shutdown are merged.
+2. **Current — SDK-to-Module acceptance:** deterministic public SDK server → AI Module → Gemini adapter test with a fake provider; the real Gemini API remains an opt-in test.
+3. **SDK transport hardening:** authentication, TLS or authenticated local IPC, payload/deadline limits, health/readiness, and lifecycle before any non-loopback deployment.
 4. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
 5. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
 6. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
@@ -342,9 +332,9 @@ PRs should remain focused, but each feature PR must include its tests and docume
 
 **Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. The next implementation should complete the Gemini production execution path, including tests and opt-in live evidence; do not add another adapter without a concrete runtime.
 
-## 9. Gemini runtime composition implementation (PR in progress)
+## 9. Gemini runtime composition (PR #243 merged)
 
-The standalone AI Module executable is being changed from the integration-only `integration.echo` harness to a Gemini-backed runtime composition.
+The standalone AI Module executable now uses a persistent, Gemini-backed runtime composition rather than the integration-only `integration.echo` harness.
 
 - [x] Open persistent SQLite configuration storage from `PRIDE_AI_MODULE_DB` (default: `pride-ai-module.db`).
 - [x] Store credentials through encrypted SQLite using a 32-byte base64 key from `PRIDE_AI_CREDENTIAL_ENCRYPTION_KEY`.
