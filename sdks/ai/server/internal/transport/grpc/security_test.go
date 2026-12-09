@@ -2,9 +2,9 @@ package grpc
 
 import (
 	"crypto/ecdsa"
-	"crypto/tls"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -68,7 +68,6 @@ func TestModuleTransportCredentialsRejectInvalidCA(t *testing.T) {
 		t.Fatalf("credentials = %v, error = %v; want invalid CA error", credentials, err)
 	}
 }
-
 
 func TestSDKServerTransportCredentialsRequireExplicitMode(t *testing.T) {
 	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "")
