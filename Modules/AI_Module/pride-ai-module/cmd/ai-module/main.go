@@ -44,6 +44,18 @@ func run() error {
 	databasePath := envOrDefault("PRIDE_AI_MODULE_DB", defaultDatabasePath)
 	dsn := "file:" + databasePath
 
+	// Validate transport policy before opening databases or bootstrapping
+	// credentials so an invalid deployment profile has no startup side effects.
+	transportCredentials, err := grpcsecurity.ServerTransportCredentialsFromEnv()
+	if err != nil {
+		return fmt.Errorf("configure AI Module transport security: %w", err)
+	}
+	if transportCredentials == nil {
+		if err := grpcsecurity.ValidateInsecureLocalAddress(address); err != nil {
+			return err
+		}
+	}
+
 	configurationStore, err := configuration.NewSQLiteStore(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("open AI configuration database: %w", err)
@@ -100,16 +112,6 @@ func run() error {
 		resolver,
 		credentialResolver,
 	)
-
-	transportCredentials, err := grpcsecurity.ServerTransportCredentialsFromEnv()
-	if err != nil {
-		return fmt.Errorf("configure AI Module transport security: %w", err)
-	}
-	if transportCredentials == nil {
-		if err := grpcsecurity.ValidateInsecureLocalAddress(address); err != nil {
-			return err
-		}
-	}
 
 	grpcServer, err := server.NewGRPCServerWithCredentials(executor, address, transportCredentials)
 	if err != nil {
