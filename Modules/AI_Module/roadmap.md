@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-09  
-> **Status:** Contract alignment and single-source Protobuf generation are verified; provider/runtime implementation and production composition remain incomplete.  
+> **Status:** Contract alignment and single-source Protobuf generation are verified. Gemini runtime composition is being implemented; transport security and real SDK-to-provider acceptance remain open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -331,13 +331,30 @@ Do not mark a row supported until its required evidence exists.
 
 ## 8. Immediate next PR sequence
 
-1. **Gemini production path:** complete real SDK-to-Module composition and record live E2E evidence.
-2. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
-3. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
-4. **Persistent production composition:** wire SQLite configuration and encrypted credential stores with approved key provisioning.
-5. **SDK transport hardening:** authentication, transport security, limits, health/readiness, and graceful shutdown.
+1. **Gemini runtime composition:** use persistent configuration and encrypted credentials, register the real Gemini provider factory, and verify startup/restart behavior.
+2. **Gemini SDK-to-provider acceptance:** exercise the public SDK client through SDK server, AI Module gRPC, execution, and Gemini; keep live API evidence opt-in.
+3. **SDK transport hardening:** authentication, TLS, limits, health/readiness, and graceful shutdown before any non-loopback deployment.
+4. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
+5. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
 6. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
 **Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. The next implementation should complete the Gemini production execution path, including tests and opt-in live evidence; do not add another adapter without a concrete runtime.
+
+## 9. Gemini runtime composition implementation (PR in progress)
+
+The standalone AI Module executable is being changed from the integration-only `integration.echo` harness to a Gemini-backed runtime composition.
+
+- [x] Open persistent SQLite configuration storage from `PRIDE_AI_MODULE_DB` (default: `pride-ai-module.db`).
+- [x] Store credentials through encrypted SQLite using a 32-byte base64 key from `PRIDE_AI_CREDENTIAL_ENCRYPTION_KEY`.
+- [x] Bootstrap the first Gemini configuration only when no active configuration exists, using `GEMINI_API_KEY` and `PRIDE_AI_GEMINI_MODEL`; never overwrite an existing selection.
+- [x] Resolve active selection from the same persisted configuration state rather than a separate in-memory selection store.
+- [x] Register the real Gemini provider factory behind the existing cache-aware Gemini adapter.
+- [x] Default the gRPC listener to loopback (`127.0.0.1:50052`) rather than exposing an unauthenticated listener on all interfaces.
+- [ ] Verify module tests, formatting, vet, and CI on the implementation PR.
+- [ ] Add full public SDK-client → AI SDK server → AI Module → Gemini provider integration evidence.
+- [ ] Add authenticated TLS transport before allowing non-loopback deployment.
+- [ ] Record live Gemini API evidence only when the opt-in test is actually run with a valid user-supplied key.
+
+This composition is not a production-readiness declaration. The current gRPC server still lacks authenticated TLS, the public SDK path has not yet been exercised against this executable, and live Gemini API execution remains unverified.
