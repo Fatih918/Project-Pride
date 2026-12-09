@@ -279,11 +279,22 @@ func (p *sdkE2EFakeProvider) Execute(
 
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve integration test source path")
+	currentDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("resolve integration test working directory: %v", err)
 	}
-	return filepath.Clean(filepath.Join(filepath.Dir(currentFile), "../../.."))
+
+	for directory := currentDirectory; ; directory = filepath.Dir(directory) {
+		if _, err := os.Stat(filepath.Join(directory, "sdks", "ai", "go.mod")); err == nil {
+			return directory
+		}
+		parent := filepath.Dir(directory)
+		if parent == directory {
+			break
+		}
+	}
+	t.Fatal("could not locate repository root containing sdks/ai/go.mod")
+	return ""
 }
 
 func sdkServerBinaryName() string {
