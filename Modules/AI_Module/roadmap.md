@@ -2,8 +2,8 @@
 
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
-> **Last reviewed:** 2026-12-08  
-> **Status:** Foundation exists; production runtime composition and provider coverage are incomplete.  
+> **Last reviewed:** 2026-12-09  
+> **Status:** Contract alignment and single-source Protobuf generation are verified; provider/runtime implementation and production composition remain incomplete.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -147,7 +147,7 @@ Architecture invariants:
 
 ### M0 — Contract and architecture alignment
 
-**Status: In progress — Generation v1 semantics and the single-source generation implementation are defined; PR validation remains pending.**
+**Status: Complete for the agreed M0 scope — Generation v1 semantics, canonical schema ownership, reproducible generation, and CI validation are complete. Remaining normative documentation wording is tracked as a focused documentation follow-up.**
 
 - [x] Inspect AI Module and AI SDK repository layout and key runtime/transport files.
 - [x] Compare the current AI Module and AI SDK Protobuf wire schemas.
@@ -159,7 +159,7 @@ Architecture invariants:
 - [x] Define the minimum supported provider/runtime baseline for the first production milestone (Gemini remote + Ollama local, behind Generation v1).
 - [x] Record explicit development-only versus production configuration behavior (`docs/contract-alignment.md`).
 
-**Exit criteria:** No ambiguity about the canonical SDK contract, provider support claims, capability coverage, or production composition target. The single-source generation workflow is implemented in the current PR; M0 remains open until CI proves generation, drift detection, tests, and vet succeed and the remaining normative SDK/Module protocol documentation is reconciled.
+**Exit criteria:** Canonical schema ownership, provider support claims, capability coverage, and production composition target are explicit. PR #240 merged and its workflow passed Buf lint, generation, drift detection, tests, and vet for both Go modules. Remaining normative SDK/Module protocol wording is handled as a documentation maintenance item; it does not block provider runtime implementation.
 
 ### M1 — Provider runtime foundation
 
@@ -224,8 +224,8 @@ Architecture invariants:
 **Goal:** Make the public SDK a stable, secure, versioned boundary.
 
 - [ ] Keep `sdks/ai/proto/ai_sdk.proto` as the canonical editable wire schema unless a documented architecture decision replaces it.
-- [ ] Generate SDK and Module Go bindings reproducibly from the canonical schema, accounting for each module's Go package path.
-- [ ] Add CI drift detection so generated bindings cannot silently diverge.
+- [x] Generate SDK and Module Go bindings reproducibly from the canonical schema, accounting for each module's Go package path (PR #240).
+- [x] Add CI drift detection so generated bindings cannot silently diverge (PR #240).
 - [ ] Align the SDK specification, protocol specification, boundary design, usage guide, and README with actual behavior; remove stale Draft/Stable contradictions.
 - [ ] Define compatibility rules for additive fields, unknown fields, capability payload evolution, and breaking changes.
 - [ ] Define request/response validation, request correlation, metadata limits, payload size limits, and error semantics.
@@ -324,7 +324,7 @@ Do not mark a row supported until its required evidence exists.
 - The AI Configuration specification was clarified so configuration and credential resolution belong to the AI Module, not the AI SDK.
 - [Generation v1 contract](docs/generation-v1-contract.md) formalizes the stable `text.generate` operation and its narrow single-turn semantics.
 - [ ] Reconcile remaining normative AI SDK/Module protocol documentation.
-- [ ] Implement reproducible Protobuf generation and CI drift detection.
+- [x] Implement reproducible Protobuf generation and CI drift detection (PR #240; workflow passed).
 
 ## 8. Immediate next PR sequence
 
@@ -338,4 +338,4 @@ Do not mark a row supported until its required evidence exists.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
-**Current recommendation:** Finish the contract/runtime gaps before Core uses AI as a platform dependency. The next implementation should start with M0 contract alignment, not a new Core dependency or another provider adapter without a concrete runtime.
+**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. The next implementation should complete the Gemini production execution path, including tests and opt-in live evidence; do not add another adapter without a concrete runtime.
