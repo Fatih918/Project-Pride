@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 
@@ -77,4 +78,21 @@ func requiredFile(name string) (string, error) {
 		return "", fmt.Errorf("%s is required when PRIDE_AI_TRANSPORT_MODE=%q", name, TransportModeMTLS)
 	}
 	return value, nil
+}
+
+// ValidateInsecureLocalAddress prevents the plaintext development profile
+// from binding the AI Module to a non-loopback interface.
+func ValidateInsecureLocalAddress(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil || host == "" {
+		return fmt.Errorf("insecure-local AI Module transport requires an explicit loopback host, got %q", address)
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("insecure-local AI Module transport requires a loopback address, got %q", address)
+	}
+	return nil
 }
