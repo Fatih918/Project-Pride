@@ -1,0 +1,11 @@
+version: v2
+
+modules:
+  - path: proto
+
+lint:
+  use:
+    - STANDARD
+  # The public AI schema intentionally uses a flat proto/ directory.
+  except:
+    - PACKAGE_DIRECTORY_MATCH
