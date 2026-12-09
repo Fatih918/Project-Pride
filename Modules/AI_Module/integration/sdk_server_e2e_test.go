@@ -2,8 +2,14 @@ package integration
 
 import (
 	"bufio"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"context"
 	"fmt"
+	"math/big"
 	"io"
 	"net"
 	"os"
@@ -29,6 +35,7 @@ import (
 	"pride-ai-module/provider"
 	"pride-ai-module/selection"
 	"pride-ai-module/server"
+	grpcsecurity "pride-ai-module/transport/grpc"
 )
 
 const (
@@ -101,7 +108,16 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 		resolver,
 		nil,
 	)
-	moduleServer, err := server.NewGRPCServer(moduleExecutor, "127.0.0.1:0")
+	caFile, serverCertFile, serverKeyFile, clientCertFile, clientKeyFile := createTestMTLSMaterial(t)
+	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "mtls")
+	t.Setenv("PRIDE_AI_MODULE_TLS_CERT_FILE", serverCertFile)
+	t.Setenv("PRIDE_AI_MODULE_TLS_KEY_FILE", serverKeyFile)
+	t.Setenv("PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE", caFile)
+	moduleCredentials, err := grpcsecurity.ServerTransportCredentialsFromEnv()
+	if err != nil {
+		t.Fatalf("load Module mTLS credentials: %v", err)
+	}
+	moduleServer, err := server.NewGRPCServerWithCredentials(moduleExecutor, "127.0.0.1:0", moduleCredentials)
 	if err != nil {
 		t.Fatalf("create AI Module gRPC server: %v", err)
 	}
@@ -149,9 +165,12 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 	sdkCommand := exec.CommandContext(ctx, sdkBinary)
 	sdkCommand.Dir = sdkDirectory
 	sdkCommand.Env = setEnvironment(sdkProcessEnvironment(), map[string]string{
-		"PRIDE_AI_MODULE_ADDR": moduleServer.Address(),
-		"PRIDE_AI_SDK_ADDR":    sdkAddress,
-		"PRIDE_AI_TRANSPORT_MODE": "insecure-local",
+		"PRIDE_AI_MODULE_ADDR":                    moduleServer.Address(),
+		"PRIDE_AI_SDK_ADDR":                       sdkAddress,
+		"PRIDE_AI_TRANSPORT_MODE":                 "mtls",
+		"PRIDE_AI_MODULE_TLS_CA_FILE":             caFile,
+		"PRIDE_AI_MODULE_TLS_CLIENT_CERT_FILE":    clientCertFile,
+		"PRIDE_AI_MODULE_TLS_CLIENT_KEY_FILE":     clientKeyFile,
 	})
 
 	stdout, err := sdkCommand.StdoutPipe()
@@ -278,6 +297,73 @@ func (p *sdkE2EFakeProvider) Execute(
 	}, nil
 }
 
+
+func createTestMTLSMaterial(t *testing.T) (string, string, string, string, string) {
+	t.Helper()
+	directory := t.TempDir()
+
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate test CA key: %v", err)
+	}
+	caTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(100),
+		Subject:               pkix.Name{CommonName: "PRIDE AI E2E Test CA"},
+		NotBefore:             time.Now().Add(-time.Minute),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatalf("create test CA: %v", err)
+	}
+	caFile := filepath.Join(directory, "ca.pem")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600); err != nil {
+		t.Fatalf("write test CA: %v", err)
+	}
+
+	writeLeaf := func(name string, serial int64, usage x509.ExtKeyUsage) (string, string) {
+		t.Helper()
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatalf("generate %s key: %v", name, err)
+		}
+		template := &x509.Certificate{
+			SerialNumber: big.NewInt(serial),
+			Subject:      pkix.Name{CommonName: name},
+			NotBefore:    time.Now().Add(-time.Minute),
+			NotAfter:     time.Now().Add(time.Hour),
+			KeyUsage:     x509.KeyUsageDigitalSignature,
+			ExtKeyUsage:  []x509.ExtKeyUsage{usage},
+			DNSNames:     []string{"localhost"},
+			IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+		}
+		certificateDER, err := x509.CreateCertificate(rand.Reader, template, caTemplate, &key.PublicKey, caKey)
+		if err != nil {
+			t.Fatalf("create %s certificate: %v", name, err)
+		}
+		keyDER, err := x509.MarshalECPrivateKey(key)
+		if err != nil {
+			t.Fatalf("marshal %s key: %v", name, err)
+		}
+		certificateFile := filepath.Join(directory, name+".pem")
+		keyFile := filepath.Join(directory, name+"-key.pem")
+		if err := os.WriteFile(certificateFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificateDER}), 0o600); err != nil {
+			t.Fatalf("write %s certificate: %v", name, err)
+		}
+		if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600); err != nil {
+			t.Fatalf("write %s key: %v", name, err)
+		}
+		return certificateFile, keyFile
+	}
+
+	serverCertFile, serverKeyFile := writeLeaf("ai-module-server", 101, x509.ExtKeyUsageServerAuth)
+	clientCertFile, clientKeyFile := writeLeaf("ai-sdk-client", 102, x509.ExtKeyUsageClientAuth)
+	return caFile, serverCertFile, serverKeyFile, clientCertFile, clientKeyFile
+}
+
 func repositoryRoot(t *testing.T) string {
 	t.Helper()
 	currentDirectory, err := os.Getwd()
@@ -358,6 +444,9 @@ func sdkProcessEnvironment() []string {
 		"PRIDE_AI_CREDENTIAL_ENCRYPTION_KEY": {},
 		"PRIDE_AI_MODULE_DB":                 {},
 		"PRIDE_AI_GEMINI_MODEL":              {},
+		"PRIDE_AI_MODULE_TLS_CERT_FILE":       {},
+		"PRIDE_AI_MODULE_TLS_KEY_FILE":        {},
+		"PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE":  {},
 	}
 	environment := make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {
