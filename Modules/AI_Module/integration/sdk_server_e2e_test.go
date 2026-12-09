@@ -148,7 +148,7 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 	sdkAddress := reserveTCPAddress(t)
 	sdkCommand := exec.CommandContext(ctx, sdkBinary)
 	sdkCommand.Dir = sdkDirectory
-	sdkCommand.Env = setEnvironment(os.Environ(), map[string]string{
+	sdkCommand.Env = setEnvironment(sdkProcessEnvironment(), map[string]string{
 		"PRIDE_AI_MODULE_ADDR": moduleServer.Address(),
 		"PRIDE_AI_SDK_ADDR":    sdkAddress,
 	})
@@ -338,6 +338,24 @@ func waitForGRPCServer(
 			t.Fatalf("timed out waiting for gRPC server %s: %v", address, ctx.Err())
 		}
 	}
+}
+
+func sdkProcessEnvironment() []string {
+	blocked := map[string]struct{}{
+		"GEMINI_API_KEY":                    {},
+		"PRIDE_AI_CREDENTIAL_ENCRYPTION_KEY": {},
+		"PRIDE_AI_MODULE_DB":                 {},
+		"PRIDE_AI_GEMINI_MODEL":              {},
+	}
+	environment := make([]string, 0, len(os.Environ()))
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if _, sensitive := blocked[key]; sensitive {
+			continue
+		}
+		environment = append(environment, entry)
+	}
+	return environment
 }
 
 func setEnvironment(environment []string, values map[string]string) []string {
