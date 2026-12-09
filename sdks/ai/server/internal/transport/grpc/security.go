@@ -74,26 +74,40 @@ func SDKServerTransportCredentialsFromEnv(sdkAddress string) (credentials.Transp
 		return nil, nil
 	case "mtls":
 		certFile, err := requiredFile("PRIDE_AI_SDK_TLS_CERT_FILE")
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		keyFile, err := requiredFile("PRIDE_AI_SDK_TLS_KEY_FILE")
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		clientCAFile, err := requiredFile("PRIDE_AI_SDK_TLS_CLIENT_CA_FILE")
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 		expectedIdentity, err := requiredSPIFFEIdentity("PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID")
-		if err != nil { return nil, err }
+		if err != nil {
+			return nil, err
+		}
 
 		certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
-		if err != nil { return nil, fmt.Errorf("load AI SDK Server TLS certificate: %w", err) }
+		if err != nil {
+			return nil, fmt.Errorf("load AI SDK Server TLS certificate: %w", err)
+		}
 		caPEM, err := os.ReadFile(clientCAFile)
-		if err != nil { return nil, fmt.Errorf("read AI SDK client CA bundle: %w", err) }
+		if err != nil {
+			return nil, fmt.Errorf("read AI SDK client CA bundle: %w", err)
+		}
 		clientCAs := x509.NewCertPool()
-		if !clientCAs.AppendCertsFromPEM(caPEM) { return nil, fmt.Errorf("AI SDK client CA bundle contains no valid certificates") }
+		if !clientCAs.AppendCertsFromPEM(caPEM) {
+			return nil, fmt.Errorf("AI SDK client CA bundle contains no valid certificates")
+		}
 
 		return credentials.NewTLS(&tls.Config{
-			MinVersion: tls.VersionTLS13,
+			MinVersion:   tls.VersionTLS13,
 			Certificates: []tls.Certificate{certificate},
-			ClientAuth: tls.RequireAndVerifyClientCert,
-			ClientCAs: clientCAs,
+			ClientAuth:   tls.RequireAndVerifyClientCert,
+			ClientCAs:    clientCAs,
 			VerifyConnection: func(state tls.ConnectionState) error {
 				return verifyClientSPIFFEIdentity(state, expectedIdentity)
 			},
@@ -112,16 +126,22 @@ func ValidateLoopbackListenAddress(address string) error {
 
 func requiredSPIFFEIdentity(name string) (string, error) {
 	value, err := requiredFile(name)
-	if err != nil { return "", err }
+	if err != nil {
+		return "", err
+	}
 	identity, err := url.Parse(value)
-	if err != nil || identity.Scheme != "spiffe" || identity.Host == "" || identity.Path == "" || identity.RawQuery != "" || identity.Fragment != "" || identity.User != nil || identity.Port() != "" {
+	if err != nil || identity.Scheme != "spiffe" || identity.Host == "" ||
+		identity.Path == "" || identity.RawQuery != "" || identity.Fragment != "" ||
+		identity.User != nil || identity.Port() != "" {
 		return "", fmt.Errorf("%s must be an absolute SPIFFE ID (spiffe://trust-domain/path)", name)
 	}
 	return identity.String(), nil
 }
 
 func verifyClientSPIFFEIdentity(state tls.ConnectionState, expected string) error {
-	if len(state.PeerCertificates) == 0 { return fmt.Errorf("AI SDK client certificate is missing") }
+	if len(state.PeerCertificates) == 0 {
+		return fmt.Errorf("AI SDK client certificate is missing")
+	}
 	for _, identity := range state.PeerCertificates[0].URIs {
 		if identity.String() == expected { return nil }
 	}
