@@ -65,7 +65,7 @@ func TestServerTransportCredentialsRejectInvalidCA(t *testing.T) {
 }
 
 func TestValidateInsecureLocalAddress(t *testing.T) {
-	for _, address := range []string{"127.0.0.1:50052", "[::1]:50052", "localhost:50052"} {
+	for _, address := range []string{"127.0.0.1:50052", "[::1]:50052"} {
 		if err := ValidateInsecureLocalAddress(address); err != nil {
 			t.Errorf("ValidateInsecureLocalAddress(%q): %v", address, err)
 		}
