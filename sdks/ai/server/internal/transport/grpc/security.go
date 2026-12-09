@@ -23,7 +23,7 @@ func ModuleTransportCredentialsFromEnv(moduleAddress string) (credentials.Transp
 		if !isLoopbackAddress(moduleAddress) {
 			return nil, fmt.Errorf("insecure-local AI Module transport requires a loopback address, got %q", moduleAddress)
 		}
-		return nil, nil
+		return insecure.NewCredentials(), nil
 	case "mtls":
 		caFile, err := requiredFile("PRIDE_AI_MODULE_TLS_CA_FILE")
 		if err != nil {
@@ -71,7 +71,7 @@ func SDKServerTransportCredentialsFromEnv(sdkAddress string) (credentials.Transp
 		if err := ValidateLoopbackListenAddress(sdkAddress); err != nil {
 			return nil, err
 		}
-		return insecure.NewCredentials(), nil
+		return nil, nil
 	case "mtls":
 		certFile, err := requiredFile("PRIDE_AI_SDK_TLS_CERT_FILE")
 		if err != nil { return nil, err }
