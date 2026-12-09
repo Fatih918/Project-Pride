@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"net/url"
 
 	"google.golang.org/grpc/credentials"
 )
@@ -20,6 +21,7 @@ const (
 	moduleServerCertEnv = "PRIDE_AI_MODULE_TLS_CERT_FILE"
 	moduleServerKeyEnv  = "PRIDE_AI_MODULE_TLS_KEY_FILE"
 	moduleClientCAEnv   = "PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE"
+	moduleAllowedClientIdentityEnv = "PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID"
 )
 
 // ServerTransportCredentialsFromEnv loads the AI Module's inbound transport
@@ -43,6 +45,10 @@ func ServerTransportCredentialsFromEnv() (credentials.TransportCredentials, erro
 		if err != nil {
 			return nil, err
 		}
+		expectedClientIdentity, err := requiredSPIFFEIdentity(moduleAllowedClientIdentityEnv)
+		if err != nil {
+			return nil, err
+		}
 
 		certificate, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
@@ -62,6 +68,9 @@ func ServerTransportCredentialsFromEnv() (credentials.TransportCredentials, erro
 			Certificates: []tls.Certificate{certificate},
 			ClientAuth:   tls.RequireAndVerifyClientCert,
 			ClientCAs:    clientCAs,
+			VerifyConnection: func(state tls.ConnectionState) error {
+				return verifyClientSPIFFEIdentity(state, expectedClientIdentity)
+			},
 		}), nil
 	default:
 		return nil, fmt.Errorf(
@@ -70,6 +79,34 @@ func ServerTransportCredentialsFromEnv() (credentials.TransportCredentials, erro
 			TransportModeInsecureLocal,
 		)
 	}
+}
+
+
+func requiredSPIFFEIdentity(name string) (string, error) {
+	value, err := requiredFile(name)
+	if err != nil {
+		return "", err
+	}
+	identity, err := url.Parse(value)
+	if err != nil || identity.Scheme != "spiffe" || identity.Host == "" ||
+		identity.Path == "" || identity.RawQuery != "" || identity.Fragment != "" ||
+		identity.User != nil || identity.Port() != "" {
+		return "", fmt.Errorf("%s must be an absolute SPIFFE ID (spiffe://trust-domain/path)", name)
+	}
+	return identity.String(), nil
+}
+
+func verifyClientSPIFFEIdentity(state tls.ConnectionState, expected string) error {
+	if len(state.PeerCertificates) == 0 {
+		return fmt.Errorf("AI Module client certificate is missing")
+	}
+	leaf := state.PeerCertificates[0]
+	for _, identity := range leaf.URIs {
+		if identity.String() == expected {
+			return nil
+		}
+	}
+	return fmt.Errorf("AI Module client certificate does not contain the authorized SPIFFE identity %q", expected)
 }
 
 func requiredFile(name string) (string, error) {
