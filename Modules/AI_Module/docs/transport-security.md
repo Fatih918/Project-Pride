@@ -57,7 +57,7 @@ The in-process Module server constructor without transport credentials is retain
 - The Module trusts the configured client CA bundle; a dedicated narrow trust root is required. Fine-grained certificate SAN authorization is not yet implemented.
 - SDK Server ingress remains loopback-only and does not authenticate local callers.
 - Health/readiness RPCs, payload/metadata limits, connection retry policy, and standardized deadline budgets remain separate M3 work.
-- Configuration tests verify TLS material loading and fail-closed behavior; they do not constitute a deployment PKI or certificate-rotation acceptance test.
+- Unit tests verify TLS material loading and fail-closed behavior, and the SDK-to-Module E2E test performs a real mTLS handshake with ephemeral test certificates. These tests do not constitute a deployment PKI or certificate-rotation acceptance test.
 
 ## 5. Security invariants
 
