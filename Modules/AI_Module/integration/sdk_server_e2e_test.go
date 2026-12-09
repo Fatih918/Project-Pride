@@ -1,0 +1,386 @@
+package integration
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/types/known/anypb"
+
+	"pride-ai-module/configuration"
+	executioncontract "pride-ai-module/contracts/execution"
+	"pride-ai-module/execution"
+	"pride-ai-module/implementation"
+	"pride-ai-module/implementation/gemini"
+	aiv1 "pride-ai-module/proto"
+	"pride-ai-module/provider"
+	"pride-ai-module/selection"
+	"pride-ai-module/server"
+)
+
+const (
+	sdkBuildTimeout   = 90 * time.Second
+	sdkReadyTimeout   = 20 * time.Second
+	integrationTimeout = 120 * time.Second
+)
+
+func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), integrationTimeout)
+	defer cancel()
+
+	fakeProvider := &sdkE2EFakeProvider{}
+	var factoryCalls atomic.Int32
+
+	configurationStore := configuration.NewMemoryStore()
+	config := configuration.AIConfiguration{
+		Ref:               "config-sdk-module-e2e",
+		Name:              "SDK Module E2E",
+		Type:              "gemini",
+		ImplementationRef: "gemini",
+		ConnectionParameters: map[string]any{
+			"model": "test-model",
+		},
+	}
+	if err := configurationStore.Create(ctx, config); err != nil {
+		t.Fatalf("create AI configuration: %v", err)
+	}
+	if err := configurationStore.Select(ctx, config.Ref); err != nil {
+		t.Fatalf("select AI configuration: %v", err)
+	}
+
+	selector := selection.NewService(
+		selection.NewConfigurationStoreAdapter(configurationStore),
+	)
+	resolver := implementation.NewResolver()
+	geminiAdapter, err := gemini.NewAdapterWithFactory(
+		func(
+			_ context.Context,
+			executionContext executioncontract.AIExecutionContext,
+		) (provider.Provider, error) {
+			factoryCalls.Add(1)
+			if executionContext.Configuration.ImplementationRef != "gemini" {
+				return nil, fmt.Errorf("unexpected implementation: %q", executionContext.Configuration.ImplementationRef)
+			}
+			if executionContext.Configuration.ConnectionParameters["model"] != "test-model" {
+				return nil, fmt.Errorf("unexpected model configuration")
+			}
+			if len(executionContext.Credential) != 0 {
+				return nil, fmt.Errorf("test configuration unexpectedly resolved a credential")
+			}
+			return fakeProvider, nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("create Gemini adapter: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := geminiAdapter.Close(); err != nil {
+			t.Errorf("close Gemini adapter: %v", err)
+		}
+	})
+	if err := resolver.Register("gemini", geminiAdapter); err != nil {
+		t.Fatalf("register Gemini adapter: %v", err)
+	}
+
+	moduleExecutor := execution.NewExecutor(
+		configurationStore,
+		selector,
+		resolver,
+		nil,
+	)
+	moduleServer, err := server.NewGRPCServer(moduleExecutor, "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("create AI Module gRPC server: %v", err)
+	}
+
+	moduleServeErr := make(chan error, 1)
+	go func() {
+		moduleServeErr <- moduleServer.Serve()
+	}()
+	t.Cleanup(func() {
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+		if err := moduleServer.Shutdown(shutdownCtx); err != nil {
+			t.Errorf("shutdown AI Module gRPC server: %v", err)
+		}
+		select {
+		case err := <-moduleServeErr:
+			if err != nil {
+				t.Errorf("AI Module gRPC server returned error: %v", err)
+			}
+		case <-time.After(time.Second):
+			t.Error("AI Module gRPC server did not stop after shutdown")
+		}
+	})
+
+	repositoryRoot := repositoryRoot(t)
+	sdkDirectory := filepath.Join(repositoryRoot, "sdks", "ai")
+	sdkBinary := filepath.Join(t.TempDir(), sdkServerBinaryName())
+	buildCtx, buildCancel := context.WithTimeout(ctx, sdkBuildTimeout)
+	defer buildCancel()
+
+	build := exec.CommandContext(
+		buildCtx,
+		"go",
+		"build",
+		"-o",
+		sdkBinary,
+		"./server/cmd/ai-sdk-server",
+	)
+	build.Dir = sdkDirectory
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build AI SDK server: %v\n%s", err, output)
+	}
+
+	sdkAddress := reserveTCPAddress(t)
+	sdkCommand := exec.CommandContext(ctx, sdkBinary)
+	sdkCommand.Dir = sdkDirectory
+	sdkCommand.Env = setEnvironment(os.Environ(), map[string]string{
+		"PRIDE_AI_MODULE_ADDR": moduleServer.Address(),
+		"PRIDE_AI_SDK_ADDR":    sdkAddress,
+	})
+
+	stdout, err := sdkCommand.StdoutPipe()
+	if err != nil {
+		t.Fatalf("create AI SDK stdout pipe: %v", err)
+	}
+	stderr, err := sdkCommand.StderrPipe()
+	if err != nil {
+		t.Fatalf("create AI SDK stderr pipe: %v", err)
+	}
+	logProcessOutput(t, "AI-SDK", stdout)
+	logProcessOutput(t, "AI-SDK STDERR", stderr)
+
+	if err := sdkCommand.Start(); err != nil {
+		t.Fatalf("start AI SDK server: %v", err)
+	}
+	t.Cleanup(func() {
+		stopProcess(sdkCommand)
+	})
+
+	waitForGRPCServer(t, ctx, sdkAddress, sdkReadyTimeout)
+
+	connection, err := grpc.NewClient(
+		sdkAddress,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatalf("connect to public AI SDK server: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = connection.Close()
+	})
+
+	client := aiv1.NewAIServiceClient(connection)
+	input, err := anypb.New(&aiv1.TextGenerateInput{Prompt: "Say hello"})
+	if err != nil {
+		t.Fatalf("pack text.generate input: %v", err)
+	}
+
+	request := &aiv1.ExecuteRequest{
+		RequestId:  "sdk-module-gemini-e2e-001",
+		Capability: "text.generate",
+		Input:      input,
+	}
+	response, err := client.Execute(ctx, request)
+	if err != nil {
+		t.Fatalf("public SDK Execute failed: %v", err)
+	}
+	if response == nil {
+		t.Fatal("public SDK returned a nil response")
+	}
+	if response.GetRequestId() != request.GetRequestId() {
+		t.Fatalf("request ID = %q, want %q", response.GetRequestId(), request.GetRequestId())
+	}
+	if response.GetCapability() != request.GetCapability() {
+		t.Fatalf("capability = %q, want %q", response.GetCapability(), request.GetCapability())
+	}
+	if response.GetOutput() == nil {
+		t.Fatal("public SDK returned an empty output")
+	}
+
+	var output aiv1.TextGenerateOutput
+	if err := response.GetOutput().UnmarshalTo(&output); err != nil {
+		t.Fatalf("unpack text.generate output: %v", err)
+	}
+	if output.GetText() != "E2E response from fake Gemini provider" {
+		t.Fatalf("generated text = %q, unexpected response", output.GetText())
+	}
+
+	if calls := fakeProvider.calls.Load(); calls != 1 {
+		t.Fatalf("provider calls = %d, want 1", calls)
+	}
+	if factoryCalls.Load() != 1 {
+		t.Fatalf("provider factory calls = %d, want 1", factoryCalls.Load())
+	}
+	if prompt := fakeProvider.prompt; prompt != "Say hello" {
+		t.Fatalf("provider prompt = %q, want %q", prompt, "Say hello")
+	}
+
+	metadata := response.GetMetadata().AsMap()
+	if metadata["provider"] != "fake-gemini" {
+		t.Fatalf("provider metadata = %v, want fake-gemini", metadata["provider"])
+	}
+}
+
+type sdkE2EFakeProvider struct {
+	calls  atomic.Int32
+	prompt string
+}
+
+func (p *sdkE2EFakeProvider) Execute(
+	ctx context.Context,
+	request provider.Request,
+) (provider.Response, error) {
+	if err := ctx.Err(); err != nil {
+		return provider.Response{}, err
+	}
+	if request.Capability != "text.generate" {
+		return provider.Response{}, fmt.Errorf("unexpected capability: %q", request.Capability)
+	}
+
+	input, ok := request.Input.(*anypb.Any)
+	if !ok || input == nil {
+		return provider.Response{}, fmt.Errorf("expected protobuf Any input, got %T", request.Input)
+	}
+	var textInput aiv1.TextGenerateInput
+	if err := input.UnmarshalTo(&textInput); err != nil {
+		return provider.Response{}, fmt.Errorf("decode text.generate input: %w", err)
+	}
+
+	p.prompt = textInput.GetPrompt()
+	p.calls.Add(1)
+	return provider.Response{
+		Output: &aiv1.TextGenerateOutput{
+			Text: "E2E response from fake Gemini provider",
+		},
+		Metadata: map[string]any{
+			"provider": "fake-gemini",
+			"model":    "test-model",
+		},
+	}, nil
+}
+
+func repositoryRoot(t *testing.T) string {
+	t.Helper()
+	_, currentFile, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("resolve integration test source path")
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(currentFile), "../../.."))
+}
+
+func sdkServerBinaryName() string {
+	if runtime.GOOS == "windows" {
+		return "ai-sdk-server.exe"
+	}
+	return "ai-sdk-server"
+}
+
+func reserveTCPAddress(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve SDK server address: %v", err)
+	}
+	address := listener.Addr().String()
+	if err := listener.Close(); err != nil {
+		t.Fatalf("release reserved SDK server address: %v", err)
+	}
+	return address
+}
+
+func waitForGRPCServer(
+	t *testing.T,
+	parent context.Context,
+	address string,
+	timeout time.Duration,
+) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+
+	connection, err := grpc.NewClient(
+		address,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		t.Fatalf("create readiness connection to %s: %v", address, err)
+	}
+	defer connection.Close()
+	connection.Connect()
+
+	for {
+		state := connection.GetState()
+		if state == connectivity.Ready {
+			return
+		}
+		if state == connectivity.TransientFailure {
+			connection.Connect()
+		}
+		if !connection.WaitForStateChange(ctx, state) {
+			t.Fatalf("timed out waiting for gRPC server %s: %v", address, ctx.Err())
+		}
+	}
+}
+
+func setEnvironment(environment []string, values map[string]string) []string {
+	result := make([]string, 0, len(environment)+len(values))
+	for _, entry := range environment {
+		key, _, _ := strings.Cut(entry, "=")
+		if _, replaced := values[key]; !replaced {
+			result = append(result, entry)
+		}
+	}
+	for key, value := range values {
+		result = append(result, key+"="+value)
+	}
+	return result
+}
+
+func logProcessOutput(t *testing.T, name string, reader *os.File) {
+	t.Helper()
+	go func() {
+		scanner := bufio.NewScanner(reader)
+		for scanner.Scan() {
+			t.Logf("[%s] %s", name, scanner.Text())
+		}
+		if err := scanner.Err(); err != nil {
+			t.Logf("[%s] output scanner: %v", name, err)
+		}
+	}()
+}
+
+func stopProcess(command *exec.Cmd) {
+	if command == nil || command.Process == nil {
+		return
+	}
+	_ = command.Process.Signal(os.Interrupt)
+
+	done := make(chan struct{})
+	go func() {
+		_ = command.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		_ = command.Process.Kill()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+		}
+	}
+}
