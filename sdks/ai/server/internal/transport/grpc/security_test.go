@@ -147,6 +147,22 @@ func TestVerifySDKCallerSPIFFEIdentityRequiresExactMatch(t *testing.T) {
 	}
 }
 
+
+func TestRequiredSPIFFEIdentityRejectsMalformedValues(t *testing.T) {
+	for _, value := range []string{
+		"https://pride.local/service/host",
+		"spiffe://",
+		"spiffe://pride.local",
+		"spiffe://pride.local/service?query=1",
+		"spiffe://pride.local:8443/service/host",
+	} {
+		t.Setenv("PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID", value)
+		if identity, err := requiredSPIFFEIdentity("PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID"); err == nil {
+			t.Errorf("requiredSPIFFEIdentity(%q) = %q; want validation error", value, identity)
+		}
+	}
+}
+
 func TestValidateLoopbackListenAddress(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:50051", "[::1]:50051"} {
 		if err := ValidateLoopbackListenAddress(address); err != nil {
