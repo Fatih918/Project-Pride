@@ -23,7 +23,7 @@ func ModuleTransportCredentialsFromEnv(moduleAddress string) (credentials.Transp
 		if !isLoopbackAddress(moduleAddress) {
 			return nil, fmt.Errorf("insecure-local AI Module transport requires a loopback address, got %q", moduleAddress)
 		}
-		return insecure.NewCredentials(), nil
+		return nil, nil
 	case "mtls":
 		caFile, err := requiredFile("PRIDE_AI_MODULE_TLS_CA_FILE")
 		if err != nil {
