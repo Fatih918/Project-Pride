@@ -1,0 +1,64 @@
+name: AI SDK Protocol
+
+on:
+  pull_request:
+    paths:
+      - "sdks/ai/**"
+      - "Modules/AI_Module/**"
+      - ".github/workflows/ai-sdk-proto.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "sdks/ai/**"
+      - "Modules/AI_Module/**"
+      - ".github/workflows/ai-sdk-proto.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify-protocol:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdks/ai
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: sdks/ai/go.mod
+          cache: true
+          cache-dependency-path: |
+            sdks/ai/go.sum
+            Modules/AI_Module/go.sum
+
+      - name: Set up Buf
+        uses: bufbuild/buf-setup-action@v1
+
+      - name: Lint canonical AI schema
+        run: buf lint
+
+      - name: Generate SDK and Module bindings from canonical schema
+        run: buf generate
+
+      - name: Verify generated bindings are up to date
+        working-directory: .
+        run: git diff --exit-code -- sdks/ai/proto Modules/AI_Module/proto
+
+      - name: Test AI SDK
+        run: go test ./...
+
+      - name: Vet AI SDK
+        run: go vet ./...
+
+      - name: Test AI Module
+        working-directory: Modules/AI_Module
+        run: go test ./...
+
+      - name: Vet AI Module
+        working-directory: Modules/AI_Module
+        run: go vet ./...
