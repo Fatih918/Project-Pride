@@ -330,7 +330,7 @@ Do not mark a row supported until its required evidence exists.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
-**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. The next implementation should complete the Gemini production execution path, including tests and opt-in live evidence; do not add another adapter without a concrete runtime.
+**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. The deterministic test in this PR proves the public SDK and Module contract path using a fake provider only. Next, close the authenticated transport gap and implement the concrete Ollama runtime; retain live Gemini acceptance as an opt-in verification.
 
 ## 9. Gemini runtime composition (PR #243 merged)
 
@@ -342,9 +342,9 @@ The standalone AI Module executable now uses a persistent, Gemini-backed runtime
 - [x] Resolve active selection from the same persisted configuration state rather than a separate in-memory selection store.
 - [x] Register the real Gemini provider factory behind the existing cache-aware Gemini adapter.
 - [x] Default the gRPC listener to loopback (`127.0.0.1:50052`) rather than exposing an unauthenticated listener on all interfaces.
-- [ ] Verify module tests, formatting, vet, and CI on the implementation PR.
-- [ ] Add full public SDK-client → AI SDK server → AI Module → Gemini provider integration evidence.
+- [x] Verify Module tests, formatting, vet, and CI on PR #243; its AI SDK Protocol workflow passed all 13 steps.
+- [ ] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance (implemented in the current integration-test PR; pending CI and merge).
 - [ ] Add authenticated TLS transport before allowing non-loopback deployment.
 - [ ] Record live Gemini API evidence only when the opt-in test is actually run with a valid user-supplied key.
 
-This composition is not a production-readiness declaration. The current gRPC server still lacks authenticated TLS, the public SDK path has not yet been exercised against this executable, and live Gemini API execution remains unverified.
+This composition is not a production-readiness declaration. The current gRPC server still lacks authenticated TLS. The deterministic SDK path uses a fake provider and does not establish a live Gemini API request; live execution remains unverified.
