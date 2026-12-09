@@ -2,16 +2,16 @@ package integration
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
-	"context"
 	"fmt"
-	"math/big"
 	"io"
+	"math/big"
 	"net"
 	"net/url"
 	"os"
@@ -41,8 +41,8 @@ import (
 )
 
 const (
-	sdkBuildTimeout   = 90 * time.Second
-	sdkReadyTimeout   = 20 * time.Second
+	sdkBuildTimeout    = 90 * time.Second
+	sdkReadyTimeout    = 20 * time.Second
 	integrationTimeout = 120 * time.Second
 )
 
@@ -300,7 +300,6 @@ func (p *sdkE2EFakeProvider) Execute(
 	}, nil
 }
 
-
 func createTestMTLSMaterial(t *testing.T) (string, string, string, string, string) {
 	t.Helper()
 	directory := t.TempDir()
@@ -457,6 +456,7 @@ func sdkProcessEnvironment() []string {
 		"PRIDE_AI_MODULE_TLS_CERT_FILE":       {},
 		"PRIDE_AI_MODULE_TLS_KEY_FILE":        {},
 		"PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE":  {},
+		"PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID": {},
 	}
 	environment := make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {
