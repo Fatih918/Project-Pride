@@ -163,7 +163,7 @@ Architecture invariants:
 - [ ] Verify cancellation, deadlines, provider error normalization, empty/malformed responses, and client lifecycle.
 - [ ] Run and record an opt-in live Gemini request using a test credential outside source control.
 - [x] Add deterministic Module gRPC E2E coverage from the public Module RPC through configuration/credential resolution, Gemini adapter/cache, and the concrete provider implementation (external Gemini API is faked).
-- [ ] Verify the public SDK Server → AI Module → Gemini adapter path with a deterministic fake provider (implementation is in the current integration-test PR; pending CI and merge).
+- [ ] Verify the public SDK Server → AI Module → Gemini adapter path with a deterministic fake provider (implementation is in PR #244; CI passed, merge pending).
 - [ ] Run and record an opt-in live Gemini request through the final SDK → Module → Gemini path using a test credential outside source control.
 - [ ] Ensure cache invalidation follows configuration/credential changes and retired clients close after active leases complete.
 
@@ -343,7 +343,7 @@ The standalone AI Module executable now uses a persistent, Gemini-backed runtime
 - [x] Register the real Gemini provider factory behind the existing cache-aware Gemini adapter.
 - [x] Default the gRPC listener to loopback (`127.0.0.1:50052`) rather than exposing an unauthenticated listener on all interfaces.
 - [x] Verify Module tests, formatting, vet, and CI on PR #243; its AI SDK Protocol workflow passed all 13 steps.
-- [ ] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance (implemented in the current integration-test PR; pending CI and merge).
+- [ ] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance (implemented in PR #244; CI passed, merge pending).
 - [ ] Add authenticated TLS transport before allowing non-loopback deployment.
 - [ ] Record live Gemini API evidence only when the opt-in test is actually run with a valid user-supplied key.
 
