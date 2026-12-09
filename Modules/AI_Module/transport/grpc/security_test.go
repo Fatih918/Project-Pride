@@ -2,9 +2,9 @@ package grpc
 
 import (
 	"crypto/ecdsa"
-	"crypto/tls"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -68,7 +68,6 @@ func TestServerTransportCredentialsRejectInvalidCA(t *testing.T) {
 	}
 }
 
-
 func TestServerTransportCredentialsRequireAllowedClientIdentity(t *testing.T) {
 	certFile, keyFile, caFile := writeTransportTestCertificate(t)
 	t.Setenv("PRIDE_AI_TRANSPORT_MODE", TransportModeMTLS)
@@ -113,7 +112,6 @@ func TestVerifyClientSPIFFEIdentityRequiresExactMatch(t *testing.T) {
 		t.Fatal("unexpectedly accepted a connection without a peer certificate")
 	}
 }
-
 func TestValidateInsecureLocalAddress(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:50052", "[::1]:50052"} {
 		if err := ValidateInsecureLocalAddress(address); err != nil {
@@ -141,7 +139,7 @@ func writeTransportTestCertificate(t *testing.T) (string, string, string) {
 		NotBefore:             time.Now().Add(-time.Minute),
 		NotAfter:              time.Now().Add(time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
-		ExtKeyUsage:            []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 		URIs:                  []*url.URL{mustTestSPIFFEURL(t, "spiffe://pride.test/service/ai-sdk-server")},
