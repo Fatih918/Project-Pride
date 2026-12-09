@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -229,6 +230,9 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 		t.Fatalf("provider prompt = %q, want %q", prompt, "Say hello")
 	}
 
+	if response.GetMetadata() == nil {
+		t.Fatal("public SDK returned empty metadata")
+	}
 	metadata := response.GetMetadata().AsMap()
 	if metadata["provider"] != "fake-gemini" {
 		t.Fatalf("provider metadata = %v, want fake-gemini", metadata["provider"])
@@ -350,7 +354,7 @@ func setEnvironment(environment []string, values map[string]string) []string {
 	return result
 }
 
-func logProcessOutput(t *testing.T, name string, reader *os.File) {
+func logProcessOutput(t *testing.T, name string, reader io.Reader) {
 	t.Helper()
 	go func() {
 		scanner := bufio.NewScanner(reader)
