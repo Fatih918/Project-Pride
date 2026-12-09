@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/signal"
@@ -9,67 +11,27 @@ import (
 	"time"
 
 	"pride-ai-module/configuration"
-	executioncontract "pride-ai-module/contracts/execution"
 	"pride-ai-module/credential"
 	"pride-ai-module/execution"
 	"pride-ai-module/implementation"
+	"pride-ai-module/implementation/gemini"
 	"pride-ai-module/selection"
 	"pride-ai-module/server"
-
-	aiv1 "pride-ai-module/proto"
-
-	"google.golang.org/protobuf/types/known/anypb"
 )
 
 const (
-	defaultServerAddress = ":50052"
-
-	configurationRef  = "config_integration"
-	implementationRef = "integration.echo"
+	defaultServerAddress = "127.0.0.1:50052"
+	defaultDatabasePath  = "pride-ai-module.db"
+	geminiImplementation = "gemini"
 )
 
-// integrationImplementation is a minimal implementation used by
-// the standalone AI Module executable for SDK ↔ Module integration testing.
-type integrationImplementation struct{}
-
-func (i *integrationImplementation) Execute(
-	ctx context.Context,
-	request executioncontract.AIExecutionRequest,
-	executionContext executioncontract.AIExecutionContext,
-) (
-	executioncontract.AIExecutionResult,
-	error,
-) {
-	if err := ctx.Err(); err != nil {
-		return executioncontract.AIExecutionResult{}, err
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
 	}
-
-	outputMessage := &aiv1.ExecuteResponse{
-		RequestId:  request.RequestID,
-		Capability: request.Capability,
-		Output:     request.Input,
-	}
-
-	output, err := anypb.New(outputMessage)
-	if err != nil {
-		return executioncontract.AIExecutionResult{}, err
-	}
-
-	return executioncontract.AIExecutionResult{
-		RequestID:  request.RequestID,
-		Capability: request.Capability,
-		Output:     output,
-		Metadata: map[string]any{
-			"source": "ai-module",
-		},
-	}, nil
 }
 
-func main() {
-	// ------------------------------------------------------------
-	// 1. Shutdown context
-	// ------------------------------------------------------------
-
+func run() error {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
@@ -77,122 +39,60 @@ func main() {
 	)
 	defer stop()
 
-	// ------------------------------------------------------------
-	// 2. Server address
-	// ------------------------------------------------------------
+	address := envOrDefault("PRIDE_AI_MODULE_ADDR", defaultServerAddress)
+	databasePath := envOrDefault("PRIDE_AI_MODULE_DB", defaultDatabasePath)
+	dsn := "file:" + databasePath
 
-	address := os.Getenv("PRIDE_AI_MODULE_ADDR")
-	if address == "" {
-		address = defaultServerAddress
+	configurationStore, err := configuration.NewSQLiteStore(ctx, dsn)
+	if err != nil {
+		return fmt.Errorf("open AI configuration database: %w", err)
 	}
+	defer closeWithLog("AI configuration database", configurationStore.Close)
 
-	// ------------------------------------------------------------
-	// 3. Credential
-	// ------------------------------------------------------------
-
-	credentialStore := credential.NewMemoryStore()
-
-	credentialService := credential.NewService(
-		credentialStore,
-	)
-
-	credentialRef, err := credentialService.Create(
+	encryptedCredentialStore, credentialDatabase, err := credential.NewSQLiteEncryptedStore(
 		ctx,
-		[]byte("integration-test-api-key"),
+		dsn,
+		credential.NewEnvironmentKeySource("PRIDE_AI_CREDENTIAL_ENCRYPTION_KEY"),
 	)
 	if err != nil {
-		log.Fatalf(
-			"failed to create integration credential: %v",
-			err,
+		return fmt.Errorf("initialize encrypted credential storage: %w", err)
+	}
+	defer closeWithLog("credential database", credentialDatabase.Close)
+
+	credentialService := credential.NewService(encryptedCredentialStore)
+	if err := ensureInitialGeminiConfiguration(ctx, configurationStore, credentialService); err != nil {
+		return err
+	}
+
+	activeConfiguration, err := configurationStore.GetActive(ctx)
+	if err != nil {
+		return fmt.Errorf("resolve active AI configuration: %w", err)
+	}
+	if activeConfiguration.ImplementationRef != geminiImplementation {
+		return fmt.Errorf(
+			"active AI configuration %q uses unsupported implementation %q; this runtime currently registers only %q",
+			activeConfiguration.Ref,
+			activeConfiguration.ImplementationRef,
+			geminiImplementation,
 		)
 	}
-
-	// ------------------------------------------------------------
-	// 4. Configuration
-	// ------------------------------------------------------------
-
-	configurationStore := configuration.NewMemoryStore()
-
-	aiConfiguration := configuration.AIConfiguration{
-		Ref:               configurationRef,
-		Name:              "integration-configuration",
-		Type:              "test",
-		ImplementationRef: implementationRef,
-		CredentialRef:     credentialRef,
-		Enabled:           false,
-	}
-
-	if err := configurationStore.Create(
-		ctx,
-		aiConfiguration,
-	); err != nil {
-		log.Fatalf(
-			"failed to create AI configuration: %v",
-			err,
-		)
-	}
-
-	if err := configurationStore.Select(
-		ctx,
-		configurationRef,
-	); err != nil {
-		log.Fatalf(
-			"failed to select AI configuration: %v",
-			err,
-		)
-	}
-
-	// ------------------------------------------------------------
-	// 5. Selection
-	//
-	// Selection stores ONLY ConfigurationRef.
-	// ------------------------------------------------------------
-
-	selectionStore := selection.NewMemoryStore()
 
 	selectionService := selection.NewService(
-		selectionStore,
+		selection.NewConfigurationStoreAdapter(configurationStore),
 	)
-
-	if err := selectionService.Select(
-		ctx,
-		configurationRef,
-	); err != nil {
-		log.Fatalf(
-			"failed to select AI configuration: %v",
-			err,
-		)
-	}
-
-	// ------------------------------------------------------------
-	// 6. Implementation resolver
-	// ------------------------------------------------------------
-
-	expected := &integrationImplementation{}
 
 	resolver := implementation.NewResolver()
-
-	if err := resolver.Register(
-		implementationRef,
-		expected,
-	); err != nil {
-		log.Fatalf(
-			"failed to register AI implementation: %v",
-			err,
-		)
+	geminiAdapter, err := gemini.NewAdapterWithFactory(gemini.NewRealProviderFactory())
+	if err != nil {
+		return fmt.Errorf("create Gemini adapter: %w", err)
 	}
-	// ------------------------------------------------------------
-	// 7. Credential resolver
-	// ------------------------------------------------------------
+	defer closeWithLog("Gemini provider cache", geminiAdapter.Close)
 
-	credentialResolver := execution.NewCredentialServiceResolver(
-		credentialService,
-	)
+	if err := resolver.Register(geminiImplementation, geminiAdapter); err != nil {
+		return fmt.Errorf("register Gemini implementation: %w", err)
+	}
 
-	// ------------------------------------------------------------
-	// 8. Execution
-	// ------------------------------------------------------------
-
+	credentialResolver := execution.NewCredentialServiceResolver(credentialService)
 	executor := execution.NewExecutor(
 		configurationStore,
 		selectionService,
@@ -200,84 +100,102 @@ func main() {
 		credentialResolver,
 	)
 
-	// ------------------------------------------------------------
-	// 9. gRPC Server
-	// ------------------------------------------------------------
-
-	grpcServer, err := server.NewGRPCServer(
-		executor,
-		address,
-	)
+	grpcServer, err := server.NewGRPCServer(executor, address)
 	if err != nil {
-		log.Fatalf(
-			"failed to create AI Module gRPC server: %v",
-			err,
-		)
+		return fmt.Errorf("create AI Module gRPC server: %w", err)
 	}
 
-	// ------------------------------------------------------------
-	// 10. Start server
-	// ------------------------------------------------------------
-
 	serveErr := make(chan error, 1)
-
 	go func() {
 		serveErr <- grpcServer.Serve()
 	}()
 
-	log.Printf(
-		"PRIDE AI Module listening on %s",
-		grpcServer.Address(),
-	)
-
-	log.Printf(
-		"PRIDE AI Module configuration: %s",
-		configurationRef,
-	)
-
-	log.Printf(
-		"PRIDE AI Module implementation: %s",
-		implementationRef,
-	)
-
-	// ------------------------------------------------------------
-	// 11. Wait for shutdown
-	// ------------------------------------------------------------
+	log.Printf("PRIDE AI Module listening on %s", grpcServer.Address())
+	log.Printf("active AI configuration: %s", activeConfiguration.Ref)
+	log.Printf("active implementation: %s", activeConfiguration.ImplementationRef)
 
 	select {
 	case <-ctx.Done():
 		log.Printf("shutdown signal received")
-
 	case err := <-serveErr:
 		if err != nil {
-			log.Fatalf(
-				"AI Module gRPC server stopped: %v",
-				err,
-			)
+			return fmt.Errorf("AI Module gRPC server stopped: %w", err)
 		}
-
-		return
+		return nil
 	}
 
-	// ------------------------------------------------------------
-	// 12. Graceful shutdown
-	// ------------------------------------------------------------
-
-	shutdownCtx, cancel := context.WithTimeout(
-		context.Background(),
-		5*time.Second,
-	)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	if err := grpcServer.Shutdown(shutdownCtx); err != nil {
-		log.Printf(
-			"AI Module graceful shutdown failed: %v",
-			err,
-		)
-
 		grpcServer.Stop()
-		return
+		return fmt.Errorf("gracefully stop AI Module gRPC server: %w", err)
 	}
 
 	log.Printf("PRIDE AI Module stopped")
+	return nil
+}
+
+func ensureInitialGeminiConfiguration(
+	ctx context.Context,
+	configurations *configuration.SQLiteStore,
+	credentials *credential.Service,
+) error {
+	_, err := configurations.GetActive(ctx)
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, configuration.ErrConfigurationNotFound) {
+		return fmt.Errorf("inspect active AI configuration: %w", err)
+	}
+
+	apiKey := []byte(os.Getenv("GEMINI_API_KEY"))
+	defer clear(apiKey)
+	if len(apiKey) == 0 {
+		return fmt.Errorf(
+			"no active AI configuration exists; set GEMINI_API_KEY and PRIDE_AI_GEMINI_MODEL for first-run bootstrap",
+		)
+	}
+
+	model := os.Getenv("PRIDE_AI_GEMINI_MODEL")
+	if model == "" {
+		return fmt.Errorf(
+			"PRIDE_AI_GEMINI_MODEL must be set when bootstrapping the first Gemini configuration",
+		)
+	}
+
+	service := configuration.NewConfigurationService(configurations, credentials)
+	created, err := service.Create(ctx, configuration.CreateConfigurationRequest{
+		Name:              "Gemini",
+		Type:              "remote",
+		ImplementationRef: geminiImplementation,
+		ConnectionParameters: map[string]any{
+			gemini.ConnectionParameterModel: model,
+		},
+		Secret: apiKey,
+	})
+	if err != nil {
+		return fmt.Errorf("create initial Gemini configuration: %w", err)
+	}
+
+	if err := configurations.Select(ctx, created.Ref); err != nil {
+		_ = credentials.Delete(context.Background(), created.CredentialRef)
+		return fmt.Errorf("select initial Gemini configuration: %w", err)
+	}
+
+	log.Printf("created initial Gemini configuration %s", created.Ref)
+	return nil
+}
+
+func envOrDefault(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
+}
+
+func closeWithLog(name string, close func() error) {
+	if err := close(); err != nil {
+		log.Printf("close %s: %v", name, err)
+	}
 }
