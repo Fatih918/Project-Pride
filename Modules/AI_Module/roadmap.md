@@ -155,7 +155,8 @@ Architecture invariants:
 - [x] Identify the current standalone Module executable composition.
 - [x] Reconcile the AI Configuration and Capability contracts with actual implementation boundaries; remaining AI SDK/Module normative wording review is still required.
 - [x] Publish a capability support matrix with explicit implementation/evidence status (`docs/capability-support-matrix.md`).
-- [x] Record the canonical Protobuf source and generated-code policy (`docs/contract-alignment.md`); reproducible generation and CI drift checks remain follow-up implementation work.
+- [x] Record the canonical Protobuf source and generated-code policy (`docs/contract-alignment.md`).
+- [x] Implement reproducible generation and CI drift detection for SDK and Module outputs (PR #240; workflow passed).
 - [x] Define the minimum supported provider/runtime baseline for the first production milestone (Gemini remote + Ollama local, behind Generation v1).
 - [x] Record explicit development-only versus production configuration behavior (`docs/contract-alignment.md`).
 
@@ -323,18 +324,17 @@ Do not mark a row supported until its required evidence exists.
 - [Capability support matrix](docs/capability-support-matrix.md) distinguishes specified capabilities from protocol representation, concrete provider operations, SDK-to-Module evidence, and live verification.
 - The AI Configuration specification was clarified so configuration and credential resolution belong to the AI Module, not the AI SDK.
 - [Generation v1 contract](docs/generation-v1-contract.md) formalizes the stable `text.generate` operation and its narrow single-turn semantics.
-- [ ] Reconcile remaining normative AI SDK/Module protocol documentation.
+- [ ] Review and reconcile remaining normative AI SDK/Module protocol wording where it contradicts the implemented boundary.
 - [x] Implement reproducible Protobuf generation and CI drift detection (PR #240; workflow passed).
 
 ## 8. Immediate next PR sequence
 
-1. **AI M0 completion:** validate the single-source Protobuf generation PR in CI, then reconcile remaining normative SDK/Module protocol documentation.
-2. **Gemini production path:** complete real SDK-to-Module composition and record live E2E evidence.
+1. **Gemini production path:** complete real SDK-to-Module composition and record live E2E evidence.
+2. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
 3. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
-4. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
-5. **Persistent production composition:** wire SQLite configuration and encrypted credential stores with approved key provisioning.
-6. **SDK transport hardening:** authentication, transport security, limits, health/readiness, and graceful shutdown.
-7. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
+4. **Persistent production composition:** wire SQLite configuration and encrypted credential stores with approved key provisioning.
+5. **SDK transport hardening:** authentication, transport security, limits, health/readiness, and graceful shutdown.
+6. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
