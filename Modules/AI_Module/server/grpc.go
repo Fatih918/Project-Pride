@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 
+	"google.golang.org/grpc/credentials"
+
 	"pride-ai-module/execution"
 	aiv1 "pride-ai-module/proto"
 	grpcadapter "pride-ai-module/transport/grpc"
@@ -20,6 +22,17 @@ type GRPCServer struct {
 func NewGRPCServer(
 	executor *execution.Executor,
 	address string,
+) (*GRPCServer, error) {
+	return NewGRPCServerWithCredentials(executor, address, nil)
+}
+
+// NewGRPCServerWithCredentials creates the AI Module gRPC server with the
+// supplied transport credentials. A nil credential is reserved for explicit
+// local-development and in-process test compositions.
+func NewGRPCServerWithCredentials(
+	executor *execution.Executor,
+	address string,
+	transportCredentials credentials.TransportCredentials,
 ) (*GRPCServer, error) {
 	if executor == nil {
 		return nil, fmt.Errorf(
@@ -45,7 +58,11 @@ func NewGRPCServer(
 		)
 	}
 
-	grpcServer := grpc.NewServer()
+	serverOptions := make([]grpc.ServerOption, 0, 1)
+	if transportCredentials != nil {
+		serverOptions = append(serverOptions, grpc.Creds(transportCredentials))
+	}
+	grpcServer := grpc.NewServer(serverOptions...)
 
 	aiServer := grpcadapter.NewServer(
 		executor,
