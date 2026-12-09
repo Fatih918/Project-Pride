@@ -147,7 +147,7 @@ Architecture invariants:
 
 ### M0 — Contract and architecture alignment
 
-**Status: In progress — Generation v1 semantics are defined; remaining M0 work is specification reconciliation and reproducible Protobuf generation.**
+**Status: In progress — Generation v1 semantics and the single-source generation implementation are defined; PR validation remains pending.**
 
 - [x] Inspect AI Module and AI SDK repository layout and key runtime/transport files.
 - [x] Compare the current AI Module and AI SDK Protobuf wire schemas.
@@ -159,7 +159,7 @@ Architecture invariants:
 - [x] Define the minimum supported provider/runtime baseline for the first production milestone (Gemini remote + Ollama local, behind Generation v1).
 - [x] Record explicit development-only versus production configuration behavior (`docs/contract-alignment.md`).
 
-**Exit criteria:** No ambiguity about the canonical SDK contract, provider support claims, capability coverage, or production composition target. Remaining: reconcile all normative SDK/Module protocol docs and implement reproducible Protobuf generation with drift CI.
+**Exit criteria:** No ambiguity about the canonical SDK contract, provider support claims, capability coverage, or production composition target. The single-source generation workflow is implemented in the current PR; M0 remains open until CI proves generation, drift detection, tests, and vet succeed and the remaining normative SDK/Module protocol documentation is reconciled.
 
 ### M1 — Provider runtime foundation
 
@@ -328,7 +328,7 @@ Do not mark a row supported until its required evidence exists.
 
 ## 8. Immediate next PR sequence
 
-1. **AI M0 completion:** reconcile normative SDK/Module protocol documentation and implement reproducible Protobuf generation plus CI drift detection.
+1. **AI M0 completion:** validate the single-source Protobuf generation PR in CI, then reconcile remaining normative SDK/Module protocol documentation.
 2. **Gemini production path:** complete real SDK-to-Module composition and record live E2E evidence.
 3. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
 4. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
