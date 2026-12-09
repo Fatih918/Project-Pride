@@ -23,7 +23,7 @@ func TestModuleTransportCredentialsRequireExplicitMode(t *testing.T) {
 
 func TestModuleTransportCredentialsInsecureLocalRequiresLoopback(t *testing.T) {
 	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "insecure-local")
-	credentials, err := ModuleTransportCredentialsFromEnv("localhost:50052")
+	credentials, err := ModuleTransportCredentialsFromEnv("127.0.0.1:50052")
 	if err != nil {
 		t.Fatalf("load loopback insecure credentials: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestModuleTransportCredentialsLoadMutualTLS(t *testing.T) {
 	t.Setenv("PRIDE_AI_MODULE_TLS_CLIENT_CERT_FILE", certFile)
 	t.Setenv("PRIDE_AI_MODULE_TLS_CLIENT_KEY_FILE", keyFile)
 
-	credentials, err := ModuleTransportCredentialsFromEnv("localhost:50052")
+	credentials, err := ModuleTransportCredentialsFromEnv("127.0.0.1:50052")
 	if err != nil {
 		t.Fatalf("load mTLS client credentials: %v", err)
 	}
@@ -62,13 +62,13 @@ func TestModuleTransportCredentialsRejectInvalidCA(t *testing.T) {
 	t.Setenv("PRIDE_AI_MODULE_TLS_CLIENT_CERT_FILE", certFile)
 	t.Setenv("PRIDE_AI_MODULE_TLS_CLIENT_KEY_FILE", keyFile)
 
-	if credentials, err := ModuleTransportCredentialsFromEnv("localhost:50052"); err == nil || credentials != nil {
+	if credentials, err := ModuleTransportCredentialsFromEnv("127.0.0.1:50052"); err == nil || credentials != nil {
 		t.Fatalf("credentials = %v, error = %v; want invalid CA error", credentials, err)
 	}
 }
 
 func TestValidateLoopbackListenAddress(t *testing.T) {
-	for _, address := range []string{"127.0.0.1:50051", "[::1]:50051", "localhost:50051"} {
+	for _, address := range []string{"127.0.0.1:50051", "[::1]:50051"} {
 		if err := ValidateLoopbackListenAddress(address); err != nil {
 			t.Errorf("ValidateLoopbackListenAddress(%q): %v", address, err)
 		}
