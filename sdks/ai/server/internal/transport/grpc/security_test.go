@@ -2,12 +2,14 @@ package grpc
 
 import (
 	"crypto/ecdsa"
+	"crypto/tls"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -67,6 +69,85 @@ func TestModuleTransportCredentialsRejectInvalidCA(t *testing.T) {
 	}
 }
 
+
+func TestSDKServerTransportCredentialsRequireExplicitMode(t *testing.T) {
+	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "")
+	if credentials, err := SDKServerTransportCredentialsFromEnv("127.0.0.1:50051"); err == nil || credentials != nil {
+		t.Fatalf("credentials = %v, error = %v; want explicit-mode error", credentials, err)
+	}
+}
+
+func TestSDKServerTransportCredentialsInsecureLocalRequiresLoopback(t *testing.T) {
+	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "insecure-local")
+	credentials, err := SDKServerTransportCredentialsFromEnv("127.0.0.1:50051")
+	if err != nil || credentials != nil {
+		t.Fatalf("credentials = %v, error = %v; want nil credentials for loopback plaintext", credentials, err)
+	}
+	if credentials, err := SDKServerTransportCredentialsFromEnv("0.0.0.0:50051"); err == nil || credentials != nil {
+		t.Fatalf("credentials = %v, error = %v; want non-loopback rejection", credentials, err)
+	}
+}
+
+func TestSDKServerTransportCredentialsLoadMutualTLS(t *testing.T) {
+	caFile, certFile, keyFile := writeSDKTransportTestCertificate(t)
+	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "mtls")
+	t.Setenv("PRIDE_AI_SDK_TLS_CERT_FILE", certFile)
+	t.Setenv("PRIDE_AI_SDK_TLS_KEY_FILE", keyFile)
+	t.Setenv("PRIDE_AI_SDK_TLS_CLIENT_CA_FILE", caFile)
+	t.Setenv("PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID", "spiffe://pride.local/service/pride-host")
+
+	credentials, err := SDKServerTransportCredentialsFromEnv("0.0.0.0:50051")
+	if err != nil {
+		t.Fatalf("load SDK ingress mTLS credentials: %v", err)
+	}
+	if credentials == nil {
+		t.Fatal("SDK ingress mTLS credentials are nil")
+	}
+}
+
+func TestSDKServerTransportCredentialsRequireClientIdentity(t *testing.T) {
+	caFile, certFile, keyFile := writeSDKTransportTestCertificate(t)
+	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "mtls")
+	t.Setenv("PRIDE_AI_SDK_TLS_CERT_FILE", certFile)
+	t.Setenv("PRIDE_AI_SDK_TLS_KEY_FILE", keyFile)
+	t.Setenv("PRIDE_AI_SDK_TLS_CLIENT_CA_FILE", caFile)
+	t.Setenv("PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID", "")
+	if credentials, err := SDKServerTransportCredentialsFromEnv("127.0.0.1:50051"); err == nil || credentials != nil {
+		t.Fatalf("credentials = %v, error = %v; want required identity error", credentials, err)
+	}
+}
+
+func TestSDKServerTransportCredentialsRejectInvalidClientCA(t *testing.T) {
+	_, certFile, keyFile := writeSDKTransportTestCertificate(t)
+	invalidCA := filepath.Join(t.TempDir(), "invalid-client-ca.pem")
+	if err := os.WriteFile(invalidCA, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatalf("write invalid CA: %v", err)
+	}
+	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "mtls")
+	t.Setenv("PRIDE_AI_SDK_TLS_CERT_FILE", certFile)
+	t.Setenv("PRIDE_AI_SDK_TLS_KEY_FILE", keyFile)
+	t.Setenv("PRIDE_AI_SDK_TLS_CLIENT_CA_FILE", invalidCA)
+	t.Setenv("PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID", "spiffe://pride.local/service/pride-host")
+	if credentials, err := SDKServerTransportCredentialsFromEnv("127.0.0.1:50051"); err == nil || credentials != nil {
+		t.Fatalf("credentials = %v, error = %v; want invalid CA error", credentials, err)
+	}
+}
+
+func TestVerifySDKCallerSPIFFEIdentityRequiresExactMatch(t *testing.T) {
+	authorized, _ := url.Parse("spiffe://pride.local/service/pride-host")
+	other, _ := url.Parse("spiffe://pride.local/service/other")
+	state := tls.ConnectionState{PeerCertificates: []*x509.Certificate{{URIs: []*url.URL{other, authorized}}}}
+	if err := verifyClientSPIFFEIdentity(state, authorized.String()); err != nil {
+		t.Fatalf("authorized caller rejected: %v", err)
+	}
+	if err := verifyClientSPIFFEIdentity(state, "spiffe://pride.local/service/not-host"); err == nil {
+		t.Fatal("unexpectedly accepted a different caller identity")
+	}
+	if err := verifyClientSPIFFEIdentity(tls.ConnectionState{}, authorized.String()); err == nil {
+		t.Fatal("unexpectedly accepted a missing peer certificate")
+	}
+}
+
 func TestValidateLoopbackListenAddress(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:50051", "[::1]:50051"} {
 		if err := ValidateLoopbackListenAddress(address); err != nil {
@@ -97,6 +178,7 @@ func writeSDKTransportTestCertificate(t *testing.T) (string, string, string) {
 		ExtKeyUsage:            []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		IsCA:                  true,
+		URIs:                  []*url.URL{mustSDKTestSPIFFEURL(t, "spiffe://pride.local/service/pride-host")},
 	}
 	certificateDER, err := x509.CreateCertificate(rand.Reader, template, template, &privateKey.PublicKey, privateKey)
 	if err != nil {
@@ -122,4 +204,13 @@ func writeSDKTransportTestCertificate(t *testing.T) (string, string, string) {
 		t.Fatalf("write test client key: %v", err)
 	}
 	return caFile, certificateFile, keyFile
+}
+
+func mustSDKTestSPIFFEURL(t *testing.T, value string) *url.URL {
+	t.Helper()
+	identity, err := url.Parse(value)
+	if err != nil {
+		t.Fatalf("parse test SPIFFE identity: %v", err)
+	}
+	return identity
 }
