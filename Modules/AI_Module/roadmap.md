@@ -163,7 +163,7 @@ Architecture invariants:
 - [ ] Verify cancellation, deadlines, provider error normalization, empty/malformed responses, and client lifecycle.
 - [ ] Run and record an opt-in live Gemini request using a test credential outside source control.
 - [x] Add deterministic Module gRPC E2E coverage from the public Module RPC through configuration/credential resolution, Gemini adapter/cache, and the concrete provider implementation (external Gemini API is faked).
-- [ ] Verify the public SDK Server → AI Module → Gemini adapter path with a deterministic fake provider (implementation is in PR #244; CI passed, merge pending).
+- [x] Verify the public SDK Server → AI Module → Gemini adapter path with a deterministic fake provider (PR #244 merged; CI passed).
 - [ ] Run and record an opt-in live Gemini request through the final SDK → Module → Gemini path using a test credential outside source control.
 - [ ] Ensure cache invalidation follows configuration/credential changes and retired clients close after active leases complete.
 
