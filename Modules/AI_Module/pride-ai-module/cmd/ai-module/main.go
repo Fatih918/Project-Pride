@@ -17,6 +17,7 @@ import (
 	"pride-ai-module/implementation/gemini"
 	"pride-ai-module/selection"
 	"pride-ai-module/server"
+	grpcsecurity "pride-ai-module/transport/grpc"
 )
 
 const (
@@ -100,7 +101,17 @@ func run() error {
 		credentialResolver,
 	)
 
-	grpcServer, err := server.NewGRPCServer(executor, address)
+	transportCredentials, err := grpcsecurity.ServerTransportCredentialsFromEnv()
+	if err != nil {
+		return fmt.Errorf("configure AI Module transport security: %w", err)
+	}
+	if os.Getenv("PRIDE_AI_TRANSPORT_MODE") == grpcsecurity.TransportModeInsecureLocal {
+		if err := grpcsecurity.ValidateInsecureLocalAddress(address); err != nil {
+			return err
+		}
+	}
+
+	grpcServer, err := server.NewGRPCServerWithCredentials(executor, address, transportCredentials)
 	if err != nil {
 		return fmt.Errorf("create AI Module gRPC server: %w", err)
 	}
