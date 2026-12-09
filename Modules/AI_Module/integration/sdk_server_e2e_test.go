@@ -226,8 +226,8 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 	if factoryCalls.Load() != 1 {
 		t.Fatalf("provider factory calls = %d, want 1", factoryCalls.Load())
 	}
-	if prompt := fakeProvider.prompt; prompt != "Say hello" {
-		t.Fatalf("provider prompt = %q, want %q", prompt, "Say hello")
+	if promptValue := fakeProvider.prompt.Load(); promptValue != "Say hello" {
+		t.Fatalf("provider prompt = %v, want %q", promptValue, "Say hello")
 	}
 
 	if response.GetMetadata() == nil {
@@ -241,7 +241,7 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 
 type sdkE2EFakeProvider struct {
 	calls  atomic.Int32
-	prompt string
+	prompt atomic.Value
 }
 
 func (p *sdkE2EFakeProvider) Execute(
@@ -264,7 +264,7 @@ func (p *sdkE2EFakeProvider) Execute(
 		return provider.Response{}, fmt.Errorf("decode text.generate input: %w", err)
 	}
 
-	p.prompt = textInput.GetPrompt()
+	p.prompt.Store(textInput.GetPrompt())
 	p.calls.Add(1)
 	return provider.Response{
 		Output: &aiv1.TextGenerateOutput{
