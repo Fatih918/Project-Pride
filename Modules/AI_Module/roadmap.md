@@ -172,7 +172,9 @@ Architecture invariants:
 - [ ] Verify supported model/configuration validation and safe diagnostics.
 - [ ] Verify cancellation, deadlines, provider error normalization, empty/malformed responses, and client lifecycle.
 - [ ] Run and record an opt-in live Gemini request using a test credential outside source control.
-- [ ] Verify the real request through the final SDK → Module → Gemini path, not only a direct adapter test.
+- [x] Add deterministic Module gRPC E2E coverage from the public Module RPC through configuration/credential resolution, Gemini adapter/cache, and the concrete provider implementation (external Gemini API is faked).
+- [ ] Verify the real request through the final SDK Server → AI Module → Gemini path, not only the Module gRPC boundary.
+- [ ] Run and record an opt-in live Gemini request through the final SDK → Module → Gemini path using a test credential outside source control.
 - [ ] Ensure cache invalidation follows configuration/credential changes and retired clients close after active leases complete.
 
 #### M1.2 OpenAI provider
