@@ -240,7 +240,9 @@ The AI Module is responsible for:
 
 * Managing AI Configurations.
 * Managing AI Implementations.
-* Resolving selected configurations.
+* Resolving the user's active AI Configuration.
+* Resolving credential references through the platform credential boundary.
+* Resolving the implementation referenced by the selected configuration.
 * Executing implementation requests.
 * Returning standardized execution results.
 * Isolating implementation-specific behavior.
@@ -261,7 +263,7 @@ The AI Module is not responsible for:
 * Artificial Intelligence model updates.
 * Artificial Intelligence provider selection.
 
-Provider selection always belongs to the user.
+The user owns the choice of active AI Configuration. The AI Module resolves that selected configuration and dispatches to its referenced implementation; it must not autonomously switch providers or configurations.
 
 ---
 
