@@ -44,8 +44,8 @@ The following is based on the repository tree and source inspection on 2026-12-0
 
 | Area | Observed state | Project implication |
 |---|---|---|
-| AI Module | Configuration, credential, selection, execution, provider abstractions, Gemini runtime, and tests exist. OpenAI/Local adapters exist, but concrete runtimes were not found. Standalone Module executable currently composes an integration echo implementation. | Close AI runtime, production composition, SDK alignment, and conformance gaps before Core depends on it. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
-| AI SDK | Independent Go module, Protobuf/gRPC contract, SDK server, client adapter, and test client exist. | Align contract ownership, security, lifecycle, and production deployment with AI Module. |
+| AI Module | Configuration, credential, selection, execution, provider abstractions, and Gemini runtime exist. AI SDK single-source Protobuf generation and CI drift/test/vet checks are verified. OpenAI/Local adapters exist, but concrete runtimes were not found. Standalone Module executable remains an integration echo harness. | Implement and verify real Gemini and Ollama execution through the public SDK-to-Module path, then production composition and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
+| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified Buf lint, generation drift, tests, and vet for both Go modules. | Harden production transport, lifecycle, and deployment with AI Module. |
 | Memory Module | No `Modules/Memory_Module` implementation was found. | Design and implement Memory domain before Core assumes a Memory API. |
 | Memory SDK | No Memory SDK module was found. | Define stable contract before Core integration. |
 | Plugin Module | Substantial domain, installation, trust, capability, lifecycle, IPC, Bootstrap, and Linux containment foundations exist. M3–M6 integration and cross-platform work remain. | Continue as a parallel security/runtime workstream; do not treat Linux progress as cross-platform readiness. |
@@ -84,8 +84,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [ ] Complete the AI workstream in [Modules/AI_Module/roadmap.md](Modules/AI_Module/roadmap.md).
 - [ ] Establish at least one production-composed remote provider and one production-composed local runtime.
 - [ ] Implement additional providers through the provider contract without changing Core or the public AI SDK contract.
-- [ ] Align the duplicated generated Protobuf surfaces around one canonical schema and enforce drift checks.
-- [ ] Verify real SDK → AI Module → selected runtime execution, error behavior, credential isolation, and lifecycle.
+- [x] Establish one canonical AI Protobuf schema, reproducible SDK/Module bindings, and CI drift checks (PR #240).
+- [ ] Verify real SDK → AI Module → Gemini and Ollama execution, error behavior, credential isolation, and lifecycle.
 
 #### 1B. Memory Module + Memory SDK
 
