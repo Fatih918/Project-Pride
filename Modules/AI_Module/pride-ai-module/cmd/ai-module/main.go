@@ -105,7 +105,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure AI Module transport security: %w", err)
 	}
-	if os.Getenv("PRIDE_AI_TRANSPORT_MODE") == grpcsecurity.TransportModeInsecureLocal {
+	if transportCredentials == nil {
 		if err := grpcsecurity.ValidateInsecureLocalAddress(address); err != nil {
 			return err
 		}
