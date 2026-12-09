@@ -88,10 +88,10 @@ The AI Module no longer maintains a second editable copy. Its generated Go bindi
 Generation is configured by:
 
 - `sdks/ai/buf.yaml` — Buf v2 module and lint policy.
-- `sdks/ai/buf.gen.yaml` — pinned Go and gRPC generators for both Go package destinations.
-- `.github/workflows/ai-sdk-proto.yml` — lint, generation, generated-file drift check, tests, and vet for both Go modules.
+- `sdks/ai/scripts/generate-proto.sh` — deterministic generation for both Go package destinations while preserving the `proto/ai_sdk.proto` source path.
+- `.github/workflows/ai-sdk-proto.yml` — Buf lint, pinned `protoc v7.35.1`, pinned Go/gRPC generators, generation, generated-file drift check, tests, and vet for both Go modules.
 
-The Module generation entries override only the Go import path with a Protobuf generator `M` mapping. The Protobuf package remains `pride.ai.v1`; the wire schema and descriptors are not forked.
+The Module generation command overrides only the Go import path with a Protobuf generator `M` mapping. Both commands preserve the same source path, Protobuf package `pride.ai.v1`, compiler version, and generator versions; only the generated Go import path differs.
 
 Policy:
 
@@ -100,7 +100,7 @@ Policy:
 3. Different Go package import paths are generation configuration, not separate schema ownership.
 4. Generated files must never be hand-edited.
 5. CI regenerates both bindings and fails when checked-in generated output is stale.
-6. Generator versions are pinned to `protoc-gen-go v1.36.12` and `protoc-gen-go-grpc v1.6.2`.
+6. The compiler and generators are pinned to `protoc v7.35.1`, `protoc-gen-go v1.36.12`, and `protoc-gen-go-grpc v1.6.2`.
 
 The generation workflow and CI check are now implemented. Their successful execution is pending the pull-request workflow run; do not treat this documentation change as evidence that CI has passed.
 
