@@ -89,7 +89,7 @@ Generation is configured by:
 
 - `sdks/ai/buf.yaml` — Buf v2 module and lint policy.
 - `sdks/ai/scripts/generate-proto.sh` — deterministic generation for both Go package destinations while preserving the `proto/ai_sdk.proto` source path.
-- `.github/workflows/ai-sdk-proto.yml` — Buf lint, pinned `protoc v7.35.1`, pinned Go/gRPC generators, generation, generated-file drift check, tests, and vet for both Go modules.
+- `.github/workflows/ai-sdk-proto.yml` — Buf lint, pinned `protoc v7.36.2`, pinned Go/gRPC generators, generation, generated-file drift check, tests, and vet for both Go modules.
 
 The Module generation command overrides only the Go import path with a Protobuf generator `M` mapping. Both commands preserve the same source path, Protobuf package `pride.ai.v1`, compiler version, and generator versions; only the generated Go import path differs.
 
@@ -100,9 +100,9 @@ Policy:
 3. Different Go package import paths are generation configuration, not separate schema ownership.
 4. Generated files must never be hand-edited.
 5. CI regenerates both bindings and fails when checked-in generated output is stale.
-6. The compiler and generators are pinned to `protoc v7.35.1`, `protoc-gen-go v1.36.12`, and `protoc-gen-go-grpc v1.6.2`.
+6. The compiler and generators are pinned to `protoc v7.36.2`, `protoc-gen-go v1.36.12`, and `protoc-gen-go-grpc v1.6.2`.
 
-The generation workflow and CI check are now implemented. Their successful execution is pending the pull-request workflow run; do not treat this documentation change as evidence that CI has passed.
+The generation workflow and CI check are implemented and verified. PR #240 was merged after the `AI SDK Protocol` workflow passed Buf lint, regenerated both bindings, passed the generated-file drift check, and completed `go test ./...` plus `go vet ./...` in both Go modules.
 
 ## 6. Minimum supported provider/runtime baseline
 
@@ -137,7 +137,7 @@ The current `cmd/ai-module` executable is an integration echo harness, not a pro
 1. Correct the AI Configuration specification wording for Module-owned configuration/credential resolution.
 2. [x] Map logical Generation capability to a versioned protocol operation, including input/output semantics and unsupported behavior (`docs/generation-v1-contract.md`).
 3. Keep the capability support matrix current as implementation evidence is added.
-4. Add reproducible Protobuf generation and drift-check CI.
+4. [x] Add reproducible Protobuf generation and drift-check CI (PR #240; workflow passed).
 5. Separate the echo integration harness from the eventual production Module composition.
 6. Implement and verify Gemini and Ollama through the same public SDK-to-Module path.
 
