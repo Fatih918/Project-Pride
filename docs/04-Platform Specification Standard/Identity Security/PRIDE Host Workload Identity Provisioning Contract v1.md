@@ -31,7 +31,7 @@ It does not define:
 
 ## 2. Canonical schema and wire identity
 
-The canonical schema is `contracts/identity/v1/identity.proto`.
+The canonical schema is `contracts/pride/identity/v1/identity.proto`.
 
 - Protobuf package: `pride.identity.v1`
 - Service: `WorkloadIdentityService`
@@ -133,7 +133,7 @@ Events are hints to reconcile state, not a replacement for validating certificat
 
 ## 6. Credential response requirements
 
-`WorkloadCredential` contains:
+The `AcquireWorkloadCredentialResponse.credential` and `RenewWorkloadCredentialResponse.credential` values use the shared `WorkloadCredential` message, which contains:
 - Host-assigned SPIFFE URI.
 - Opaque credential instance ID.
 - Leaf certificate DER and ordered intermediate chain DER (leaf issuer first; trust anchors excluded).
