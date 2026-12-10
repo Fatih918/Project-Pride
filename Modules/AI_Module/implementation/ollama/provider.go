@@ -54,6 +54,9 @@ func NewRealProvider(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if len(executionContext.Credential) != 0 {
+		return nil, fmt.Errorf("Ollama local runtime does not accept credentials")
+	}
 	model, err := resolveStringParameter(executionContext.Configuration.ConnectionParameters, ConnectionParameterModel, "")
 	if err != nil {
 		return nil, err
