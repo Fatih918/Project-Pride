@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -25,7 +26,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/configuration"
@@ -110,7 +111,7 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 		resolver,
 		nil,
 	)
-	caFile, serverCertFile, serverKeyFile, clientCertFile, clientKeyFile := createTestMTLSMaterial(t)
+	caFile, serverCertFile, serverKeyFile, clientCertFile, clientKeyFile, sdkServerCertFile, sdkServerKeyFile, hostCertFile, hostKeyFile := createTestMTLSMaterial(t)
 	t.Setenv("PRIDE_AI_TRANSPORT_MODE", "mtls")
 	t.Setenv("PRIDE_AI_MODULE_TLS_CERT_FILE", serverCertFile)
 	t.Setenv("PRIDE_AI_MODULE_TLS_KEY_FILE", serverKeyFile)
@@ -174,6 +175,10 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 		"PRIDE_AI_MODULE_TLS_CA_FILE":             caFile,
 		"PRIDE_AI_MODULE_TLS_CLIENT_CERT_FILE":    clientCertFile,
 		"PRIDE_AI_MODULE_TLS_CLIENT_KEY_FILE":     clientKeyFile,
+		"PRIDE_AI_SDK_TLS_CERT_FILE":              sdkServerCertFile,
+		"PRIDE_AI_SDK_TLS_KEY_FILE":               sdkServerKeyFile,
+		"PRIDE_AI_SDK_TLS_CLIENT_CA_FILE":         caFile,
+		"PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID":   "spiffe://pride.test/service/pride-host",
 	})
 
 	stdout, err := sdkCommand.StdoutPipe()
@@ -194,11 +199,28 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 		stopProcess(sdkCommand)
 	})
 
-	waitForGRPCServer(t, ctx, sdkAddress, sdkReadyTimeout)
+	roots := x509.NewCertPool()
+	caPEM, err := os.ReadFile(caFile)
+	if err != nil {
+		t.Fatalf("read E2E CA: %v", err)
+	}
+	if !roots.AppendCertsFromPEM(caPEM) {
+		t.Fatal("E2E CA bundle contains no valid certificates")
+	}
+	hostCertificate, err := tls.LoadX509KeyPair(hostCertFile, hostKeyFile)
+	if err != nil {
+		t.Fatalf("load Host caller certificate: %v", err)
+	}
+	clientCredentials := credentials.NewTLS(&tls.Config{
+		MinVersion: tls.VersionTLS13,
+		RootCAs: roots,
+		Certificates: []tls.Certificate{hostCertificate},
+	})
+	waitForGRPCServer(t, ctx, sdkAddress, sdkReadyTimeout, clientCredentials)
 
 	connection, err := grpc.NewClient(
 		sdkAddress,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(clientCredentials),
 	)
 	if err != nil {
 		t.Fatalf("connect to public AI SDK server: %v", err)
@@ -300,7 +322,7 @@ func (p *sdkE2EFakeProvider) Execute(
 	}, nil
 }
 
-func createTestMTLSMaterial(t *testing.T) (string, string, string, string, string) {
+func createTestMTLSMaterial(t *testing.T) (string, string, string, string, string, string, string, string, string) {
 	t.Helper()
 	directory := t.TempDir()
 
@@ -349,6 +371,13 @@ func createTestMTLSMaterial(t *testing.T) (string, string, string, string, strin
 			}
 			template.URIs = []*url.URL{identity}
 		}
+		if name == "ai-host-client" {
+			identity, parseErr := url.Parse("spiffe://pride.test/service/pride-host")
+			if parseErr != nil {
+				t.Fatalf("parse Host caller SPIFFE identity: %v", parseErr)
+			}
+			template.URIs = []*url.URL{identity}
+		}
 		certificateDER, err := x509.CreateCertificate(rand.Reader, template, caTemplate, &key.PublicKey, caKey)
 		if err != nil {
 			t.Fatalf("create %s certificate: %v", name, err)
@@ -370,7 +399,9 @@ func createTestMTLSMaterial(t *testing.T) (string, string, string, string, strin
 
 	serverCertFile, serverKeyFile := writeLeaf("ai-module-server", 101, x509.ExtKeyUsageServerAuth)
 	clientCertFile, clientKeyFile := writeLeaf("ai-sdk-client", 102, x509.ExtKeyUsageClientAuth)
-	return caFile, serverCertFile, serverKeyFile, clientCertFile, clientKeyFile
+	sdkServerCertFile, sdkServerKeyFile := writeLeaf("ai-sdk-server", 103, x509.ExtKeyUsageServerAuth)
+	hostCertFile, hostKeyFile := writeLeaf("ai-host-client", 104, x509.ExtKeyUsageClientAuth)
+	return caFile, serverCertFile, serverKeyFile, clientCertFile, clientKeyFile, sdkServerCertFile, sdkServerKeyFile, hostCertFile, hostKeyFile
 }
 
 func repositoryRoot(t *testing.T) string {
@@ -418,6 +449,7 @@ func waitForGRPCServer(
 	parent context.Context,
 	address string,
 	timeout time.Duration,
+	transport credentials.TransportCredentials,
 ) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(parent, timeout)
@@ -425,7 +457,7 @@ func waitForGRPCServer(
 
 	connection, err := grpc.NewClient(
 		address,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(transport),
 	)
 	if err != nil {
 		t.Fatalf("create readiness connection to %s: %v", address, err)
@@ -457,6 +489,10 @@ func sdkProcessEnvironment() []string {
 		"PRIDE_AI_MODULE_TLS_KEY_FILE":        {},
 		"PRIDE_AI_MODULE_TLS_CLIENT_CA_FILE":  {},
 		"PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID": {},
+		"PRIDE_AI_SDK_TLS_CERT_FILE": {},
+		"PRIDE_AI_SDK_TLS_KEY_FILE": {},
+		"PRIDE_AI_SDK_TLS_CLIENT_CA_FILE": {},
+		"PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID": {},
 	}
 	environment := make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {

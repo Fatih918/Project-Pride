@@ -11,7 +11,7 @@ import (
 	grpcclient "pride-ai-sdk/server/internal/transport/grpc"
 
 	"google.golang.org/grpc"
-	)
+)
 
 const (
 	defaultSDKServerAddress = "127.0.0.1:50051"
@@ -91,10 +91,12 @@ func main() {
 		executor,
 	)
 
-	// The current SDK ingress is a local process boundary. Do not expose it
-	// beyond loopback until caller authentication is implemented.
-	if err := grpcclient.ValidateLoopbackListenAddress(sdkServerAddress); err != nil {
-		log.Fatal(err)
+	// Configure authenticated SDK ingress before opening the listener.
+	// Production mTLS may bind beyond loopback; explicit insecure-local
+	// development mode is restricted to loopback by the transport helper.
+	sdkTransportCredentials, err := grpcclient.SDKServerTransportCredentialsFromEnv(sdkServerAddress)
+	if err != nil {
+		log.Fatalf("configure AI SDK ingress security: %v", err)
 	}
 
 	// ------------------------------------------------------------
@@ -117,7 +119,11 @@ func main() {
 	// 9. Create gRPC server
 	// ------------------------------------------------------------
 
-	grpcServer := grpc.NewServer()
+	serverOptions := make([]grpc.ServerOption, 0, 1)
+	if sdkTransportCredentials != nil {
+		serverOptions = append(serverOptions, grpc.Creds(sdkTransportCredentials))
+	}
+	grpcServer := grpc.NewServer(serverOptions...)
 
 	aiv1.RegisterAIServiceServer(
 		grpcServer,
