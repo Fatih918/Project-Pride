@@ -2,7 +2,7 @@
 
 > **Purpose:** Keep one authoritative, dependency-aware view of the work required to build PRIDE. This roadmap records project order, cross-module dependencies, current evidence, and acceptance gates.
 >
-> **Last reviewed:** 2026-12-09  
+> **Last reviewed:** 2026-12-10  
 > **Status:** Active — architecture and foundational modules are still being established.  
 > **Scope:** Entire PRIDE repository and its independently versioned Modules, SDKs, Core, Host, and Interfaces.
 
@@ -36,7 +36,7 @@ The architectural direction is:
 - A logical single Host may supervise separate trusted helper processes and isolated Plugin processes. “Single Host” does not mean “one OS process”.
 - External protocols such as MCP are integrated through a dedicated platform Module and explicit contracts, not embedded as private implementation details inside Plugin Module.
 
-**Architecture decision tracking:** [ADR-015 — Single Host Platform Composition Architecture](https://github.com/Fatih918/Project-Pride/pull/236) is currently proposed in an open PR and has not been merged into `main`. Treat it as the agreed direction pending repository merge; do not describe it as merged.
+**Architecture decisions:** ADR-015 — Single Host Platform Composition Architecture is merged (PR #236). ADR-016 — Host-Owned Workload Identity and Credential Lifecycle is proposed in this change; it defines ownership and requirements but deliberately does not select a CA/PKI implementation.
 
 ## 2. Current repository baseline
 
@@ -44,8 +44,8 @@ The following is based on the repository tree and source inspection on 2026-12-0
 
 | Area | Observed state | Project implication |
 |---|---|---|
-| AI Module | PR #243 merged persistent Gemini runtime composition; PR #244 merged deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance using a fake provider. PR #245 merged TLS 1.3 mTLS on the SDK-to-Module hop and explicit loopback-only plaintext development mode. PR #246 added exact SDK SPIFFE identity authorization; the current PR adds authenticated SDK ingress using mTLS and exact Host caller identity. Host certificate provisioning/rotation, live Gemini API evidence, and concrete Ollama/OpenAI providers remain open. | Complete transport acceptance, implement concrete Ollama runtime, then verify live provider/runtime behavior and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
-| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified schema generation/drift CI; PR #244 verifies the public SDK-server → Module path. PR #245 adds mTLS on the downstream Module connection; PR #246 adds exact client SPIFFE identity authorization; the current PR adds mTLS and exact caller SPIFFE authorization on SDK ingress. | Complete transport security, lifecycle, and deployment hardening with AI Module. |
+| AI Module | PR #243 merged persistent Gemini runtime composition; PR #244 merged deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance using a fake provider. PR #245 merged TLS 1.3 mTLS on the SDK-to-Module hop and explicit loopback-only plaintext development mode. PR #246 added exact SDK SPIFFE identity authorization; PR #247 added authenticated SDK ingress using mTLS and exact Host caller identity. PR #247 is merged and its 13-step AI SDK Protocol workflow passed. Host certificate provisioning/rotation, live Gemini API evidence, and concrete Ollama/OpenAI providers remain open. | Complete transport acceptance, implement concrete Ollama runtime, then verify live provider/runtime behavior and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
+| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified schema generation/drift CI; PR #244 verifies the public SDK-server → Module path. PR #245 adds mTLS on the downstream Module connection; PR #246 adds exact client SPIFFE identity authorization; PR #247 adds mTLS and exact caller SPIFFE authorization on SDK ingress. | Complete transport security, lifecycle, and deployment hardening with AI Module. |
 | Memory Module | No `Modules/Memory_Module` implementation was found. | Design and implement Memory domain before Core assumes a Memory API. |
 | Memory SDK | No Memory SDK module was found. | Define stable contract before Core integration. |
 | Plugin Module | Substantial domain, installation, trust, capability, lifecycle, IPC, Bootstrap, and Linux containment foundations exist. M3–M6 integration and cross-platform work remain. | Continue as a parallel security/runtime workstream; do not treat Linux progress as cross-platform readiness. |
@@ -66,7 +66,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 
 **Goal:** Keep the platform's boundaries stable before implementation grows around assumptions.
 
-- [ ] Review and merge ADR-015 after user review.
+- [x] Merge ADR-015 — Single Host architecture (PR #236).
+- [ ] Review and accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle; define Host ownership before selecting an issuer or PKI implementation.
 - [ ] Audit existing ADRs and specifications for conflicts with Single Host composition.
 - [ ] Define a common Module lifecycle/registration contract without forcing all Modules to share internal domain models.
 - [ ] Define SDK ownership, versioning, compatibility, error, timeout, and transport-security policies.
@@ -89,8 +90,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [x] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E evidence with a fake provider (PR #244 merged; CI passed).
 - [x] Secure SDK Server → AI Module transport with TLS 1.3 mTLS (PR #245 merged).
 - [x] Authorize SDK service identity using an exact SPIFFE URI SAN (PR #246).
-- [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (current PR).
-- [ ] Define Host-owned certificate issuance, trust-root lifecycle, identity assignment, and rotation.
+- [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (PR #247; CI passed).
+- [ ] Implement Host-owned certificate issuance, trust-root lifecycle, identity assignment, and rotation according to proposed ADR-016.
 
 #### 1B. Memory Module + Memory SDK
 
@@ -224,10 +225,10 @@ These streams can progress while respecting the dependency gates above.
 
 ## 6. Immediate next actions
 
-1. Review/merge [PR #236 — Single Host architecture](https://github.com/Fatih918/Project-Pride/pull/236) when ready.
-2. Review this project roadmap and the [AI Module gap-closure roadmap](Modules/AI_Module/roadmap.md).
-3. Complete AI SDK transport acceptance (Host-owned identity provisioning/rotation, payload/deadline limits, health/readiness), then implement the concrete Ollama runtime. Continue Memory architecture and SDK specification as the next foundational dependency in parallel.
-4. Define the MCP Module boundary and protocol role before implementing its runtime.
-5. Revisit Core implementation only after minimum AI and Memory contracts are stable and the MCP/Plugin integration ports are specified.
+1. Review and accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle.
+2. Define a versioned Host identity provisioning contract and workload identity assignment policy; do not implement a CA inside AI SDK or AI Module.
+3. Complete AI transport operational acceptance (credential lifecycle integration, payload/metadata limits, deadlines, health/readiness, and shutdown tests).
+4. Implement the concrete Ollama provider behind the existing AI provider contract.
+5. Continue Memory Module + Memory SDK foundation and MCP Module boundary work in parallel; keep Core production implementation blocked until minimum dependency contracts are stable.
 
 **Current critical-path decision:** Do not begin Core production implementation yet. Close the dependency-contract gaps first.
