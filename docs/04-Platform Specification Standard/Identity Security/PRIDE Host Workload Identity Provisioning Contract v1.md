@@ -1,6 +1,6 @@
 # PRIDE Host Workload Identity Provisioning Contract v1
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Contract version:** `pride.identity.v1`  
 **Date:** 2026-12-10  
 **Owner:** Canonical PRIDE Host  
@@ -236,4 +236,4 @@ No implementation may claim cross-platform support until the relevant platform-s
 
 ## 13. Acceptance state
 
-This contract is proposed for review. It becomes the normative v1 contract only after acceptance and merge. Implementation readiness additionally requires a Host process-authentication design and deployment-profile acceptance; schema lint alone is not implementation evidence.
+This contract is the accepted normative v1 workload-facing protocol following PR #249. Acceptance establishes the wire contract and security invariants; it does not claim a Host runtime implementation. Implementation readiness additionally requires an accepted Host process-authentication design, deployment-profile acceptance, and real process/IPC conformance evidence; schema lint alone is not implementation evidence.
