@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/contracts/execution"
+	"pride-ai-module/implementation/local"
 	aiv1 "pride-ai-module/proto"
 	"pride-ai-module/provider"
 )
@@ -204,12 +205,10 @@ func validateEndpoint(raw string) (string, error) {
 	return strings.TrimRight(parsed.String(), "/"), nil
 }
 
-func NewRealProviderFactory() localProviderFactory {
+func NewRealProviderFactory() local.ProviderFactory {
 	return func(ctx context.Context, executionContext execution.AIExecutionContext) (provider.Provider, error) {
 		return NewRealProvider(ctx, executionContext)
 	}
 }
-
-type localProviderFactory func(context.Context, execution.AIExecutionContext) (provider.Provider, error)
 
 var _ provider.Provider = (*RealProvider)(nil)
