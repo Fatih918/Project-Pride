@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-10  
-> **Status:** Contract alignment, single-source Protobuf generation, persistent Gemini runtime composition, deterministic SDK-to-Module E2E, mTLS and exact SPIFFE authorization on both gRPC hops, bounded graceful shutdown, and gRPC health/readiness are merged. This branch implements transport message/header ceilings and oversized-request rejection; deadline/cancellation conformance and live Gemini API verification remain open.  
+> **Status:** Contract alignment, single-source Protobuf generation, persistent Gemini runtime composition, deterministic SDK-to-Module E2E, mTLS and exact SPIFFE authorization on both gRPC hops, bounded graceful shutdown, and gRPC health/readiness are merged. PR #253 merged transport message/header ceilings and oversized-request rejection. This branch adds public SDK Server → AI Module → provider deadline/cancellation conformance coverage; live Gemini API verification remains open pending CI.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -160,7 +160,7 @@ Architecture invariants:
 
 - [x] Keep the current real Gemini provider as the reference implementation.
 - [ ] Verify supported model/configuration validation and safe diagnostics.
-- [ ] Verify cancellation, deadlines, provider error normalization, empty/malformed responses, and client lifecycle.
+- [ ] Verify provider-specific cancellation/deadline behavior, provider error normalization, empty/malformed responses, and client lifecycle. The public SDK → Module → provider propagation path is covered by the current branch's deterministic E2E test; real Gemini API cancellation remains unverified.
 - [ ] Run and record an opt-in live Gemini request using a test credential outside source control.
 - [x] Add deterministic Module gRPC E2E coverage from the public Module RPC through configuration/credential resolution, Gemini adapter/cache, and the concrete provider implementation (external Gemini API is faked).
 - [x] Verify the public SDK Server → AI Module → Gemini adapter path with a deterministic fake provider (PR #244 merged; CI passed).
@@ -229,7 +229,7 @@ Architecture invariants:
 - [x] Add bounded graceful shutdown to the standalone AI SDK Server (PR #251 merged; CI passed); the AI Module already has bounded graceful shutdown.
 - [x] Add standard gRPC health/readiness to the AI Module and SDK Server, including downstream Module connectivity reporting (PR #252 merged).
 - [ ] Define bounded deadline and connection retry policies while preserving caller cancellation and avoiding hidden retries that could duplicate execution.
-- [ ] Add transport-level tests for malformed payloads, oversized metadata, unknown fields, cancellation, deadline propagation, and remote errors.
+- [x] Add public SDK → Module → provider E2E tests proving caller cancellation and deadline reach the provider context (current branch; pending CI/merge). Remaining malformed payload, unknown-field, and remote-error coverage stays open.
 
 **M3 exit criteria:** One canonical protocol source, reproducible generated bindings, documented compatibility policy, and a production-appropriate authenticated transport profile.
 
@@ -332,7 +332,7 @@ Do not mark a row supported until its required evidence exists.
 5. **Completed — authenticated SDK ingress (PR #247 merged; CI passed):** TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN; plaintext remains loopback-only.
 6. **Completed — Host identity ownership (PR #248 merged):** ADR-016 assigns identity lifecycle ownership to the canonical Host.
 7. **Current — gRPC health/readiness (this PR):** expose process liveness and execution readiness on both AI gRPC servers; SDK readiness follows downstream Module connectivity. Provider API reachability is not implied by composition readiness.
-8. **Current — transport hardening:** enforce receive/send payload ceilings and metadata limits; complete deadline/cancellation conformance without hidden retries before moving to Ollama.
+8. **Completed — transport ceilings (PR #253 merged):** enforce receive/send payload ceilings and metadata limits. **Current — deadline/cancellation conformance:** verify caller cancellation and deadlines reach the provider through the public SDK path without hidden retries.
 9. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
 10. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
 11. **Gemini live verification and provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential; complete shared conformance tests.
@@ -340,7 +340,7 @@ Do not mark a row supported until its required evidence exists.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
-**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. PR #244 proves the public SDK and Module contract path using a fake provider only. Both process boundaries now use mTLS with exact service identity authorization; Host identity provisioning/rotation and transport operational hardening remain open. Accepted ADR-016 assigns identity lifecycle ownership to the future canonical Host without mandating a PKI product; the v1 provisioning contract is now defined for review. Implement the concrete Ollama runtime after the transport acceptance gate is closed; retain live Gemini acceptance as an opt-in verification.
+**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. PR #244 proves the public SDK and Module contract path using a fake provider only. Both process boundaries now use mTLS with exact service identity authorization; Host identity provisioning/rotation and transport operational hardening remain open. Accepted ADR-016 assigns identity lifecycle ownership to the future canonical Host without mandating a PKI product; the v1 provisioning contract is now defined for review. Implement the concrete Ollama runtime after the end-to-end deadline/cancellation acceptance gate is closed; retain live Gemini acceptance as an opt-in verification.
 
 ## 9. Gemini runtime composition (PR #243 merged)
 
