@@ -75,7 +75,7 @@ func run() error {
 	defer closeWithLog("credential database", credentialDatabase.Close)
 
 	credentialService := credential.NewService(encryptedCredentialStore)
-	if err := ensureInitialGeminiConfiguration(ctx, configurationStore, credentialService); err != nil {
+	if err := ensureInitialAIConfiguration(ctx, configurationStore, credentialService); err != nil {
 		return err
 	}
 
@@ -160,7 +160,7 @@ func run() error {
 	return nil
 }
 
-func ensureInitialGeminiConfiguration(
+func ensureInitialAIConfiguration(
 	ctx context.Context,
 	configurations *configuration.SQLiteStore,
 	credentials *credential.Service,
@@ -173,42 +173,62 @@ func ensureInitialGeminiConfiguration(
 		return fmt.Errorf("inspect active AI configuration: %w", err)
 	}
 
-	apiKey := []byte(os.Getenv("GEMINI_API_KEY"))
-	defer clear(apiKey)
-	if len(apiKey) == 0 {
-		return fmt.Errorf(
-			"no active AI configuration exists; set GEMINI_API_KEY and PRIDE_AI_GEMINI_MODEL for first-run bootstrap",
-		)
-	}
-
-	model := os.Getenv("PRIDE_AI_GEMINI_MODEL")
-	if model == "" {
-		return fmt.Errorf(
-			"PRIDE_AI_GEMINI_MODEL must be set when bootstrapping the first Gemini configuration",
-		)
-	}
-
+	implementationRef := envOrDefault("PRIDE_AI_IMPLEMENTATION", geminiImplementation)
 	service := configuration.NewConfigurationService(configurations, credentials)
-	created, err := service.Create(ctx, configuration.CreateConfigurationRequest{
-		Name:              "Gemini",
-		Type:              "remote",
-		ImplementationRef: geminiImplementation,
-		ConnectionParameters: map[string]any{
-			gemini.ConnectionParameterModel: model,
-		},
-		Secret: apiKey,
-	})
-	if err != nil {
-		return fmt.Errorf("create initial Gemini configuration: %w", err)
-	}
 
-	if err := configurations.Select(ctx, created.Ref); err != nil {
-		_ = credentials.Delete(context.Background(), created.CredentialRef)
-		return fmt.Errorf("select initial Gemini configuration: %w", err)
-	}
+	switch implementationRef {
+	case geminiImplementation:
+		apiKey := []byte(os.Getenv("GEMINI_API_KEY"))
+		defer clear(apiKey)
+		if len(apiKey) == 0 {
+			return fmt.Errorf(
+				"no active AI configuration exists; set GEMINI_API_KEY and PRIDE_AI_GEMINI_MODEL, or select PRIDE_AI_IMPLEMENTATION=ollama",
+			)
+		}
+		model := os.Getenv("PRIDE_AI_GEMINI_MODEL")
+		if model == "" {
+			return fmt.Errorf("PRIDE_AI_GEMINI_MODEL must be set for Gemini first-run bootstrap")
+		}
+		created, err := service.Create(ctx, configuration.CreateConfigurationRequest{
+			Name: "Gemini", Type: "remote", ImplementationRef: geminiImplementation,
+			ConnectionParameters: map[string]any{gemini.ConnectionParameterModel: model},
+			Secret: apiKey,
+		})
+		if err != nil {
+			return fmt.Errorf("create initial Gemini configuration: %w", err)
+		}
+		if err := configurations.Select(ctx, created.Ref); err != nil {
+			_ = credentials.Delete(context.Background(), created.CredentialRef)
+			return fmt.Errorf("select initial Gemini configuration: %w", err)
+		}
+		log.Printf("created initial Gemini configuration %s", created.Ref)
+		return nil
 
-	log.Printf("created initial Gemini configuration %s", created.Ref)
-	return nil
+	case "ollama":
+		model := os.Getenv("PRIDE_AI_OLLAMA_MODEL")
+		if model == "" {
+			return fmt.Errorf("PRIDE_AI_OLLAMA_MODEL must be set for Ollama first-run bootstrap")
+		}
+		parameters := map[string]any{ollama.ConnectionParameterModel: model}
+		if endpoint := os.Getenv("PRIDE_AI_OLLAMA_ENDPOINT"); endpoint != "" {
+			parameters[ollama.ConnectionParameterURL] = endpoint
+		}
+		created, err := service.Create(ctx, configuration.CreateConfigurationRequest{
+			Name: "Ollama", Type: "local", ImplementationRef: "ollama",
+			ConnectionParameters: parameters,
+		})
+		if err != nil {
+			return fmt.Errorf("create initial Ollama configuration: %w", err)
+		}
+		if _, err := configurations.Select(ctx, created.Ref); err != nil {
+			return fmt.Errorf("select initial Ollama configuration: %w", err)
+		}
+		log.Printf("created initial Ollama configuration %s", created.Ref)
+		return nil
+
+	default:
+		return fmt.Errorf("unsupported PRIDE_AI_IMPLEMENTATION %q; supported values are %q and %q", implementationRef, geminiImplementation, "ollama")
+	}
 }
 
 func envOrDefault(name, fallback string) string {
