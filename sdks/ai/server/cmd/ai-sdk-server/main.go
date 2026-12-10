@@ -16,6 +16,9 @@ import (
 	grpcclient "pride-ai-sdk/server/internal/transport/grpc"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
 const (
@@ -85,6 +88,15 @@ func run(ctx context.Context) error {
 
 	aiv1.RegisterAIServiceServer(grpcServer, aiService)
 
+	healthServer := health.NewServer()
+	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
+	healthServer.SetServingStatus(aiServiceHealthName, healthpb.HealthCheckResponse_NOT_SERVING)
+	healthpb.RegisterHealthServer(grpcServer, healthServer)
+
+	readinessCtx, stopReadiness := context.WithCancel(ctx)
+	defer stopReadiness()
+	go watchModuleReadiness(readinessCtx, moduleConn, healthServer)
+
 	serveErr := make(chan error, 1)
 	go func() {
 		serveErr <- grpcServer.Serve(listener)
@@ -95,6 +107,7 @@ func run(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
+		healthServer.Shutdown()
 		shutdownCtx, cancel := context.WithTimeout(
 			context.Background(),
 			sdkServerShutdownTimeout,
@@ -109,6 +122,7 @@ func run(ctx context.Context) error {
 		return nil
 
 	case err := <-serveErr:
+		healthServer.Shutdown()
 		if err != nil && err != grpc.ErrServerStopped {
 			return fmt.Errorf("AI SDK gRPC server stopped: %w", err)
 		}
