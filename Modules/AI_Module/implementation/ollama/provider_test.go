@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"strings"
 
 	"google.golang.org/protobuf/types/known/anypb"
 
@@ -146,5 +147,18 @@ func TestRealProviderRejectsEmptyPrompt(t *testing.T) {
 	_, err := p.Execute(context.Background(), textRequest(t, "  "))
 	if err == nil {
 		t.Fatal("expected empty prompt error")
+	}
+}
+
+func TestRealProviderReportsOllamaRuntimeError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"model 'missing-model' not found"}`))
+	}))
+	defer server.Close()
+	p := providerForServer(t, server, "missing-model")
+	_, err := p.Execute(context.Background(), textRequest(t, "hello"))
+	if err == nil || !strings.Contains(err.Error(), "model 'missing-model' not found") {
+		t.Fatalf("error = %v, want Ollama model-not-found detail", err)
 	}
 }
