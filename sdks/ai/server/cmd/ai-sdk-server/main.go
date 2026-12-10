@@ -94,7 +94,11 @@ func run(ctx context.Context) error {
 
 	readinessCtx, stopReadiness := context.WithCancel(ctx)
 	defer stopReadiness()
-	go watchModuleReadiness(readinessCtx, moduleConn, healthServer)
+	readinessDone := make(chan struct{})
+	go func() {
+		defer close(readinessDone)
+		watchModuleReadiness(readinessCtx, moduleConn, healthServer)
+	}()
 
 	serveErr := make(chan error, 1)
 	go func() {
@@ -106,6 +110,8 @@ func run(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
+		stopReadiness()
+		<-readinessDone
 		healthServer.Shutdown()
 		shutdownCtx, cancel := context.WithTimeout(
 			context.Background(),
@@ -121,6 +127,8 @@ func run(ctx context.Context) error {
 		return nil
 
 	case err := <-serveErr:
+		stopReadiness()
+		<-readinessDone
 		healthServer.Shutdown()
 		if err != nil && err != grpc.ErrServerStopped {
 			return fmt.Errorf("AI SDK gRPC server stopped: %w", err)
