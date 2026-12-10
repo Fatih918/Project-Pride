@@ -93,6 +93,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [x] Secure SDK Server → AI Module transport with TLS 1.3 mTLS (PR #245 merged).
 - [x] Authorize SDK service identity using an exact SPIFFE URI SAN (PR #246).
 - [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (PR #247; CI passed).
+- [x] Add bounded graceful shutdown to the standalone AI SDK Server (PR #251 merged; CI passed).
+- [ ] Add gRPC health/readiness to AI Module and SDK Server, including downstream Module connectivity reporting (implemented in this PR; pending CI/merge).
 - [x] Define Host ownership of certificate issuance, trust-root lifecycle, identity assignment, and rotation (ADR-016 and provisioning contract v1); runtime implementation is deferred to Phase 4 Host composition.
 
 #### 1B. Memory Module + Memory SDK
@@ -228,7 +230,7 @@ These streams can progress while respecting the dependency gates above.
 
 ## 6. Immediate next actions
 
-1. Complete AI SDK and AI Module transport operational acceptance, including payload/metadata limits, bounded deadlines/cancellation, health/readiness, and shutdown tests.
+1. Complete AI gRPC health/readiness acceptance (this PR), then close payload/metadata limits and bounded deadline/cancellation behavior.
 2. Implement the concrete Ollama provider behind the existing AI provider contract and verify the SDK → AI Module → Ollama path.
 3. Complete OpenAI provider implementation, Gemini live verification, and shared provider conformance.
 4. Build the Memory Module + Memory SDK foundation before Core production implementation.
