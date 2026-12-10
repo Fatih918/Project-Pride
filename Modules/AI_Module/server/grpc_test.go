@@ -505,6 +505,20 @@ func TestGRPCServerShutdown(t *testing.T) {
 		)
 	}
 
+	healthResponse, err := server.healthServer.Check(
+		context.Background(),
+		&healthpb.HealthCheckRequest{Service: aiServiceHealthName},
+	)
+	if err != nil {
+		t.Fatalf("health Check() after shutdown failed: %v", err)
+	}
+	if healthResponse.GetStatus() != healthpb.HealthCheckResponse_NOT_SERVING {
+		t.Fatalf(
+			"AI service health status after shutdown = %v, want NOT_SERVING",
+			healthResponse.GetStatus(),
+		)
+	}
+
 	select {
 	case err := <-serveErr:
 		if err != nil && err != grpc.ErrServerStopped {
