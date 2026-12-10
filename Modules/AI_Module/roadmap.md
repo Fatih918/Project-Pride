@@ -2,8 +2,8 @@
 
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
-> **Last reviewed:** 2026-12-09  
-> **Status:** Contract alignment, single-source Protobuf generation, persistent Gemini runtime composition, deterministic SDK-to-Module E2E, SDK-to-Module mTLS, and exact client SPIFFE authorization are merged. SDK ingress mTLS and exact caller SPIFFE authorization are merged in the current PR; Host certificate provisioning/rotation and live Gemini API verification remain open.  
+> **Last reviewed:** 2026-12-10  
+> **Status:** Contract alignment, single-source Protobuf generation, persistent Gemini runtime composition, deterministic SDK-to-Module E2E, SDK-to-Module mTLS, and exact client SPIFFE authorization are merged. SDK ingress mTLS and exact caller SPIFFE authorization are merged in PR #247 (CI passed); Host certificate provisioning/rotation and live Gemini API verification remain open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -225,7 +225,7 @@ Architecture invariants:
 - [x] Define and implement the initial production SDK Server → AI Module transport profile using TLS 1.3 mTLS; restrict plaintext to explicit loopback-only development mode (PR #245).
 - [x] Require a client certificate at the AI Module gRPC boundary and reject insecure-local non-loopback listener/target addresses (PR #245).
 - [x] Require the exact configured SDK SPIFFE URI SAN after mTLS chain verification (PR #246).
-- [ ] Define Host-owned certificate issuance, trust-root scope, identity assignment, and rotation; the current profile consumes provisioned files and an exact SDK SPIFFE identity.
+- [ ] Define and implement Host-owned certificate issuance, trust-root scope, identity assignment, and rotation; proposed ADR-016 establishes ownership and lifecycle requirements. Current SDK/Module runtimes consume provisioned files and exact SPIFFE identities.
 - [ ] Add health/readiness behavior, connection retry policy, bounded deadlines, and graceful shutdown.
 - [ ] Add transport-level tests for malformed payloads, oversized metadata, unknown fields, cancellation, deadline propagation, and remote errors.
 
@@ -327,15 +327,16 @@ Do not mark a row supported until its required evidence exists.
 2. **Completed — SDK-to-Module acceptance (PR #244):** public SDK Server → AI Module → Gemini adapter path passes deterministic E2E using a fake provider; live Gemini API remains an opt-in test.
 3. **Completed — SDK-to-Module mTLS (PR #245):** TLS 1.3 mutual authentication and explicit loopback-only plaintext development mode.
 4. **Completed — SDK service identity authorization (PR #246):** exact SPIFFE URI SAN authorization after certificate-chain verification.
-5. **Completed — authenticated SDK ingress (current PR):** TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN; plaintext remains loopback-only.
-6. **Next — transport conformance:** Host-owned certificate provisioning/rotation, payload/metadata limits, deadlines, health/readiness, and shutdown acceptance.
-7. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
-8. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
-9. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
+5. **Completed — authenticated SDK ingress (PR #247 merged; CI passed):** TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN; plaintext remains loopback-only.
+6. **Next — Host identity contract:** review/accept proposed ADR-016, then define the versioned Host provisioning interface, workload authentication, key custody, issuance, renewal, rotation, and revocation. Do not place CA ownership in the AI SDK or AI Module.
+7. **Transport operational conformance:** payload/metadata limits, deadlines/cancellation, health/readiness, and shutdown acceptance.
+8. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
+9. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
+10. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
-**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. PR #244 proves the public SDK and Module contract path using a fake provider only. Both process boundaries now use mTLS with exact service identity authorization; Host identity provisioning/rotation and transport operational hardening remain open. Implement the concrete Ollama runtime after the transport acceptance gate is closed; retain live Gemini acceptance as an opt-in verification.
+**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. PR #244 proves the public SDK and Module contract path using a fake provider only. Both process boundaries now use mTLS with exact service identity authorization; Host identity provisioning/rotation and transport operational hardening remain open. Proposed ADR-016 assigns identity lifecycle ownership to the future canonical Host without mandating a PKI product. Implement the concrete Ollama runtime after the transport acceptance gate is closed; retain live Gemini acceptance as an opt-in verification.
 
 ## 9. Gemini runtime composition (PR #243 merged)
 
