@@ -15,6 +15,8 @@ import (
 	"pride-ai-module/execution"
 	"pride-ai-module/implementation"
 	"pride-ai-module/implementation/gemini"
+	"pride-ai-module/implementation/local"
+	"pride-ai-module/implementation/ollama"
 	"pride-ai-module/selection"
 	"pride-ai-module/server"
 	grpcsecurity "pride-ai-module/transport/grpc"
@@ -81,12 +83,13 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("resolve active AI configuration: %w", err)
 	}
-	if activeConfiguration.ImplementationRef != geminiImplementation {
+	if activeConfiguration.ImplementationRef != geminiImplementation && activeConfiguration.ImplementationRef != "ollama" {
 		return fmt.Errorf(
-			"active AI configuration %q uses unsupported implementation %q; this runtime currently registers only %q",
+			"active AI configuration %q uses unsupported implementation %q; supported implementations are %q and %q",
 			activeConfiguration.Ref,
 			activeConfiguration.ImplementationRef,
 			geminiImplementation,
+			"ollama",
 		)
 	}
 
@@ -103,6 +106,14 @@ func run() error {
 
 	if err := resolver.Register(geminiImplementation, geminiAdapter); err != nil {
 		return fmt.Errorf("register Gemini implementation: %w", err)
+	}
+
+	ollamaAdapter, err := local.NewAdapterWithFactory(ollama.NewRealProviderFactory())
+	if err != nil {
+		return fmt.Errorf("create Ollama adapter: %w", err)
+	}
+	if err := resolver.Register("ollama", ollamaAdapter); err != nil {
+		return fmt.Errorf("register Ollama implementation: %w", err)
 	}
 
 	credentialResolver := execution.NewCredentialServiceResolver(credentialService)
