@@ -60,7 +60,9 @@ func (p *integrationConfigurationProvider) GetByRef(
 	return p.configuration, nil
 }
 
-type integrationImplementation struct { calls atomic.Int32 }
+type integrationImplementation struct {
+	calls atomic.Int32
+}
 
 func (i *integrationImplementation) Execute(
 	ctx context.Context,
