@@ -130,6 +130,10 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 		return provider.Response{}, fmt.Errorf("Ollama response exceeds %d bytes", maxResponseBytes)
 	}
 	if httpResponse.StatusCode < http.StatusOK || httpResponse.StatusCode >= http.StatusMultipleChoices {
+		var errorResponse generateResponse
+		if json.Unmarshal(body, &errorResponse) == nil && errorResponse.Error != "" {
+			return provider.Response{}, fmt.Errorf("Ollama returned HTTP status %d: %s", httpResponse.StatusCode, errorResponse.Error)
+		}
 		return provider.Response{}, fmt.Errorf("Ollama returned HTTP status %d", httpResponse.StatusCode)
 	}
 
