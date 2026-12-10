@@ -220,7 +220,7 @@ func ensureInitialAIConfiguration(
 		if err != nil {
 			return fmt.Errorf("create initial Ollama configuration: %w", err)
 		}
-		if _, err := configurations.Select(ctx, created.Ref); err != nil {
+		if err := configurations.Select(ctx, created.Ref); err != nil {
 			return fmt.Errorf("select initial Ollama configuration: %w", err)
 		}
 		log.Printf("created initial Ollama configuration %s", created.Ref)
