@@ -51,7 +51,7 @@ The following is based on the repository tree and source inspection on 2026-12-0
 | Plugin Module | Substantial domain, installation, trust, capability, lifecycle, IPC, Bootstrap, and Linux containment foundations exist. M3–M6 integration and cross-platform work remain. | Continue as a parallel security/runtime workstream; do not treat Linux progress as cross-platform readiness. |
 | MCP integration | No MCP Module implementation was found. | Establish a dedicated MCP integration Module and protocol boundary. |
 | Core | Core specifications exist, but no Core implementation module was found. | Build only after the dependency contracts and minimum foundations are stable. |
-| Host | No canonical Host executable/composition was found. PR #249 defines the accepted workload identity provisioning protocol. The first process-authentication design targets the Linux systemd-service profile; runtime implementation remains absent. | Do not create an empty Host placeholder. Complete process authentication and registration design/evidence before Host identity implementation. |
+| Host | No canonical Host executable/composition was found. PR #249 defines the accepted workload identity provisioning protocol; PR #250's Linux systemd process-authentication design is merged. No Host identity runtime exists yet. | Do not create an empty Host placeholder. Implement the accepted identity contracts during Host composition, after Core and foundational Module dependencies are ready. |
 | Interfaces | No implementation directory for the planned platform interfaces was found. | Start with a terminal/basic interface after Host contracts are real; add richer UI/API clients afterward. |
 
 This baseline may become stale as work is merged. Re-audit before changing milestone status.
@@ -68,7 +68,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 
 - [x] Merge ADR-015 — Single Host architecture (PR #236).
 - [x] Accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle (PR #248).
-- [x] Accept the versioned Host Workload Identity Provisioning Contract v1 (PR #249 merged).\n- [ ] Implement the Host Workload Identity Provisioning Contract v1 after process-authentication and deployment-profile acceptance.
+- [x] Accept the versioned Host Workload Identity Provisioning Contract v1 (PR #249 merged).
+- [ ] Implement the Host Workload Identity Provisioning Contract v1 as part of Phase 4 Host composition; do not block Phase 1 foundational Module work on a Host runtime.
 - [ ] Audit existing ADRs and specifications for conflicts with Single Host composition.
 - [ ] Define a common Module lifecycle/registration contract without forcing all Modules to share internal domain models.
 - [ ] Define SDK ownership, versioning, compatibility, error, timeout, and transport-security policies.
@@ -92,7 +93,7 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [x] Secure SDK Server → AI Module transport with TLS 1.3 mTLS (PR #245 merged).
 - [x] Authorize SDK service identity using an exact SPIFFE URI SAN (PR #246).
 - [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (PR #247; CI passed).
-- [ ] Implement Host-owned certificate issuance, trust-root lifecycle, identity assignment, and rotation according to ADR-016 and the accepted provisioning contract.
+- [x] Define Host ownership of certificate issuance, trust-root lifecycle, identity assignment, and rotation (ADR-016 and provisioning contract v1); runtime implementation is deferred to Phase 4 Host composition.
 
 #### 1B. Memory Module + Memory SDK
 
@@ -160,6 +161,7 @@ The order below is the default critical path. Parallel workstreams are explicitl
 **Blocked by:** Core workflow foundation and minimum Module lifecycle/SDK contracts.
 
 - [ ] Define Host composition root and configuration loading.
+- [ ] Implement Host-owned workload identity issuance, process authentication, registration, and credential lifecycle using the accepted identity contract and deployment-profile design.
 - [ ] Register and initialize Modules through explicit contracts.
 - [ ] Define startup ordering, readiness, health, graceful shutdown, and recovery.
 - [ ] Bind Core policy/authorization to Module and Plugin execution boundaries.
@@ -226,12 +228,12 @@ These streams can progress while respecting the dependency gates above.
 
 ## 6. Immediate next actions
 
-1. Review and accept the Host Workload Identity Provisioning Contract v1 (this PR).
-2. Review and accept the Linux systemd Host Process Authentication and Workload Registration v1 design; then implement its peer-authentication and registration adapters with real Linux tests.
-3. Implement Host-owned identity issuance/renewal/rotation only after the process-authentication and key-custody gates are accepted.
-4. Integrate the AI SDK and AI Module with Host-provisioned credentials; remove transitional environment/file provisioning only after the Host path is operationally verified.
-5. Complete AI transport operational acceptance (payload/metadata limits, deadlines, health/readiness, and shutdown tests).
-6. Implement the concrete Ollama provider behind the existing AI provider contract.
-7. Continue Memory Module + Memory SDK foundation and MCP Module boundary work in parallel; keep Core production implementation blocked until minimum dependency contracts are stable.
+1. Complete AI SDK and AI Module transport operational acceptance, including payload/metadata limits, bounded deadlines/cancellation, health/readiness, and shutdown tests.
+2. Implement the concrete Ollama provider behind the existing AI provider contract and verify the SDK → AI Module → Ollama path.
+3. Complete OpenAI provider implementation, Gemini live verification, and shared provider conformance.
+4. Build the Memory Module + Memory SDK foundation before Core production implementation.
+5. Establish the MCP Module boundary and protocol integration.
+6. Continue Plugin Module security/runtime work as a parallel workstream without making it the active AI/Core dependency path.
+7. Implement Host workload identity runtime and process authentication during Phase 4 Host composition, using the accepted provisioning contract and Linux process-authentication design.
 
-**Current critical-path decision:** Do not begin Core production implementation yet. Close the dependency-contract gaps first. The Host identity protocol is accepted, but no Host identity runtime or process-authentication implementation is implied.
+**Current critical-path decision:** Complete foundational Modules and SDK contracts before Core production implementation. Host identity issuance and process authentication are Host-phase responsibilities; their designs do not create a Host runtime or supersede the AI-first dependency sequence.
