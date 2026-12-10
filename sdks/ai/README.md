@@ -55,7 +55,7 @@ Both the AI SDK Server and AI Module register the standard gRPC Health Checking 
 Use service name `pride.ai.v1.AIService` for execution readiness. The empty service name (`""`) reports process-level liveness.
 
 - **AI SDK Server:** process liveness is SERVING while its gRPC process is running. AI execution readiness is SERVING only while the downstream AI Module gRPC channel is in connectivity state `READY`. Connecting, transient failure, and shutdown states report NOT_SERVING for `pride.ai.v1.AIService`.
-- **AI Module:** execution readiness becomes SERVING after its runtime composition has validated the active configuration, initialized credential storage, registered the configured provider implementation, and constructed the execution service. This is composition readiness, not a live probe of the external Gemini API or local inference runtime.
+- **AI Module:** execution readiness becomes SERVING after its runtime composition has opened configuration and encrypted credential storage, resolved an active configuration with a supported implementation, registered the provider adapter, and constructed the execution service. This does not validate the stored secret or probe the remote provider. This is composition readiness, not a live probe of the external Gemini API or local inference runtime.
 - During graceful shutdown, health statuses transition to NOT_SERVING before the gRPC server stops.
 
 A SERVING result does not guarantee that an external provider is currently reachable or that a particular request will succeed. Provider availability and request-level failures remain represented by the execution RPC. Health checks do not bypass mTLS or caller identity authorization.
