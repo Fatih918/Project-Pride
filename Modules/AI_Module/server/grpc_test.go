@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -331,6 +333,21 @@ func TestGRPCServerEndToEnd(t *testing.T) {
 			status.Code(oversizedErr),
 			codes.ResourceExhausted,
 			oversizedErr,
+		)
+	}
+
+	oversizedMetadataCtx := metadata.AppendToOutgoingContext(
+		ctx,
+		"x-pride-test",
+		strings.Repeat("m", (16<<10)+1024),
+	)
+	_, oversizedMetadataErr := client.Execute(oversizedMetadataCtx, request)
+	if status.Code(oversizedMetadataErr) != codes.ResourceExhausted {
+		t.Fatalf(
+			"oversized metadata Execute() status = %v, want %v (err: %v)",
+			status.Code(oversizedMetadataErr),
+			codes.ResourceExhausted,
+			oversizedMetadataErr,
 		)
 	}
 
