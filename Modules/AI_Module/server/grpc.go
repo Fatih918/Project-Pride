@@ -16,7 +16,12 @@ import (
 	"google.golang.org/grpc"
 )
 
-const aiServiceHealthName = "pride.ai.v1.AIService"
+const (
+	aiServiceHealthName       = "pride.ai.v1.AIService"
+	maxAIRequestMessageSize   = 1 << 20
+	maxAIResponseMessageSize  = 4 << 20
+	maxAIHeaderListSize       = 16 << 10
+)
 
 type GRPCServer struct {
 	server       *grpc.Server
@@ -63,10 +68,16 @@ func NewGRPCServerWithCredentials(
 		)
 	}
 
-	serverOptions := make([]grpc.ServerOption, 0, 1)
+	serverOptions := make([]grpc.ServerOption, 0, 4)
 	if transportCredentials != nil {
 		serverOptions = append(serverOptions, grpc.Creds(transportCredentials))
 	}
+	serverOptions = append(
+		serverOptions,
+		grpc.MaxRecvMsgSize(maxAIRequestMessageSize),
+		grpc.MaxSendMsgSize(maxAIResponseMessageSize),
+		grpc.MaxHeaderListSize(maxAIHeaderListSize),
+	)
 	grpcServer := grpc.NewServer(serverOptions...)
 
 	aiServer := grpcadapter.NewServer(
