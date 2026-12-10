@@ -18,6 +18,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
@@ -230,6 +231,23 @@ func TestGRPCServerEndToEnd(t *testing.T) {
 	defer conn.Close()
 
 	client := aiv1.NewAIServiceClient(conn)
+	healthClient := healthpb.NewHealthClient(conn)
+
+	healthCtx, healthCancel := context.WithTimeout(ctx, time.Second)
+	defer healthCancel()
+	healthResponse, err := healthClient.Check(
+		healthCtx,
+		&healthpb.HealthCheckRequest{Service: aiServiceHealthName},
+	)
+	if err != nil {
+		t.Fatalf("health Check() failed: %v", err)
+	}
+	if healthResponse.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+		t.Fatalf(
+			"AI service health status = %v, want SERVING",
+			healthResponse.GetStatus(),
+		)
+	}
 
 	// ------------------------------------------------------------
 	// 8. Create request.
