@@ -61,6 +61,31 @@ func TestNewAdapter(t *testing.T) {
 	}
 }
 
+func TestNewAdapterWithFactory(t *testing.T) {
+	p := &testProvider{output: wrapperspb.String("factory output")}
+	adapter, err := NewAdapterWithFactory(func(context.Context, execution.AIExecutionContext) (provider.Provider, error) {
+		return p, nil
+	})
+	if err != nil {
+		t.Fatalf("NewAdapterWithFactory returned error: %v", err)
+	}
+	result, err := adapter.Execute(context.Background(), execution.AIExecutionRequest{
+		RequestID: "factory-request", Capability: "text.generate",
+	}, execution.AIExecutionContext{})
+	if err != nil {
+		t.Fatalf("Execute returned error: %v", err)
+	}
+	if result.RequestID != "factory-request" {
+		t.Fatalf("RequestID = %q", result.RequestID)
+	}
+}
+
+func TestNewAdapterWithFactoryRejectsNilFactory(t *testing.T) {
+	if adapter, err := NewAdapterWithFactory(nil); err == nil || adapter != nil {
+		t.Fatalf("expected nil adapter and error, got adapter=%v err=%v", adapter, err)
+	}
+}
+
 func TestNewAdapterRejectsNilProvider(t *testing.T) {
 	adapter, err := NewAdapter(nil)
 
