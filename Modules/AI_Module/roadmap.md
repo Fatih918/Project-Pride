@@ -22,7 +22,7 @@ The principal gaps are:
 2. OpenAI and Local currently expose adapters that wrap an injected `provider.Provider`; concrete OpenAI and local-runtime providers were not found.
 3. The standalone AI Module executable now composes persistent SQLite configuration, encrypted credentials, durable selection, the real Gemini adapter, and bounded graceful shutdown. It remains Gemini-only. The SDK-to-Module transport uses mTLS and exact SPIFFE identity authorization; PR #247 adds mTLS and exact Host caller identity authorization on SDK ingress.
 4. The canonical editable Protobuf schema is now `sdks/ai/proto/ai_sdk.proto`; SDK and Module bindings are generated from it with CI drift detection.
-5. PR #244 added deterministic public SDK-server → Module → Gemini-adapter acceptance. PR #245 added TLS 1.3 mTLS and PR #246 added exact SDK service SPIFFE authorization. The current PR adds mTLS and exact Host caller SPIFFE authorization on SDK ingress. Host-owned certificate provisioning/rotation remains open.
+5. PR #244 added deterministic public SDK-server → Module → Gemini-adapter acceptance. PR #245 added TLS 1.3 mTLS and PR #246 added exact SDK service SPIFFE authorization. PR #247 adds mTLS and exact Host caller SPIFFE authorization on SDK ingress. Host-owned certificate provisioning/rotation remains open.
 6. The concrete Gemini runtime currently implements `text.generate`; the broader AI Capability specification defines a wider capability surface that has not been demonstrated by the current runtime implementation.
 7. Persistent configuration and encrypted credential stores are wired into the standalone executable; key provisioning, rotation, backup/restore, and operational recovery policy remain incomplete.
 8. Provider/runtime lifecycle, health/readiness, observability, and real end-to-end conformance need a production acceptance gate.
@@ -355,7 +355,7 @@ The standalone AI Module executable now uses a persistent, Gemini-backed runtime
 - [x] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance (PR #244 merged; fake provider, no live Gemini API).
 - [x] Add TLS 1.3 mTLS on the SDK Server → AI Module hop (PR #245).
 - [x] Authorize the SDK Server using an exact SPIFFE URI SAN configured by `PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID` (PR #246).
-- [x] Authenticate SDK ingress with TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN authorization (current PR); keep insecure-local ingress loopback-only.
+- [x] Authenticate SDK ingress with TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN authorization (PR #247 merged); keep insecure-local ingress loopback-only.
 - [ ] Record live Gemini API evidence only when the opt-in test is actually run with a valid user-supplied key.
 
 This composition is not a production-readiness declaration. Both SDK-to-Module and Host-to-SDK process boundaries now use authenticated mTLS in production mode; Host-owned certificate provisioning and rotation remain open. The deterministic SDK path uses a fake provider and does not establish a live Gemini API request; live execution remains unverified.
