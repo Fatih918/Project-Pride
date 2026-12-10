@@ -331,11 +331,11 @@ Do not mark a row supported until its required evidence exists.
 4. **Completed — SDK service identity authorization (PR #246):** exact SPIFFE URI SAN authorization after certificate-chain verification.
 5. **Completed — authenticated SDK ingress (PR #247 merged; CI passed):** TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN; plaintext remains loopback-only.
 6. **Completed — Host identity ownership (PR #248 merged):** ADR-016 assigns identity lifecycle ownership to the canonical Host.
-7. **Next — Host provisioning implementation:** implement the versioned contract in `docs/04-Platform Specification Standard/Identity Security/PRIDE Host Workload Identity Provisioning Contract v1.md` and `contracts/identity/v1/identity.proto`; first settle workload process authentication and registration for a supported deployment profile. Do not place CA ownership in the AI SDK or AI Module.
-8. **Transport operational conformance:** payload/metadata limits, deadlines/cancellation, health/readiness, and shutdown acceptance.
-9. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
-10. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
-11. **Conformance and Core readiness:** shared tests and Host/Core integration acceptance.
+7. **Next — AI transport operational conformance:** finish payload/metadata limits, bounded deadlines/cancellation, health/readiness, and shutdown acceptance. This PR closes the standalone SDK Server graceful-shutdown gap; remaining transport gates stay open.
+8. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
+9. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
+10. **Gemini live verification and provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential; complete shared conformance tests.
+11. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
