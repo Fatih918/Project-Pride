@@ -70,7 +70,7 @@ The AI Module exposes the standard gRPC Health Checking service on `PRIDE_AI_MOD
 
 - Check `pride.ai.v1.AIService` for execution readiness.
 - Check the empty service name (`""`) for process-level liveness.
-- The Module reports execution readiness only after persistent stores, active configuration, credential resolution, provider registration, and the execution service have been composed successfully.
+- The Module reports execution readiness after the SQLite configuration and encrypted credential stores are opened, the active configuration is resolved and its implementation is supported, the provider adapter is registered, and the execution service is composed. This does not prove that the referenced credential can be decrypted or that the remote provider accepts it.
 - Readiness does not probe the remote provider API. A Gemini outage, invalid remote API key, rate limit, or unavailable local runtime can still cause an execution request to fail after the Module is composition-ready.
 - The health service transitions to NOT_SERVING before graceful shutdown.
 
