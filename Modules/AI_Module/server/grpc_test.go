@@ -17,6 +17,8 @@ import (
 	grpcadapter "pride-ai-module/transport/grpc"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -309,6 +311,27 @@ func TestGRPCServerEndToEnd(t *testing.T) {
 
 	if response.GetMetadata() == nil {
 		t.Fatal("response metadata must not be nil")
+	}
+
+	// The transport must reject an oversized request before it reaches
+	// the execution implementation. The client default send limit is
+	// intentionally larger so the server-side receive boundary is tested.
+	oversizedRequest := &aiv1.ExecuteRequest{
+		RequestId:  "grpc-e2e-oversized",
+		Capability: "text.generate",
+		Input: &anypb.Any{
+			TypeUrl: "pride.test/Input",
+			Value:   make([]byte, 1<<20),
+		},
+	}
+	_, oversizedErr := client.Execute(ctx, oversizedRequest)
+	if status.Code(oversizedErr) != codes.ResourceExhausted {
+		t.Fatalf(
+			"oversized client.Execute() status = %v, want %v (err: %v)",
+			status.Code(oversizedErr),
+			codes.ResourceExhausted,
+			oversizedErr,
+		)
 	}
 
 	// ------------------------------------------------------------
