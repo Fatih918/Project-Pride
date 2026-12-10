@@ -226,7 +226,7 @@ Architecture invariants:
 - [x] Require a client certificate at the AI Module gRPC boundary and reject insecure-local non-loopback listener/target addresses (PR #245).
 - [x] Require the exact configured SDK SPIFFE URI SAN after mTLS chain verification (PR #246).
 - [ ] Implement Host-owned certificate issuance, trust-root scope, identity assignment, and rotation according to accepted ADR-016 and the Host Workload Identity Provisioning Contract v1. Current SDK/Module runtimes still consume provisioned files and exact SPIFFE identities.
-- [x] Implement bounded graceful shutdown for the AI Module and standalone AI SDK Server (the SDK Server lifecycle is added in this PR).
+- [ ] Add bounded graceful shutdown to the standalone AI SDK Server (this PR); the AI Module already has bounded graceful shutdown.
 - [ ] Add health/readiness behavior and downstream dependency health reporting.
 - [ ] Define bounded deadline and connection retry policies while preserving caller cancellation and avoiding hidden retries that could duplicate execution.
 - [ ] Add transport-level tests for malformed payloads, oversized metadata, unknown fields, cancellation, deadline propagation, and remote errors.
