@@ -40,7 +40,7 @@ For mtls mode, configure:
 
 The client CA bundle must be narrowly scoped to the AI SDK service identity. Do not use a general-purpose machine or public CA bundle. The SDK client must present a certificate signed by this trust root **and** contain the exact SPIFFE URI SAN configured in `PRIDE_AI_MODULE_ALLOWED_CLIENT_SPIFFE_ID`; a trusted chain without the expected service identity is rejected. The SDK client's server CA bundle must also validate the Module certificate. The configured Module address must match a DNS/IP SAN on that certificate.
 
-The SDK Server's own inbound listener remains loopback-only until caller authentication is implemented. Do not expose PRIDE_AI_SDK_ADDR beyond loopback.
+The SDK Server ingress supports authenticated TLS 1.3 mTLS and exact Host caller SPIFFE URI authorization in production mode. Explicit insecure-local mode remains loopback-only. Host certificate issuance and rotation remain future Host/platform responsibilities.
 
 For local development and deterministic tests, set PRIDE_AI_TRANSPORT_MODE=insecure-local in both processes. The Module listener, SDK listener, and SDK-to-Module target must all be loopback. The executable rejects plaintext binding to non-loopback interfaces. There is no automatic downgrade: an unset mode or missing/invalid mTLS files causes startup failure.
 
@@ -62,3 +62,16 @@ go run ./pride-ai-module/cmd/ai-module
 ```
 
 The runtime currently registers only the gemini implementation. A selected configuration referencing another implementation fails startup explicitly; there is no provider fallback.
+
+
+## Health and readiness
+
+The AI Module exposes the standard gRPC Health Checking service on `PRIDE_AI_MODULE_ADDR`, protected by the same transport policy as the AI RPC.
+
+- Check `pride.ai.v1.AIService` for execution readiness.
+- Check the empty service name (`""`) for process-level liveness.
+- The Module reports execution readiness after the SQLite configuration and encrypted credential stores are opened, the active configuration is resolved and its implementation is supported, the provider adapter is registered, and the execution service is composed. This does not prove that the referenced credential can be decrypted or that the remote provider accepts it.
+- Readiness does not probe the remote provider API. A Gemini outage, invalid remote API key, rate limit, or unavailable local runtime can still cause an execution request to fail after the Module is composition-ready.
+- The health service transitions to NOT_SERVING before graceful shutdown.
+
+The SDK Server exposes the same health protocol. Its `pride.ai.v1.AIService` readiness additionally tracks whether the downstream AI Module gRPC channel is in the READY connectivity state.

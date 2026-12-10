@@ -6,6 +6,8 @@ import (
 	"net"
 
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
 	"pride-ai-module/execution"
 	aiv1 "pride-ai-module/proto"
@@ -14,9 +16,12 @@ import (
 	"google.golang.org/grpc"
 )
 
+const aiServiceHealthName = "pride.ai.v1.AIService"
+
 type GRPCServer struct {
-	server   *grpc.Server
-	listener net.Listener
+	server       *grpc.Server
+	listener     net.Listener
+	healthServer *health.Server
 }
 
 func NewGRPCServer(
@@ -73,9 +78,15 @@ func NewGRPCServerWithCredentials(
 		aiServer,
 	)
 
+	healthServer := health.NewServer()
+	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
+	healthServer.SetServingStatus(aiServiceHealthName, healthpb.HealthCheckResponse_SERVING)
+	healthpb.RegisterHealthServer(grpcServer, healthServer)
+
 	return &GRPCServer{
-		server:   grpcServer,
-		listener: listener,
+		server:       grpcServer,
+		listener:     listener,
+		healthServer: healthServer,
 	}, nil
 }
 
@@ -112,6 +123,10 @@ func (s *GRPCServer) Shutdown(
 		)
 	}
 
+	if s.healthServer != nil {
+		s.healthServer.Shutdown()
+	}
+
 	done := make(chan struct{})
 
 	go func() {
@@ -135,6 +150,9 @@ func (s *GRPCServer) Stop() {
 		return
 	}
 
+	if s.healthServer != nil {
+		s.healthServer.Shutdown()
+	}
 	s.server.Stop()
 }
 

@@ -44,8 +44,8 @@ The following is based on the repository tree and source inspection on 2026-12-0
 
 | Area | Observed state | Project implication |
 |---|---|---|
-| AI Module | PR #243 merged persistent Gemini runtime composition; PR #244 merged deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance using a fake provider. PR #245 merged TLS 1.3 mTLS on the SDK-to-Module hop and explicit loopback-only plaintext development mode. PR #246 added exact SDK SPIFFE identity authorization; PR #247 added authenticated SDK ingress using mTLS and exact Host caller identity. PR #247 is merged and its 13-step AI SDK Protocol workflow passed. Host certificate provisioning/rotation, live Gemini API evidence, and concrete Ollama/OpenAI providers remain open. | Complete transport acceptance, implement concrete Ollama runtime, then verify live provider/runtime behavior and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
-| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified schema generation/drift CI; PR #244 verifies the public SDK-server → Module path. PR #245 adds mTLS on the downstream Module connection; PR #246 adds exact client SPIFFE identity authorization; PR #247 adds mTLS and exact caller SPIFFE authorization on SDK ingress. | Complete transport security, lifecycle, and deployment hardening with AI Module. |
+| AI Module | PR #243 merged persistent Gemini runtime composition; PR #244 merged deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance using a fake provider. PR #245 merged TLS 1.3 mTLS on the SDK-to-Module hop and explicit loopback-only plaintext development mode. PR #246 added exact SDK SPIFFE identity authorization; PR #247 added authenticated SDK ingress using mTLS and exact Host caller identity. PR #247 is merged and its 13-step AI SDK Protocol workflow passed; PR #251 adds bounded graceful shutdown to the standalone SDK Server and is merged with CI passing. Host certificate provisioning/rotation, live Gemini API evidence, and concrete Ollama/OpenAI providers remain open. | Complete transport acceptance, implement concrete Ollama runtime, then verify live provider/runtime behavior and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
+| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified schema generation/drift CI; PR #244 verifies the public SDK-server → Module path. PR #245 adds mTLS on the downstream Module connection; PR #246 adds exact client SPIFFE identity authorization; PR #247 adds mTLS and exact caller SPIFFE authorization on SDK ingress; PR #251 adds bounded graceful shutdown. | Complete transport security, lifecycle, and deployment hardening with AI Module. |
 | Memory Module | No `Modules/Memory_Module` implementation was found. | Design and implement Memory domain before Core assumes a Memory API. |
 | Memory SDK | No Memory SDK module was found. | Define stable contract before Core integration. |
 | Plugin Module | Substantial domain, installation, trust, capability, lifecycle, IPC, Bootstrap, and Linux containment foundations exist. M3–M6 integration and cross-platform work remain. | Continue as a parallel security/runtime workstream; do not treat Linux progress as cross-platform readiness. |
@@ -93,6 +93,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [x] Secure SDK Server → AI Module transport with TLS 1.3 mTLS (PR #245 merged).
 - [x] Authorize SDK service identity using an exact SPIFFE URI SAN (PR #246).
 - [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (PR #247; CI passed).
+- [x] Add bounded graceful shutdown to the standalone AI SDK Server (PR #251 merged; CI passed).
+- [ ] Add gRPC health/readiness to AI Module and SDK Server, including downstream Module connectivity reporting (implemented in this PR; pending CI/merge).
 - [x] Define Host ownership of certificate issuance, trust-root lifecycle, identity assignment, and rotation (ADR-016 and provisioning contract v1); runtime implementation is deferred to Phase 4 Host composition.
 
 #### 1B. Memory Module + Memory SDK
@@ -228,7 +230,7 @@ These streams can progress while respecting the dependency gates above.
 
 ## 6. Immediate next actions
 
-1. Complete AI SDK and AI Module transport operational acceptance, including payload/metadata limits, bounded deadlines/cancellation, health/readiness, and shutdown tests.
+1. Complete AI gRPC health/readiness acceptance (this PR), then close payload/metadata limits and bounded deadline/cancellation behavior.
 2. Implement the concrete Ollama provider behind the existing AI provider contract and verify the SDK → AI Module → Ollama path.
 3. Complete OpenAI provider implementation, Gemini live verification, and shared provider conformance.
 4. Build the Memory Module + Memory SDK foundation before Core production implementation.
