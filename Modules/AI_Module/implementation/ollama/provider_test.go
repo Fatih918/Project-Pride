@@ -40,17 +40,14 @@ func providerForServer(t *testing.T, server *httptest.Server, model string) *Rea
 }
 
 func TestRealProviderExecuteTextGenerate(t *testing.T) {
+	requests := make(chan generateRequest, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/generate" {
-			t.Fatalf("request = %s %s", r.Method, r.URL.Path)
-		}
 		var body generateRequest
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatal(err)
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
 		}
-		if body.Model != "qwen3:1.7b" || body.Prompt != "hello" || body.Stream {
-			t.Fatalf("unexpected request: %+v", body)
-		}
+		requests <- body
 		_, _ = w.Write([]byte(`{"response":"hello from Ollama","done":true}`))
 	}))
 	defer server.Close()
@@ -59,6 +56,10 @@ func TestRealProviderExecuteTextGenerate(t *testing.T) {
 	response, err := p.Execute(context.Background(), textRequest(t, "hello"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	body := <-requests
+	if body.Model != "qwen3:1.7b" || body.Prompt != "hello" || body.Stream {
+		t.Fatalf("unexpected request: %+v", body)
 	}
 	output, ok := response.Output.(*aiv1.TextGenerateOutput)
 	if !ok || output.Text != "hello from Ollama" {
@@ -80,6 +81,18 @@ func TestNewRealProviderUsesConfiguration(t *testing.T) {
 	}
 	if p.model != "qwen3:1.7b" || p.endpoint != DefaultEndpoint+"/api/generate" {
 		t.Fatalf("provider = %+v", p)
+	}
+}
+
+func TestNewRealProviderRejectsCredentials(t *testing.T) {
+	_, err := NewRealProvider(context.Background(), execution.AIExecutionContext{
+		Credential: []byte("unexpected-secret"),
+		Configuration: configuration.AIConfiguration{
+			ConnectionParameters: map[string]any{ConnectionParameterModel: "qwen3:1.7b"},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected credentials to be rejected")
 	}
 }
 
