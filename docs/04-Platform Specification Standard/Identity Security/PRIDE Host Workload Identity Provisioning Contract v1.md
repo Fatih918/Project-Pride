@@ -127,7 +127,7 @@ The stream is scoped to the authenticated workload identity. Events have a monot
 - Identity disabled.
 - Identity policy changed.
 
-Clients persist the last successfully processed sequence and resume from it after reconnect. The Host MUST document event-retention behavior. If the cursor is older than retained history, the server returns a stable out-of-range error and the client MUST resynchronize using `GetTrustBundle` and a fresh credential/status acquisition as appropriate.
+Clients persist the last successfully processed sequence and resume from it after reconnect. The Host MUST document event-retention behavior. If the cursor is older than retained history, the server returns a stable out-of-range error and the client MUST fetch the current bundle with `GetTrustBundle` and, if it needs to re-establish credential state, call `AcquireWorkloadCredential` with a new request ID and CSR. Acquisition succeeds only while the authenticated workload registration remains enabled.
 
 Events are hints to reconcile state, not a replacement for validating certificates on every new TLS handshake. An event stream disconnect MUST NOT cause a client to assume that a credential remains valid indefinitely.
 
