@@ -1,0 +1,8 @@
+version: v2
+
+modules:
+  - path: identity
+
+lint:
+  use:
+    - STANDARD
