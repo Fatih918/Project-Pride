@@ -25,8 +25,10 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/configuration"
@@ -282,11 +284,85 @@ func TestSDKServerToAIModuleGeminiAdapterE2E(t *testing.T) {
 	if metadata["provider"] != "fake-gemini" {
 		t.Fatalf("provider metadata = %v, want fake-gemini", metadata["provider"])
 	}
+
+	// Verify cancellation crosses the public SDK Server, downstream Module
+	// client, Module executor, adapter, and provider boundary.
+	fakeProvider.started = make(chan struct{})
+	fakeProvider.observedCancellation = make(chan struct{})
+	cancelCtx, cancelRequest := context.WithCancel(ctx)
+	cancelResult := make(chan error, 1)
+	go func() {
+		_, executeErr := client.Execute(cancelCtx, &aiv1.ExecuteRequest{
+			RequestId:  "sdk-module-cancel-e2e",
+			Capability: request.GetCapability(),
+			Input:      request.GetInput(),
+		})
+		cancelResult <- executeErr
+	}()
+
+	select {
+	case <-fakeProvider.started:
+	case <-time.After(3 * time.Second):
+		cancelRequest()
+		t.Fatal("provider did not start cancellation acceptance request")
+	}
+	cancelRequest()
+
+	select {
+	case <-fakeProvider.observedCancellation:
+	case <-time.After(3 * time.Second):
+		t.Fatal("provider did not observe caller cancellation")
+	}
+	select {
+	case executeErr := <-cancelResult:
+		if status.Code(executeErr) != codes.Canceled {
+			t.Fatalf("canceled Execute() status = %v, want %v (err: %v)", status.Code(executeErr), codes.Canceled, executeErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("canceled SDK Execute() did not return")
+	}
+
+	// A caller deadline must also reach the provider, not merely expire at
+	// the public SDK transport boundary.
+	fakeProvider.started = make(chan struct{})
+	fakeProvider.observedCancellation = make(chan struct{})
+	deadlineCtx, cancelDeadline := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancelDeadline()
+	deadlineResult := make(chan error, 1)
+	go func() {
+		_, executeErr := client.Execute(deadlineCtx, &aiv1.ExecuteRequest{
+			RequestId:  "sdk-module-deadline-e2e",
+			Capability: request.GetCapability(),
+			Input:      request.GetInput(),
+		})
+		deadlineResult <- executeErr
+	}()
+
+	select {
+	case <-fakeProvider.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("provider did not start deadline acceptance request")
+	}
+	select {
+	case <-fakeProvider.observedCancellation:
+	case <-time.After(3 * time.Second):
+		t.Fatal("provider did not observe caller deadline")
+	}
+	select {
+	case executeErr := <-deadlineResult:
+		if status.Code(executeErr) != codes.DeadlineExceeded {
+			t.Fatalf("deadline Execute() status = %v, want %v (err: %v)", status.Code(executeErr), codes.DeadlineExceeded, executeErr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("deadline SDK Execute() did not return")
+	}
 }
 
 type sdkE2EFakeProvider struct {
-	calls  atomic.Int32
-	prompt atomic.Value
+	calls                 atomic.Int32
+	prompt                atomic.Value
+	started               chan struct{}
+	observedCancellation  chan struct{}
 }
 
 func (p *sdkE2EFakeProvider) Execute(
@@ -311,6 +387,12 @@ func (p *sdkE2EFakeProvider) Execute(
 
 	p.prompt.Store(textInput.GetPrompt())
 	p.calls.Add(1)
+	if p.started != nil {
+		close(p.started)
+		<-ctx.Done()
+		close(p.observedCancellation)
+		return provider.Response{}, ctx.Err()
+	}
 	return provider.Response{
 		Output: &aiv1.TextGenerateOutput{
 			Text: "E2E response from fake Gemini provider",
