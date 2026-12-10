@@ -68,7 +68,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 
 - [x] Merge ADR-015 — Single Host architecture (PR #236).
 - [x] Accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle (PR #248).
-- [x] Accept the versioned Host Workload Identity Provisioning Contract v1 (PR #249 merged).\n- [ ] Implement the Host Workload Identity Provisioning Contract v1 as part of Phase 4 Host composition; do not block Phase 1 foundational Module work on a Host runtime.
+- [x] Accept the versioned Host Workload Identity Provisioning Contract v1 (PR #249 merged).
+- [ ] Implement the Host Workload Identity Provisioning Contract v1 as part of Phase 4 Host composition; do not block Phase 1 foundational Module work on a Host runtime.
 - [ ] Audit existing ADRs and specifications for conflicts with Single Host composition.
 - [ ] Define a common Module lifecycle/registration contract without forcing all Modules to share internal domain models.
 - [ ] Define SDK ownership, versioning, compatibility, error, timeout, and transport-security policies.
