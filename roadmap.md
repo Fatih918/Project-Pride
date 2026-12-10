@@ -92,7 +92,7 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [x] Secure SDK Server → AI Module transport with TLS 1.3 mTLS (PR #245 merged).
 - [x] Authorize SDK service identity using an exact SPIFFE URI SAN (PR #246).
 - [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (PR #247; CI passed).
-- [ ] Implement Host-owned certificate issuance, trust-root lifecycle, identity assignment, and rotation according to ADR-016 and the accepted provisioning contract.
+- [x] Define Host ownership of certificate issuance, trust-root lifecycle, identity assignment, and rotation (ADR-016 and provisioning contract v1); runtime implementation is deferred to Phase 4 Host composition.
 
 #### 1B. Memory Module + Memory SDK
 
