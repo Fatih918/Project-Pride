@@ -46,3 +46,16 @@ For local development only, both processes may explicitly use PRIDE_AI_TRANSPORT
 The SDK Server ingress now uses the same explicit transport mode. In `mtls` mode it presents a TLS 1.3 server certificate, requires a client certificate from `PRIDE_AI_SDK_TLS_CLIENT_CA_FILE`, and authorizes only the exact SPIFFE URI configured by `PRIDE_AI_SDK_ALLOWED_CLIENT_SPIFFE_ID`. It may bind to a non-loopback interface only with this authenticated mTLS configuration. In `insecure-local` mode the listener remains loopback-only and uses plaintext for local development. Host certificate issuance and rotation remain owned by the future Host/platform identity boundary. See the [AI transport security profile](../../Modules/AI_Module/docs/transport-security.md) and [AI Module roadmap](../../Modules/AI_Module/roadmap.md) for the complete trust boundaries.
 
 The standalone SDK Server handles `SIGINT` and `SIGTERM` by stopping acceptance of new RPCs and waiting for in-flight calls to finish. Graceful shutdown is bounded to five seconds; if active calls do not finish within that window, the server is force-stopped. The downstream AI Module connection is closed after server shutdown.
+
+
+## gRPC health and readiness
+
+Both the AI SDK Server and AI Module register the standard gRPC Health Checking service on the same listener and under the same transport-authentication boundary as their AI RPCs.
+
+Use service name `pride.ai.v1.AIService` for execution readiness. The empty service name (`""`) reports process-level liveness.
+
+- **AI SDK Server:** process liveness is SERVING while its gRPC process is running. AI execution readiness is SERVING only while the downstream AI Module gRPC channel is in connectivity state `READY`. Connecting, transient failure, and shutdown states report NOT_SERVING for `pride.ai.v1.AIService`.
+- **AI Module:** execution readiness becomes SERVING after its runtime composition has validated the active configuration, initialized credential storage, registered the configured provider implementation, and constructed the execution service. This is composition readiness, not a live probe of the external Gemini API or local inference runtime.
+- During graceful shutdown, health statuses transition to NOT_SERVING before the gRPC server stops.
+
+A SERVING result does not guarantee that an external provider is currently reachable or that a particular request will succeed. Provider availability and request-level failures remain represented by the execution RPC. Health checks do not bypass mTLS or caller identity authorization.
