@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-10  
-> **Status:** Contract alignment, single-source Protobuf generation, persistent Gemini runtime composition, deterministic SDK-to-Module E2E, SDK-to-Module mTLS, and exact client SPIFFE authorization are merged. SDK ingress mTLS and exact caller SPIFFE authorization are merged in PR #247 (CI passed); Host certificate provisioning/rotation, transport operational hardening, and live Gemini API verification remain open.  
+> **Status:** Contract alignment, single-source Protobuf generation, persistent Gemini runtime composition, deterministic SDK-to-Module E2E, SDK-to-Module mTLS, and exact client SPIFFE authorization are merged. SDK ingress mTLS and exact caller SPIFFE authorization are merged in PR #247 (CI passed); standalone SDK Server graceful shutdown is merged in PR #251. Host certificate provisioning/rotation, remaining transport operational hardening, and live Gemini API verification remain open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -44,7 +44,7 @@ The principal gaps are:
 | OpenAI | `implementation/openai/Adapter` | Adapter only; tests use a fake `provider.Provider`; no concrete OpenAI API client implementation found |
 | Local | `implementation/local/Adapter` | Adapter only; tests use a fake `provider.Provider`; no concrete Ollama/LM Studio/llama.cpp/vLLM runtime implementation found |
 | AI Module gRPC | AI service server, transport mapper, error mapping, and transport/E2E-style tests | Transport foundation exists |
-| AI SDK | Separate Go module, `pride.ai.v1` Protobuf/gRPC contract, SDK server, downstream client adapter, and test client | SDK-to-Module E2E is merged (PR #244); SDK-to-Module mTLS and SDK ingress mTLS are merged |
+| AI SDK | Separate Go module, `pride.ai.v1` Protobuf/gRPC contract, SDK server, downstream client adapter, and test client | SDK-to-Module E2E, mTLS, exact peer identity authorization, and bounded graceful shutdown are merged; gRPC health/readiness is implemented in this PR pending CI/merge |
 | Executable composition | `Modules/AI_Module/pride-ai-module/cmd/ai-module/main.go` | PR #243 composes SQLite configuration, encrypted credentials, durable selection, and the real Gemini adapter; only Gemini is registered and unsupported selections fail closed |
 | Live Gemini test | Opt-in tests gated by `GEMINI_RUN_LIVE_API_TEST=1` (legacy test has a separate opt-in flag) | Test mechanism exists; audit did not execute or verify a live request |
 
@@ -226,8 +226,8 @@ Architecture invariants:
 - [x] Require a client certificate at the AI Module gRPC boundary and reject insecure-local non-loopback listener/target addresses (PR #245).
 - [x] Require the exact configured SDK SPIFFE URI SAN after mTLS chain verification (PR #246).
 - [ ] Implement Host-owned certificate issuance, trust-root scope, identity assignment, and rotation according to accepted ADR-016 and the Host Workload Identity Provisioning Contract v1. Current SDK/Module runtimes still consume provisioned files and exact SPIFFE identities.
-- [ ] Add bounded graceful shutdown to the standalone AI SDK Server (this PR); the AI Module already has bounded graceful shutdown.
-- [ ] Add health/readiness behavior and downstream dependency health reporting.
+- [x] Add bounded graceful shutdown to the standalone AI SDK Server (PR #251 merged; CI passed); the AI Module already has bounded graceful shutdown.
+- [ ] Add standard gRPC health/readiness to the AI Module and SDK Server, including downstream Module connectivity reporting (implemented in this PR; pending CI/merge).
 - [ ] Define bounded deadline and connection retry policies while preserving caller cancellation and avoiding hidden retries that could duplicate execution.
 - [ ] Add transport-level tests for malformed payloads, oversized metadata, unknown fields, cancellation, deadline propagation, and remote errors.
 
@@ -331,11 +331,12 @@ Do not mark a row supported until its required evidence exists.
 4. **Completed — SDK service identity authorization (PR #246):** exact SPIFFE URI SAN authorization after certificate-chain verification.
 5. **Completed — authenticated SDK ingress (PR #247 merged; CI passed):** TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN; plaintext remains loopback-only.
 6. **Completed — Host identity ownership (PR #248 merged):** ADR-016 assigns identity lifecycle ownership to the canonical Host.
-7. **Next — AI transport operational conformance:** finish payload/metadata limits, bounded deadlines/cancellation, health/readiness, and shutdown acceptance. This PR closes the standalone SDK Server graceful-shutdown gap; remaining transport gates stay open.
-8. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
-9. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
-10. **Gemini live verification and provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential; complete shared conformance tests.
-11. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
+7. **Current — gRPC health/readiness (this PR):** expose process liveness and execution readiness on both AI gRPC servers; SDK readiness follows downstream Module connectivity. Provider API reachability is not implied by composition readiness.
+8. **Next — transport bounds:** define and test receive/send payload limits, metadata limits, bounded deadlines, and cancellation propagation without hidden retries.
+9. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
+10. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
+11. **Gemini live verification and provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential; complete shared conformance tests.
+12. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
