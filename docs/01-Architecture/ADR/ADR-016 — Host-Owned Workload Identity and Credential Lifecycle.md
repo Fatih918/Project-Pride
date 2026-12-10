@@ -1,6 +1,6 @@
 # ADR-016 — Host-Owned Workload Identity and Credential Lifecycle
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-10  
 **Category:** Platform Security / Host Architecture  
 **Decision ID:** ADR-016  
