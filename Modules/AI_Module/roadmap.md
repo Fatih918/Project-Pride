@@ -243,7 +243,7 @@ Architecture invariants:
 - [x] Bootstrap initial Gemini configuration from environment variables only when no active configuration exists; persist configuration and encrypted credentials (PR #243).
 - [x] Default the Module listener to loopback; authenticated transport remains a separate requirement (PR #243).
 - [x] Validate key/configuration bootstrap and fail closed for unsupported active implementations (PR #243).
-- [ ] Implement health/readiness and dependency checks.
+- [ ] Add standard gRPC health/readiness to the AI Module runtime (implemented in this PR; pending CI/merge); readiness reflects successful composition, not external provider availability.
 - [x] Implement bounded graceful gRPC shutdown and provider/store cleanup (PR #243).
 - [ ] Ensure provider cache/client close errors are observable without leaking sensitive data.
 - [ ] Add a reproducible local development mode with explicit fake/test providers.
