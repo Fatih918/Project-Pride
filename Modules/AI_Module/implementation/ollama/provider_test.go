@@ -107,9 +107,10 @@ func TestRealProviderPropagatesCancellation(t *testing.T) {
 	p := providerForServer(t, server, "qwen3:1.7b")
 
 	ctx, cancel := context.WithCancel(context.Background())
+	request := textRequest(t, "cancel me")
 	result := make(chan error, 1)
 	go func() {
-		_, err := p.Execute(ctx, textRequest(t, "cancel me"))
+		_, err := p.Execute(ctx, request)
 		result <- err
 	}()
 	<-started
