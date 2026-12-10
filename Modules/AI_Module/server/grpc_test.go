@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,8 +19,11 @@ import (
 	grpcadapter "pride-ai-module/transport/grpc"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/anypb"
 )
 
@@ -55,7 +60,9 @@ func (p *integrationConfigurationProvider) GetByRef(
 	return p.configuration, nil
 }
 
-type integrationImplementation struct{}
+type integrationImplementation struct {
+	calls atomic.Int32
+}
 
 func (i *integrationImplementation) Execute(
 	ctx context.Context,
@@ -65,6 +72,7 @@ func (i *integrationImplementation) Execute(
 	executioncontract.AIExecutionResult,
 	error,
 ) {
+	i.calls.Add(1)
 	if err := ctx.Err(); err != nil {
 		return executioncontract.AIExecutionResult{}, err
 	}
@@ -137,10 +145,11 @@ func TestGRPCServerEndToEnd(t *testing.T) {
 	// ------------------------------------------------------------
 
 	resolver := implementation.NewResolver()
+	integrationImpl := &integrationImplementation{}
 
 	if err := resolver.Register(
 		configProvider.configuration.ImplementationRef,
-		&integrationImplementation{},
+		integrationImpl,
 	); err != nil {
 		t.Fatalf(
 			"resolver.Register() failed: %v",
@@ -309,6 +318,45 @@ func TestGRPCServerEndToEnd(t *testing.T) {
 
 	if response.GetMetadata() == nil {
 		t.Fatal("response metadata must not be nil")
+	}
+
+	// The transport must reject an oversized request before it reaches
+	// the execution implementation. The client default send limit is
+	// intentionally larger so the server-side receive boundary is tested.
+	oversizedRequest := &aiv1.ExecuteRequest{
+		RequestId:  "grpc-e2e-oversized",
+		Capability: "text.generate",
+		Input: &anypb.Any{
+			TypeUrl: "pride.test/Input",
+			Value:   make([]byte, 1<<20),
+		},
+	}
+	_, oversizedErr := client.Execute(ctx, oversizedRequest)
+	if status.Code(oversizedErr) != codes.ResourceExhausted {
+		t.Fatalf(
+			"oversized client.Execute() status = %v, want %v (err: %v)",
+			status.Code(oversizedErr),
+			codes.ResourceExhausted,
+			oversizedErr,
+		)
+	}
+
+	callsBeforeOversizedMetadata := integrationImpl.calls.Load()
+	oversizedMetadataCtx := metadata.AppendToOutgoingContext(
+		ctx,
+		"x-pride-test",
+		strings.Repeat("m", (16<<10)+1024),
+	)
+	_, oversizedMetadataErr := client.Execute(oversizedMetadataCtx, request)
+	if oversizedMetadataErr == nil {
+		t.Fatal("oversized metadata Execute() succeeded, want transport rejection")
+	}
+	if got := integrationImpl.calls.Load(); got != callsBeforeOversizedMetadata {
+		t.Fatalf(
+			"implementation calls after oversized metadata = %d, want %d; request reached execution",
+			got,
+			callsBeforeOversizedMetadata,
+		)
 	}
 
 	// ------------------------------------------------------------

@@ -23,7 +23,10 @@ import (
 const (
 	defaultSDKServerAddress      = "127.0.0.1:50051"
 	defaultAIModuleAddress       = "127.0.0.1:50052"
-	sdkServerShutdownTimeout     = 5 * time.Second
+	maxAIRequestMessageSize     = 1 << 20
+	maxAIResponseMessageSize    = 4 << 20
+	maxAIHeaderListSize         = 16 << 10
+	sdkServerShutdownTimeout    = 5 * time.Second
 )
 
 func main() {
@@ -58,6 +61,11 @@ func run(ctx context.Context) error {
 	moduleConn, err := grpc.NewClient(
 		aiModuleAddress,
 		grpc.WithTransportCredentials(moduleTransportCredentials),
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallSendMsgSize(maxAIRequestMessageSize),
+			grpc.MaxCallRecvMsgSize(maxAIResponseMessageSize),
+		),
+		grpc.WithMaxHeaderListSize(maxAIHeaderListSize),
 	)
 	if err != nil {
 		return fmt.Errorf("create AI Module connection: %w", err)
@@ -79,10 +87,16 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("listen on %s: %w", sdkServerAddress, err)
 	}
 
-	serverOptions := make([]grpc.ServerOption, 0, 1)
+	serverOptions := make([]grpc.ServerOption, 0, 4)
 	if sdkTransportCredentials != nil {
 		serverOptions = append(serverOptions, grpc.Creds(sdkTransportCredentials))
 	}
+	serverOptions = append(
+		serverOptions,
+		grpc.MaxRecvMsgSize(maxAIRequestMessageSize),
+		grpc.MaxSendMsgSize(maxAIResponseMessageSize),
+		grpc.MaxHeaderListSize(maxAIHeaderListSize),
+	)
 	grpcServer := grpc.NewServer(serverOptions...)
 
 	aiv1.RegisterAIServiceServer(grpcServer, aiService)

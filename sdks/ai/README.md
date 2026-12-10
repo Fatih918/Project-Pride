@@ -59,3 +59,17 @@ Use service name `pride.ai.v1.AIService` for execution readiness. The empty serv
 - During graceful shutdown, health statuses transition to NOT_SERVING before the gRPC server stops.
 
 A SERVING result does not guarantee that an external provider is currently reachable or that a particular request will succeed. Provider availability and request-level failures remain represented by the execution RPC. Health checks do not bypass mTLS or caller identity authorization.
+
+## Transport resource bounds and request lifetime
+
+The SDK Server and AI Module enforce the same gRPC message ceilings:
+
+- Maximum inbound request message: **1 MiB**.
+- Maximum outbound response message: **4 MiB**.
+- Maximum received HTTP/2 metadata/header list: **16 KiB**.
+
+Oversized messages and metadata are rejected by the transport; payloads are never truncated. The SDK Server's downstream client applies matching send/receive limits so it cannot accidentally exceed the Module's request boundary or reject a response that the Module is permitted to return.
+
+These are **transport safety ceilings**, not user preferences. A future Host/Core configuration surface may let users choose lower effective request/response budgets and execution timeouts within the platform's supported ceilings. Raising the transport ceilings is an operator/deployment decision, not an unrestricted UI setting; it may require a server restart and a reviewed resource budget. Metadata/header limits remain a fixed security ceiling.
+
+Execution deadlines are caller-controlled and are propagated through the SDK Server, AI Module, and provider context. The platform does not silently impose a global execution timeout or retry an execution. SDK consumers should attach a deadline to each request using their own workflow budget. Cancellation is propagated end-to-end; concrete providers must honor the supplied context so canceled work can stop promptly. Graceful server shutdown remains independently bounded.
