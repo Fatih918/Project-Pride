@@ -51,7 +51,7 @@ The following is based on the repository tree and source inspection on 2026-12-0
 | Plugin Module | Substantial domain, installation, trust, capability, lifecycle, IPC, Bootstrap, and Linux containment foundations exist. M3–M6 integration and cross-platform work remain. | Continue as a parallel security/runtime workstream; do not treat Linux progress as cross-platform readiness. |
 | MCP integration | No MCP Module implementation was found. | Establish a dedicated MCP integration Module and protocol boundary. |
 | Core | Core specifications exist, but no Core implementation module was found. | Build only after the dependency contracts and minimum foundations are stable. |
-| Host | No canonical Host executable/composition was found. | Do not create an empty Host placeholder. Compose it after Core and required Module contracts exist. |
+| Host | No canonical Host executable/composition was found. PR #249 defines the accepted workload identity provisioning protocol. The first process-authentication design targets the Linux systemd-service profile; runtime implementation remains absent. | Do not create an empty Host placeholder. Complete process authentication and registration design/evidence before Host identity implementation. |
 | Interfaces | No implementation directory for the planned platform interfaces was found. | Start with a terminal/basic interface after Host contracts are real; add richer UI/API clients afterward. |
 
 This baseline may become stale as work is merged. Re-audit before changing milestone status.
@@ -68,7 +68,7 @@ The order below is the default critical path. Parallel workstreams are explicitl
 
 - [x] Merge ADR-015 — Single Host architecture (PR #236).
 - [x] Accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle (PR #248).
-- [ ] Accept and implement the versioned Host Workload Identity Provisioning Contract v1.
+- [x] Accept the versioned Host Workload Identity Provisioning Contract v1 (PR #249 merged).\n- [ ] Implement the Host Workload Identity Provisioning Contract v1 after process-authentication and deployment-profile acceptance.
 - [ ] Audit existing ADRs and specifications for conflicts with Single Host composition.
 - [ ] Define a common Module lifecycle/registration contract without forcing all Modules to share internal domain models.
 - [ ] Define SDK ownership, versioning, compatibility, error, timeout, and transport-security policies.
@@ -227,11 +227,11 @@ These streams can progress while respecting the dependency gates above.
 ## 6. Immediate next actions
 
 1. Review and accept the Host Workload Identity Provisioning Contract v1 (this PR).
-2. Design the Host process-authentication adapter and workload registration model for the first deployment profile.
+2. Review and accept the Linux systemd Host Process Authentication and Workload Registration v1 design; then implement its peer-authentication and registration adapters with real Linux tests.
 3. Implement Host-owned identity issuance/renewal/rotation only after the process-authentication and key-custody gates are accepted.
 4. Integrate the AI SDK and AI Module with Host-provisioned credentials; remove transitional environment/file provisioning only after the Host path is operationally verified.
 5. Complete AI transport operational acceptance (payload/metadata limits, deadlines, health/readiness, and shutdown tests).
 6. Implement the concrete Ollama provider behind the existing AI provider contract.
 7. Continue Memory Module + Memory SDK foundation and MCP Module boundary work in parallel; keep Core production implementation blocked until minimum dependency contracts are stable.
 
-**Current critical-path decision:** Do not begin Core production implementation yet. Close the dependency-contract gaps first.
+**Current critical-path decision:** Do not begin Core production implementation yet. Close the dependency-contract gaps first. The Host identity protocol is accepted, but no Host identity runtime or process-authentication implementation is implied.
