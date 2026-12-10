@@ -77,6 +77,7 @@ func NewRealProvider(
 }
 
 var ollamaHTTPClient = &http.Client{
+	Transport: &http.Transport{Proxy: nil},
 	CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
