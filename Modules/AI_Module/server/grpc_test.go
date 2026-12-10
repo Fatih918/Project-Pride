@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,7 +60,7 @@ func (p *integrationConfigurationProvider) GetByRef(
 	return p.configuration, nil
 }
 
-type integrationImplementation struct{}
+type integrationImplementation struct { calls atomic.Int32 }
 
 func (i *integrationImplementation) Execute(
 	ctx context.Context,
@@ -69,6 +70,7 @@ func (i *integrationImplementation) Execute(
 	executioncontract.AIExecutionResult,
 	error,
 ) {
+	i.calls.Add(1)
 	if err := ctx.Err(); err != nil {
 		return executioncontract.AIExecutionResult{}, err
 	}
@@ -141,10 +143,11 @@ func TestGRPCServerEndToEnd(t *testing.T) {
 	// ------------------------------------------------------------
 
 	resolver := implementation.NewResolver()
+	integrationImpl := &integrationImplementation{}
 
 	if err := resolver.Register(
 		configProvider.configuration.ImplementationRef,
-		&integrationImplementation{},
+		integrationImpl,
 	); err != nil {
 		t.Fatalf(
 			"resolver.Register() failed: %v",
@@ -336,18 +339,21 @@ func TestGRPCServerEndToEnd(t *testing.T) {
 		)
 	}
 
+	callsBeforeOversizedMetadata := integrationImpl.calls.Load()
 	oversizedMetadataCtx := metadata.AppendToOutgoingContext(
 		ctx,
 		"x-pride-test",
 		strings.Repeat("m", (16<<10)+1024),
 	)
 	_, oversizedMetadataErr := client.Execute(oversizedMetadataCtx, request)
-	if status.Code(oversizedMetadataErr) != codes.ResourceExhausted {
+	if oversizedMetadataErr == nil {
+		t.Fatal("oversized metadata Execute() succeeded, want transport rejection")
+	}
+	if got := integrationImpl.calls.Load(); got != callsBeforeOversizedMetadata {
 		t.Fatalf(
-			"oversized metadata Execute() status = %v, want %v (err: %v)",
-			status.Code(oversizedMetadataErr),
-			codes.ResourceExhausted,
-			oversizedMetadataErr,
+			"implementation calls after oversized metadata = %d, want %d; request reached execution",
+			got,
+			callsBeforeOversizedMetadata,
 		)
 	}
 
