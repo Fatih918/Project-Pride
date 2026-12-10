@@ -36,7 +36,7 @@ The architectural direction is:
 - A logical single Host may supervise separate trusted helper processes and isolated Plugin processes. “Single Host” does not mean “one OS process”.
 - External protocols such as MCP are integrated through a dedicated platform Module and explicit contracts, not embedded as private implementation details inside Plugin Module.
 
-**Architecture decisions:** ADR-015 — Single Host Platform Composition Architecture is merged (PR #236). ADR-016 — Host-Owned Workload Identity and Credential Lifecycle is proposed in this change; it defines ownership and requirements but deliberately does not select a CA/PKI implementation.
+**Architecture decisions:** ADR-015 — Single Host Platform Composition Architecture is merged (PR #236). ADR-016 — Host-Owned Workload Identity and Credential Lifecycle is accepted (PR #248); it assigns identity lifecycle ownership to Host without selecting a CA/PKI implementation.
 
 ## 2. Current repository baseline
 
@@ -67,7 +67,8 @@ The order below is the default critical path. Parallel workstreams are explicitl
 **Goal:** Keep the platform's boundaries stable before implementation grows around assumptions.
 
 - [x] Merge ADR-015 — Single Host architecture (PR #236).
-- [ ] Review and accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle; define Host ownership before selecting an issuer or PKI implementation.
+- [x] Accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle (PR #248).
+- [ ] Accept and implement the versioned Host Workload Identity Provisioning Contract v1.
 - [ ] Audit existing ADRs and specifications for conflicts with Single Host composition.
 - [ ] Define a common Module lifecycle/registration contract without forcing all Modules to share internal domain models.
 - [ ] Define SDK ownership, versioning, compatibility, error, timeout, and transport-security policies.
@@ -91,7 +92,7 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [x] Secure SDK Server → AI Module transport with TLS 1.3 mTLS (PR #245 merged).
 - [x] Authorize SDK service identity using an exact SPIFFE URI SAN (PR #246).
 - [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (PR #247; CI passed).
-- [ ] Implement Host-owned certificate issuance, trust-root lifecycle, identity assignment, and rotation according to proposed ADR-016.
+- [ ] Implement Host-owned certificate issuance, trust-root lifecycle, identity assignment, and rotation according to ADR-016 and the accepted provisioning contract.
 
 #### 1B. Memory Module + Memory SDK
 
@@ -225,10 +226,12 @@ These streams can progress while respecting the dependency gates above.
 
 ## 6. Immediate next actions
 
-1. Review and accept ADR-016 — Host-Owned Workload Identity and Credential Lifecycle.
-2. Define a versioned Host identity provisioning contract and workload identity assignment policy; do not implement a CA inside AI SDK or AI Module.
-3. Complete AI transport operational acceptance (credential lifecycle integration, payload/metadata limits, deadlines, health/readiness, and shutdown tests).
-4. Implement the concrete Ollama provider behind the existing AI provider contract.
-5. Continue Memory Module + Memory SDK foundation and MCP Module boundary work in parallel; keep Core production implementation blocked until minimum dependency contracts are stable.
+1. Review and accept the Host Workload Identity Provisioning Contract v1 (this PR).
+2. Design the Host process-authentication adapter and workload registration model for the first deployment profile.
+3. Implement Host-owned identity issuance/renewal/rotation only after the process-authentication and key-custody gates are accepted.
+4. Integrate the AI SDK and AI Module with Host-provisioned credentials; remove transitional environment/file provisioning only after the Host path is operationally verified.
+5. Complete AI transport operational acceptance (payload/metadata limits, deadlines, health/readiness, and shutdown tests).
+6. Implement the concrete Ollama provider behind the existing AI provider contract.
+7. Continue Memory Module + Memory SDK foundation and MCP Module boundary work in parallel; keep Core production implementation blocked until minimum dependency contracts are stable.
 
 **Current critical-path decision:** Do not begin Core production implementation yet. Close the dependency-contract gaps first.
