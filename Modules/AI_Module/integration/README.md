@@ -12,7 +12,7 @@ The test builds and starts the actual AI SDK server executable, starts an AI Mod
 
 The Gemini adapter and provider-resolution/cache path are real. The provider returned by the test factory is deterministic and fake, so CI does not need a Gemini API key or network access to Google's API. This proves the SDK server → Module transport → configuration selection → Gemini adapter → provider contract path; it does **not** prove a live Gemini API request or production transport security.
 
-The test creates a short-lived test CA and distinct server/client certificates, then verifies the actual SDK Server → AI Module connection using mutual TLS. The SDK Server's own inbound test client remains loopback plaintext because SDK ingress authentication is a separate, not-yet-implemented boundary. The test reserves loopback ports dynamically and shuts down both server processes during cleanup.
+The test creates a short-lived test CA and distinct server/client certificates, then verifies both authenticated boundaries: Host test client → SDK Server and SDK Server → AI Module. Both use TLS 1.3 mutual TLS with exact SPIFFE URI SAN authorization. The test reserves loopback ports dynamically and shuts down both server processes during cleanup.
 
 
 ## Live Ollama acceptance
