@@ -256,11 +256,11 @@ Architecture invariants:
 **Goal:** Prove that implementations behave consistently through the stable contract.
 
 - [ ] Publish a matrix for each capability and provider/runtime: unsupported, implemented, contract-tested, live-verified.
-- [x] Validate capability-specific `Any` type URLs and payload semantics, not only that `Any` is non-nil (shared suite covers nil, non-Any, wrong type URL, and empty/whitespace prompt; CI pending).
-- [x] Define shared conformance fixtures for text generation (and each later capability) (Gemini, Ollama, and OpenAI invoke the same Generation v1 suite; CI pending).
-- [x] Verify output normalization and metadata rules (canonical output type, non-empty text, provider/model metadata; CI pending).
+- [ ] Validate capability-specific `Any` type URLs and payload semantics, not only that `Any` is non-nil (shared tests are authored in this PR; CI verification pending).
+- [ ] Define shared conformance fixtures for text generation (and each later capability) (shared Generation v1 suite is authored and wired to Gemini, Ollama, and OpenAI; CI verification pending).
+- [ ] Verify output normalization and metadata rules (shared assertions are authored; CI verification pending).
 - [x] Add a shared adapter-boundary error normalizer for Gemini, Ollama, and OpenAI; verify standardized error category, request ID, and cause preservation with adapter tests (PR #261 merged; merge CI passed).
-- [x] Classify provider-level invalid payloads as `INVALID_REQUEST` and unsupported capabilities as `CAPABILITY_UNSUPPORTED` for Gemini, Ollama, and OpenAI (shared conformance suite added in this PR; CI pending).
+- [ ] Classify provider-level invalid payloads as `INVALID_REQUEST` and unsupported capabilities as `CAPABILITY_UNSUPPORTED` for Gemini, Ollama, and OpenAI (implementation and shared assertions are authored in this PR; CI verification pending).
 - [ ] Verify cancellation, timeout, retry policy, rate limits, and resource cleanup.
 - [ ] Verify user-selected configuration is honored and no hidden fallback occurs.
 - [ ] Verify credentials never cross the public AI SDK boundary.
