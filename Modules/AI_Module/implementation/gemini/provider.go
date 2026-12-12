@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"google.golang.org/genai"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/contracts/execution"
+	prideerrors "pride-ai-module/errors"
 	aiv1 "pride-ai-module/proto"
 	"pride-ai-module/provider"
 )
@@ -126,9 +128,9 @@ func (p *RealProvider) Execute(
 		return p.executeTextGenerate(ctx, request)
 
 	default:
-		return provider.Response{}, fmt.Errorf(
-			"Gemini capability %q is not supported",
-			request.Capability,
+		return provider.Response{}, prideerrors.New(
+			prideerrors.CodeCapabilityUnsupported,
+			fmt.Sprintf("Gemini capability %q is not supported", request.Capability),
 		)
 	}
 }
@@ -160,7 +162,7 @@ func (p *RealProvider) executeTextGenerate(
 
 	text := response.Text()
 
-	if text == "" {
+	if strings.TrimSpace(text) == "" {
 		return provider.Response{}, fmt.Errorf(
 			"Gemini GenerateContent returned empty text",
 		)
@@ -183,30 +185,25 @@ func decodeTextGenerateInput(
 	input any,
 ) (*aiv1.TextGenerateInput, error) {
 	value, ok := input.(*anypb.Any)
-	if !ok {
-		return nil, fmt.Errorf(
-			"Gemini text.generate input must be protobuf Any, got %T",
-			input,
-		)
-	}
-
-	if value == nil {
-		return nil, fmt.Errorf(
-			"Gemini text.generate input Any must not be nil",
+	if !ok || value == nil {
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Gemini text.generate input must be a non-nil protobuf Any",
 		)
 	}
 
 	result := &aiv1.TextGenerateInput{}
 
 	if err := value.UnmarshalTo(result); err != nil {
-		return nil, fmt.Errorf(
-			"failed to decode Gemini text.generate input: %w",
-			err,
-		)
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Gemini text.generate input has an invalid protobuf type",
+		).WithCause(err)
 	}
 
-	if result.Prompt == "" {
-		return nil, fmt.Errorf(
+	if strings.TrimSpace(result.Prompt) == "" {
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
 			"Gemini text.generate prompt must not be empty",
 		)
 	}

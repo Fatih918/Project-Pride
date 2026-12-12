@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/contracts/execution"
+	prideerrors "pride-ai-module/errors"
 	"pride-ai-module/implementation/local"
 	aiv1 "pride-ai-module/proto"
 	"pride-ai-module/provider"
@@ -97,7 +98,10 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 		return provider.Response{}, fmt.Errorf("Ollama HTTP client must not be nil")
 	}
 	if request.Capability != CapabilityTextGenerate {
-		return provider.Response{}, fmt.Errorf("Ollama capability %q is not supported", request.Capability)
+		return provider.Response{}, prideerrors.New(
+			prideerrors.CodeCapabilityUnsupported,
+			fmt.Sprintf("Ollama capability %q is not supported", request.Capability),
+		)
 	}
 
 	input, err := decodeTextGenerateInput(request.Input)
@@ -161,14 +165,23 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 func decodeTextGenerateInput(input any) (*aiv1.TextGenerateInput, error) {
 	value, ok := input.(*anypb.Any)
 	if !ok || value == nil {
-		return nil, fmt.Errorf("Ollama text.generate input must be a non-nil protobuf Any, got %T", input)
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Ollama text.generate input must be a non-nil protobuf Any",
+		)
 	}
 	result := &aiv1.TextGenerateInput{}
 	if err := value.UnmarshalTo(result); err != nil {
-		return nil, fmt.Errorf("decode Ollama text.generate input: %w", err)
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Ollama text.generate input has an invalid protobuf type",
+		).WithCause(err)
 	}
 	if strings.TrimSpace(result.Prompt) == "" {
-		return nil, fmt.Errorf("Ollama text.generate prompt must not be empty")
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Ollama text.generate prompt must not be empty",
+		)
 	}
 	return result, nil
 }
