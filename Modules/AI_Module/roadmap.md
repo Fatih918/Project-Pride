@@ -331,13 +331,13 @@ Do not mark a row supported until its required evidence exists.
 4. **Completed — SDK service identity authorization (PR #246):** exact SPIFFE URI SAN authorization after certificate-chain verification.
 5. **Completed — authenticated SDK ingress (PR #247 merged; CI passed):** TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN; plaintext remains loopback-only.
 6. **Completed — Host identity ownership (PR #248 merged):** ADR-016 assigns identity lifecycle ownership to the canonical Host.
-7. **Current — gRPC health/readiness (this PR):** expose process liveness and execution readiness on both AI gRPC servers; SDK readiness follows downstream Module connectivity. Provider API reachability is not implied by composition readiness.
-8. **Completed — transport ceilings (PR #253 merged):** enforce receive/send payload ceilings and metadata limits. **Current — deadline/cancellation conformance:** verify caller cancellation and deadlines reach the provider through the public SDK path without hidden retries.
+7. **Completed — gRPC health/readiness (PR #252 merged):** expose process liveness and execution readiness on both AI gRPC servers; SDK readiness follows downstream Module connectivity. Provider API reachability is not implied by composition readiness.
+8. **Completed — transport and cancellation conformance (PRs #253–#254 merged):** enforce payload/metadata ceilings and verify caller cancellation/deadlines reach the provider through the public SDK path.
 9. **Completed — deterministic Ollama public SDK E2E (PR #256 merged; CI #53 passed):** the authenticated SDK path reaches the concrete provider against a deterministic HTTP runtime.
 10. **Current — live Ollama acceptance (this branch):** run the opt-in test against the installed local daemon and `qwen3:1.7b`; record the actual inference result before marking the local runtime live-verified.
 11. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
-12. **Gemini live verification and shared provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential and complete reusable conformance tests.
-12. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
+13. **Gemini live verification and shared provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential and complete reusable conformance tests.
+14. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
