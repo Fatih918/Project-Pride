@@ -2,7 +2,7 @@
 
 > **Purpose:** Keep one authoritative, dependency-aware view of the work required to build PRIDE. This roadmap records project order, cross-module dependencies, current evidence, and acceptance gates.
 >
-> **Last reviewed:** 2026-12-10  
+> **Last reviewed:** 2026-12-12  
 > **Status:** Active — architecture and foundational modules are still being established.  
 > **Scope:** Entire PRIDE repository and its independently versioned Modules, SDKs, Core, Host, and Interfaces.
 
@@ -40,12 +40,12 @@ The architectural direction is:
 
 ## 2. Current repository baseline
 
-The following is based on the repository tree and source inspection on 2026-12-08. It is intentionally conservative.
+The following is based on the repository tree, current Module roadmaps, merged PR history, and available CI/acceptance evidence reviewed on 2026-12-12. This is a repository-structure and milestone-evidence baseline, not a claim that every implementation has received a fresh line-by-line code audit. See [Roadmap Reconciliation Audit](docs/roadmap-reconciliation-audit.md) for evidence and known limits.
 
 | Area | Observed state | Project implication |
 |---|---|---|
-| AI Module | PR #243 merged persistent Gemini runtime composition; PR #244 merged deterministic public SDK-server → AI Module → Gemini-adapter E2E acceptance using a fake provider. PR #245 merged TLS 1.3 mTLS on the SDK-to-Module hop and explicit loopback-only plaintext development mode. PR #246 added exact SDK SPIFFE identity authorization; PR #247 added authenticated SDK ingress using mTLS and exact Host caller identity. PR #247 is merged and its 13-step AI SDK Protocol workflow passed; PR #251 adds bounded graceful shutdown and PR #252 adds gRPC health/readiness; both are merged with CI passing. This branch adds transport message/header ceilings. Host certificate provisioning/rotation, deadline/cancellation conformance, live Gemini API evidence, and concrete Ollama/OpenAI providers remain open. | Complete transport acceptance, implement concrete Ollama runtime, then verify live provider/runtime behavior and conformance. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
-| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verified schema generation/drift CI; PR #244 verifies the public SDK-server → Module path. PR #245 adds mTLS on the downstream Module connection; PR #246 adds exact client SPIFFE identity authorization; PR #247 adds mTLS and exact caller SPIFFE authorization on SDK ingress; PR #251 adds bounded graceful shutdown; PR #252 adds gRPC health/readiness. This branch adds transport message/header ceilings. | Complete transport security, lifecycle, and deployment hardening with AI Module. |
+| AI Module | Gemini runtime composition and deterministic fake-provider E2E are merged (PRs #243–244). SDK↔Module and SDK ingress mTLS/SPIFFE authorization are merged (PRs #245–247). Bounded shutdown and gRPC health/readiness are merged (PRs #251–252). Transport ceilings and caller deadline/cancellation propagation are implemented and merged (PRs #253–254). Concrete Ollama and OpenAI `text.generate` providers are registered (PRs #255 and #259); deterministic SDK E2E exists for both (PRs #256 and #259). Ollama live local SDK E2E passed (PR #257 and local acceptance evidence). Shared adapter-boundary error normalization is merged (PR #261; merge CI passed). Still open: full shared provider conformance, live Gemini verification, live OpenAI verification (opt-in and potentially billable), credential lifecycle/operations, and Host-owned identity provisioning runtime. | Continue M5 provider conformance and operational hardening; do not claim full AI Module production readiness. See [AI Module roadmap](Modules/AI_Module/roadmap.md). |
+| AI SDK | Independent Go module, canonical Protobuf schema, generated SDK/Module bindings, gRPC contract, SDK server, client adapter, and test client exist. PR #240 verifies schema generation/drift. PRs #245–247 establish mTLS and exact SPIFFE identity checks; PRs #251–252 add bounded shutdown and health/readiness; PR #253 enforces message/metadata ceilings; PR #254 verifies deadline/cancellation propagation through the provider context. Merge CI for PR #261 also passed. | Continue compatibility, conformance, credential lifecycle, and Host integration work; transport baseline is implemented, not the remaining blocker. |
 | Memory Module | No `Modules/Memory_Module` implementation was found. | Design and implement Memory domain before Core assumes a Memory API. |
 | Memory SDK | No Memory SDK module was found. | Define stable contract before Core integration. |
 | Plugin Module | Substantial domain, installation, trust, capability, lifecycle, IPC, Bootstrap, and Linux containment foundations exist. M3–M6 integration and cross-platform work remain. | Continue as a parallel security/runtime workstream; do not treat Linux progress as cross-platform readiness. |
@@ -88,14 +88,14 @@ The order below is the default critical path. Parallel workstreams are explicitl
 - [ ] Establish at least one production-composed remote provider and one production-composed local runtime.
 - [ ] Implement additional providers through the provider contract without changing Core or the public AI SDK contract.
 - [x] Establish one canonical AI Protobuf schema, reproducible SDK/Module bindings, and CI drift checks (PR #240).
-- [ ] Verify real SDK → AI Module → Gemini and Ollama execution, error behavior, credential isolation, and lifecycle.
+- [ ] Verify live Gemini SDK → AI Module execution and complete shared provider conformance for Gemini, Ollama, and OpenAI. Ollama live local SDK E2E is already verified; OpenAI has deterministic HTTP-fake SDK E2E but no live API evidence.
 - [x] Add deterministic public SDK-server → AI Module → Gemini-adapter E2E evidence with a fake provider (PR #244 merged; CI passed).
 - [x] Secure SDK Server → AI Module transport with TLS 1.3 mTLS (PR #245 merged).
 - [x] Authorize SDK service identity using an exact SPIFFE URI SAN (PR #246).
 - [x] Authenticate SDK ingress using TLS 1.3 mTLS and exact Host caller SPIFFE URI SAN (PR #247; CI passed).
 - [x] Add bounded graceful shutdown to the standalone AI SDK Server (PR #251 merged; CI passed).
 - [x] Add gRPC health/readiness to AI Module and SDK Server, including downstream Module connectivity reporting (PR #252 merged; CI passed).
-- [ ] Enforce gRPC transport ceilings and oversized-message rejection (implemented on the current transport-hardening branch; pending CI/merge).
+- [x] Enforce gRPC transport ceilings and oversized-message rejection (PR #253 merged; CI passed).
 - [x] Define Host ownership of certificate issuance, trust-root lifecycle, identity assignment, and rotation (ADR-016 and provisioning contract v1); runtime implementation is deferred to Phase 4 Host composition.
 
 #### 1B. Memory Module + Memory SDK
@@ -231,12 +231,11 @@ These streams can progress while respecting the dependency gates above.
 
 ## 6. Immediate next actions
 
-1. Complete AI transport-hardening acceptance: payload/metadata ceilings are implemented on the current branch; verify deadline/cancellation propagation and provider conformance before closing the transport gate.
-2. Implement the concrete Ollama provider behind the existing AI provider contract and verify the SDK → AI Module → Ollama path.
-3. Complete OpenAI provider implementation, Gemini live verification, and shared provider conformance.
-4. Build the Memory Module + Memory SDK foundation before Core production implementation.
-5. Establish the MCP Module boundary and protocol integration.
-6. Continue Plugin Module security/runtime work as a parallel workstream without making it the active AI/Core dependency path.
-7. Implement Host workload identity runtime and process authentication during Phase 4 Host composition, using the accepted provisioning contract and Linux process-authentication design.
+1. Complete shared AI provider conformance: reusable Generation v1 fixtures, equivalent validation/output/metadata/error semantics, cancellation, and lifecycle coverage across Gemini, Ollama, and OpenAI.
+2. Run live Gemini SDK → Module acceptance when a valid test credential is available; keep live OpenAI acceptance opt-in because it may incur charges.
+3. Define and implement Memory Module + Memory SDK foundations before Core production implementation.
+4. Establish the independent MCP Module boundary and protocol integration.
+5. Continue Plugin Module M3–M6 integration and platform-specific containment as a parallel security/runtime workstream.
+6. Implement Host workload identity runtime and process authentication during Phase 4 Host composition, using the accepted provisioning contract and Linux process-authentication design.
 
 **Current critical-path decision:** Complete foundational Modules and SDK contracts before Core production implementation. Host identity issuance and process authentication are Host-phase responsibilities; their designs do not create a Host runtime or supersede the AI-first dependency sequence.
