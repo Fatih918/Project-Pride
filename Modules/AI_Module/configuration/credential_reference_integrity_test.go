@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -103,8 +104,8 @@ func TestSQLiteCredentialDeleteAndConfigurationCreateAreAtomic(t *testing.T) {
 	configurations, credentials := openSharedCredentialConfigurationStores(t)
 
 	for i := 0; i < 25; i++ {
-		credentialRef := "cred_race_" + string(rune('a'+i))
-		configurationRef := "config_race_" + string(rune('a'+i))
+		credentialRef := "cred_race_" + strconv.Itoa(i)
+		configurationRef := "config_race_" + strconv.Itoa(i)
 		if err := credentials.Set(ctx, credential.Credential{
 			Ref:   credentialRef,
 			Value: []byte("ciphertext"),
