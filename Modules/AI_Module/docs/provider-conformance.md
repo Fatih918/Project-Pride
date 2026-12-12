@@ -23,6 +23,12 @@ The shared suite checks portable Generation v1 semantics. Provider packages reta
 
 Provider adapters remain responsible for converting execution failures to the stable PRIDE error envelope and attaching the request ID. Provider implementations classify invalid input and unsupported capabilities before any provider request is issued.
 
+## HTTP failure and retry behavior
+
+The Ollama HTTP adapter maps HTTP 429 to `RATE_LIMIT`, request/gateway timeouts to `TIMEOUT_ERROR`, authentication/permission failures to their corresponding PRIDE codes, invalid requests to `INVALID_REQUEST`, missing models/endpoints to `CONFIGURATION_ERROR`, and server failures to `CONNECTION_ERROR`. Its deterministic status tests assert one outbound request per execution, including for HTTP 429; the adapter does not automatically retry rate-limited requests.
+
+The OpenAI HTTP adapter has equivalent explicit HTTP 429 classification coverage. No provider-level retry loop is present in the inspected Ollama or OpenAI execution paths. This is not evidence that the third-party Gemini SDK has no internal retry behavior; Gemini SDK retry semantics remain a separate verification item.
+
 ## Evidence boundaries
 
 Passing this suite is **provider contract-test evidence**, not live-provider evidence and not proof of the complete public SDK → AI Module → provider path.
