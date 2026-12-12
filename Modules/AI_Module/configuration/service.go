@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -83,6 +84,24 @@ func (s *ConfigurationService) Create(
 	}
 
 	credentialRef := request.CredentialRef
+	createdCredential := false
+
+	if credentialRef != "" {
+		if s.credentialService == nil {
+			return AIConfiguration{}, fmt.Errorf(
+				"credential service must not be nil when a credential reference is provided",
+			)
+		}
+
+		resolved, err := s.credentialService.Get(ctx, credentialRef)
+		if err != nil {
+			return AIConfiguration{}, fmt.Errorf(
+				"validate credential reference: %w",
+				err,
+			)
+		}
+		clear(resolved.Value)
+	}
 
 	if len(request.Secret) > 0 {
 		if s.credentialService == nil {
@@ -103,6 +122,22 @@ func (s *ConfigurationService) Create(
 		}
 
 		credentialRef = ref
+		createdCredential = true
+	}
+
+	rollbackCredential := func(cause error) error {
+		if !createdCredential {
+			return cause
+		}
+
+		if err := s.credentialService.Delete(context.Background(), credentialRef); err != nil {
+			return errors.Join(
+				cause,
+				fmt.Errorf("rollback created credential %q: %w", credentialRef, err),
+			)
+		}
+
+		return cause
 	}
 
 	configuration := AIConfiguration{
@@ -124,26 +159,17 @@ func (s *ConfigurationService) Create(
 	}
 
 	if err := configuration.Validate(); err != nil {
-		return AIConfiguration{}, err
+		return AIConfiguration{}, rollbackCredential(err)
 	}
 
 	if err := s.store.Create(
 		ctx,
 		configuration,
 	); err != nil {
-		if request.CredentialRef == "" &&
-			credentialRef != "" &&
-			s.credentialService != nil {
-			_ = s.credentialService.Delete(
-				context.Background(),
-				credentialRef,
-			)
-		}
-
-		return AIConfiguration{}, fmt.Errorf(
+		return AIConfiguration{}, rollbackCredential(fmt.Errorf(
 			"create AI configuration: %w",
 			err,
-		)
+		))
 	}
 
 	return configuration, nil
