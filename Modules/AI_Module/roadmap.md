@@ -210,6 +210,7 @@ Architecture invariants:
 - [ ] Ensure configuration deletion/update invalidates provider clients and credentials safely.
 - [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
 - [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
+- [ ] Roll back first-run configuration bootstrap if active selection fails; remove the configuration before its credential and preserve cleanup errors (PR pending).
 - [ ] Keep in-memory stores available only as explicit test/development fixtures.
 
 **M2 exit criteria:** Configuration and credential state survive supported restarts, secrets remain protected, and provider client lifecycle follows configuration changes.
