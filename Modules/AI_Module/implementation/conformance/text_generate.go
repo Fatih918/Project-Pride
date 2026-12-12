@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
@@ -19,7 +18,6 @@ import (
 
 const (
 	CapabilityTextGenerate = "text.generate"
-	testRequestID          = "conformance-request"
 	testPrompt             = "Write a concise greeting."
 )
 
@@ -166,5 +164,3 @@ func assertErrorCode(t *testing.T, err error, want prideerrors.Code) {
 	}
 }
 
-// Compile-time check that the canonical output remains a protobuf message.
-var _ proto.Message = (*aiv1.TextGenerateOutput)(nil)
