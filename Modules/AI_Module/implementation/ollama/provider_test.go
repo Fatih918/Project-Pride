@@ -112,37 +112,47 @@ func TestNewRealProviderRejectsNonLoopbackEndpoint(t *testing.T) {
 	}
 }
 
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
 func TestRealProviderPropagatesCancellation(t *testing.T) {
-	started := make(chan struct{})
-	handlerCanceled := make(chan struct{})
-	releaseHandler := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(started)
-		select {
-		case <-r.Context().Done():
-			close(handlerCanceled)
-		case <-releaseHandler:
-		}
-	}))
-	defer server.Close()
-	// Release the handler before server.Close if an assertion fails.
-	defer close(releaseHandler)
-	p := providerForServer(t, server, "qwen3:1.7b")
+	requestContext := make(chan context.Context, 1)
+	client := &http.Client{
+		Transport: roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+			requestContext <- request.Context()
+			<-request.Context().Done()
+			return nil, request.Context().Err()
+		}),
+	}
+	p := &RealProvider{
+		client: client,
+		endpoint: "http://127.0.0.1:11434/api/generate",
+		model: "qwen3:1.7b",
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	request := textRequest(t, "cancel me")
 	result := make(chan error, 1)
 	go func() {
-		_, err := p.Execute(ctx, request)
+		_, err := p.Execute(ctx, textRequest(t, "cancel me"))
 		result <- err
 	}()
+
+	var outgoingContext context.Context
 	select {
-	case <-started:
+	case outgoingContext = <-requestContext:
 	case <-time.After(5 * time.Second):
-		t.Fatal("HTTP handler did not receive the request")
+		t.Fatal("HTTP transport did not receive the outgoing request")
 	}
 	cancel()
+	select {
+	case <-outgoingContext.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("outgoing HTTP request context was not canceled")
+	}
 	select {
 	case err := <-result:
 		if !errors.Is(err, context.Canceled) {
@@ -150,11 +160,6 @@ func TestRealProviderPropagatesCancellation(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("provider did not return after request cancellation")
-	}
-	select {
-	case <-handlerCanceled:
-	case <-time.After(5 * time.Second):
-		t.Fatal("HTTP server request context was not canceled")
 	}
 }
 
