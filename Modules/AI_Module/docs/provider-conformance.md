@@ -27,7 +27,7 @@ Provider adapters remain responsible for converting execution failures to the st
 
 The Ollama HTTP adapter maps HTTP 429 to `RATE_LIMIT`, request/gateway timeouts to `TIMEOUT_ERROR`, authentication/permission failures to their corresponding PRIDE codes, invalid requests to `INVALID_REQUEST`, missing models/endpoints to `CONFIGURATION_ERROR`, and server failures to `CONNECTION_ERROR`. Its deterministic status tests assert one outbound request per execution, including for HTTP 429; the adapter does not automatically retry rate-limited requests.
 
-The OpenAI HTTP adapter has equivalent explicit HTTP 429 classification coverage. No provider-level retry loop is present in the inspected Ollama or OpenAI execution paths. This is not evidence that the third-party Gemini SDK has no internal retry behavior; Gemini SDK retry semantics remain a separate verification item.
+The OpenAI HTTP adapter has equivalent explicit HTTP 429 classification coverage. No provider-level retry loop is present in the inspected Ollama or OpenAI execution paths. The Gemini adapter pins `google.golang.org/genai` v1.71.0 and now explicitly sets `HTTPRetryOptions.Attempts = 1` in its client configuration. The pinned Go SDK source defines a nil retry-options value as one attempt, and an explicit attempt count of one also prevents retries for its retryable HTTP statuses and transport errors. A provider test asserts this configuration. This policy applies to the unary `Models.GenerateContent` path used by Generation v1; it does not establish retry behavior for other SDK APIs or future SDK versions.
 
 ## Evidence boundaries
 
