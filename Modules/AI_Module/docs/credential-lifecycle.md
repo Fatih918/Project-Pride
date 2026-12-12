@@ -88,3 +88,33 @@ This is a defense-in-depth boundary, not a general-purpose secret detector.
 Opaque secret values placed under innocuous field names and formats not
 recognized by the sanitizer cannot be reliably identified. Producers must
 never put credentials or raw provider response bodies into error metadata.
+
+### Producer audit (2026-12-12)
+
+The production AI Module source audit covered all 58 non-test Go files under
+`Modules/AI_Module` on the merged PR #280 baseline.
+
+Findings:
+
+- No production call site of `(*errors.Error).WithMetadata` was found. The
+  method remains available as an API, but current production code does not
+  attach custom metadata to standardized AI errors.
+- No production code directly populates `AIError.Metadata`; the gRPC boundary
+  is the only production serializer for that field.
+- Gemini, Ollama, and OpenAI currently populate `provider.Response.Metadata`
+  with provider/model identifiers. This is successful execution metadata,
+  forwarded by adapters into `ExecuteResponse.Metadata`; it is distinct from
+  `AIError.Metadata`.
+- Provider failures may retain an internal cause through `WithCause`, but the
+  public error string and gRPC `AIError` detail expose only the standardized
+  code/message/request ID and explicitly attached, sanitized metadata. The
+  cause is not copied into the public error detail.
+
+This is a point-in-time source audit, not a permanent guarantee that future
+metadata producers will be safe. Any future use of `WithMetadata` or direct
+error metadata construction must include a producer-level test and must not
+include credentials, raw provider response bodies, or opaque secret values.
+The gRPC sanitizer remains mandatory defense in depth.
+
+The audit does not cover application logs, crash diagnostics, or support
+bundles; their redaction policy and tests remain open.
