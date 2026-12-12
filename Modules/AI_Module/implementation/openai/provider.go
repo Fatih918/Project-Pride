@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"google.golang.org/protobuf/types/known/anypb"
@@ -55,7 +56,11 @@ type responseEnvelope struct {
 }
 
 func NewRealProvider(ctx context.Context, executionContext execution.AIExecutionContext) (*RealProvider, error) {
-	return newRealProvider(ctx, executionContext, DefaultEndpoint, openAIHTTPClient)
+	endpoint, err := resolveEndpoint(executionContext.Configuration.ConnectionParameters)
+	if err != nil {
+		return nil, err
+	}
+	return newRealProvider(ctx, executionContext, endpoint, openAIHTTPClient)
 }
 
 func newRealProvider(
@@ -73,6 +78,10 @@ func newRealProvider(
 	if client == nil {
 		return nil, fmt.Errorf("OpenAI HTTP client must not be nil")
 	}
+	endpoint, err := validateEndpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
 	if len(executionContext.Credential) == 0 || strings.TrimSpace(string(executionContext.Credential)) == "" {
 		return nil, prideerrors.New(prideerrors.CodeAuthenticationError, "OpenAI API credential is required")
 	}
@@ -82,7 +91,7 @@ func newRealProvider(
 	}
 	return &RealProvider{
 		client:   client,
-		endpoint: endpoint,
+		endpoint: strings.TrimRight(endpoint, "/") + "/v1/responses",
 		model:    model,
 		apiKey:   append([]byte(nil), executionContext.Credential...),
 	}, nil
@@ -207,6 +216,40 @@ func decodeTextGenerateInput(input any) (*aiv1.TextGenerateInput, error) {
 		return nil, fmt.Errorf("text.generate prompt must not be empty")
 	}
 	return result, nil
+}
+
+
+func resolveEndpoint(parameters map[string]any) (string, error) {
+	value, ok := parameters[ConnectionParameterEndpoint]
+	if !ok {
+		return DefaultEndpoint, nil
+	}
+	endpoint, ok := value.(string)
+	if !ok || strings.TrimSpace(endpoint) == "" {
+		return "", prideerrors.New(prideerrors.CodeConfigurationError, "OpenAI endpoint configuration must be a non-empty string")
+	}
+	return validateEndpoint(strings.TrimSpace(endpoint))
+}
+
+func validateEndpoint(raw string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", prideerrors.New(prideerrors.CodeConfigurationError, "OpenAI endpoint is invalid").WithCause(err)
+	}
+	if parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
+		return "", prideerrors.New(prideerrors.CodeConfigurationError, "OpenAI endpoint must be an origin URL without credentials, path, query, or fragment")
+	}
+	if parsed.Scheme == "https" {
+		return strings.TrimRight(parsed.String(), "/"), nil
+	}
+	if parsed.Scheme == "http" {
+		host := parsed.Hostname()
+		ip := net.ParseIP(host)
+		if host == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return strings.TrimRight(parsed.String(), "/"), nil
+		}
+	}
+	return "", prideerrors.New(prideerrors.CodeConfigurationError, "OpenAI endpoint must use HTTPS; HTTP is permitted only for loopback test endpoints")
 }
 
 func resolveModel(parameters map[string]any) (string, error) {
