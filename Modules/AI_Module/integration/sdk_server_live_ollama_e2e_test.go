@@ -6,7 +6,10 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"io"
+	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +46,10 @@ func TestSDKServerToAIModuleLiveOllamaE2E(t *testing.T) {
 	}
 
 	model := envOrDefault(liveOllamaModelEnv, defaultLiveModel)
-	endpoint := strings.TrimRight(envOrDefault(liveOllamaURLenv, defaultLiveURL), "/")
+	endpoint, err := validateLiveOllamaEndpoint(envOrDefault(liveOllamaURLenv, defaultLiveURL))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
@@ -257,3 +263,22 @@ func envOrDefault(name, fallback string) string {
 	return fallback
 }
 
+
+func validateLiveOllamaEndpoint(raw string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("parse live Ollama endpoint: %w", err)
+	}
+	if parsed.Scheme != "http" || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("live Ollama endpoint must be an http URL without credentials, query, or fragment")
+	}
+	if parsed.Path != "" && parsed.Path != "/" {
+		return "", fmt.Errorf("live Ollama endpoint must not include a path")
+	}
+	host := parsed.Hostname()
+	ip := net.ParseIP(host)
+	if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return "", fmt.Errorf("live Ollama endpoint must use a loopback IP or localhost")
+	}
+	return strings.TrimRight(parsed.String(), "/"), nil
+}
