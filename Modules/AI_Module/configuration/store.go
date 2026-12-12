@@ -28,4 +28,11 @@ type ConfigurationStore interface {
 		ctx context.Context,
 		configurationRef string,
 	) error
+
+	ReplaceCredentialRef(
+		ctx context.Context,
+		configurationRef string,
+		expectedCredentialRef string,
+		newCredentialRef string,
+	) error
 }

@@ -206,9 +206,11 @@ Architecture invariants:
 - [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
 - [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
 - [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; AI SDK Protocol CI run #48980925295 passed).
-- [ ] Verify and harden credential reference integrity (implementation in this PR): SQLite configuration inserts and credential deletes use complementary conditional writes against the shared database; add CI evidence for concurrent create/delete behavior. Explicit sharing remains supported. In-memory stores and direct SQL are outside this production guarantee.
-- [ ] Ensure configuration deletion/update invalidates provider clients safely; credential deletion must remain blocked while any configuration references it.
+- [x] Enforce SQLite credential reference integrity: configuration inserts and credential deletes use complementary conditional writes against the shared database; concurrent create/delete coverage is included (PR #277 merged; AI SDK Protocol CI passed). Explicit sharing remains supported. In-memory stores and direct SQL are outside this production guarantee.
+- [ ] Integrate configuration deletion and all credential-changing operations with provider-client invalidation in production composition; credential deletion remains blocked while any configuration references it.
+- [ ] Complete operational recovery for credential rotation: reconcile orphan credentials after a crash before reference replacement and invalidate cached clients after a crash following replacement.
 - [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
+- [ ] Verify scoped credential rotation using a new reference and compare-and-swap replacement for one configuration; retain old shared references and require provider-client invalidation (implementation and CI evidence pending in PR #278).
 - [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
 - [x] Roll back first-run configuration bootstrap if active selection fails; remove the configuration before its credential and preserve cleanup errors (PR #275 merged; AI SDK Protocol CI run #48981633381 passed all 14 steps).
 - [ ] Keep in-memory stores available only as explicit test/development fixtures.
