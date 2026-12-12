@@ -200,7 +200,7 @@ Architecture invariants:
 
 **Goal:** Make the existing configuration and credential foundations usable by a production composition.
 
-- [ ] Verify SQLite configuration store behavior under restart, concurrent access, corruption, and schema evolution. Restart persistence and corruption/migration regression coverage are merged (PR #270); concurrent reads through one store instance are merged (PR #271). This PR adds concurrent Create and Select write coverage through one store instance and serializes operations through a single `database/sql` connection per store. Cross-instance/process coordination and lock-wait policy remain unverified.
+- [ ] Verify SQLite configuration store behavior under restart, concurrent access, corruption, and schema evolution. Restart persistence and corruption/migration regression coverage are merged (PR #270); concurrent reads (PR #271) and concurrent Create/Select writes (PR #272) through one store instance are merged. This PR adds a per-connection 5-second SQLite busy timeout and a cross-instance lock-contention regression test. Cross-process behavior and production workload suitability remain unverified.
 - [x] Wire persistent configuration storage into the production Module composition (PR #243).
 - [x] Verify active selection survives restart (PR #243); behavior after a selected configuration is disabled, deleted, or invalid remains open.
 - [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
