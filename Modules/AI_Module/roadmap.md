@@ -206,11 +206,11 @@ Architecture invariants:
 - [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
 - [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
 - [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; AI SDK Protocol CI run #48980925295 passed).
-- [ ] Define credential ownership, sharing, deletion, garbage-collection, and rotation semantics; configuration and credential resources remain independent today.
-- [ ] Ensure configuration deletion/update invalidates provider clients and credentials safely.
+- [ ] Define and implement credential reference integrity: sharing is currently possible, but direct credential deletion does not check references. Proposed target: allow explicit sharing, reject deletion while referenced, derive references from configuration records, and enforce changes atomically rather than with a check-then-delete sequence (audit recorded in `docs/credential-lifecycle.md`).
+- [ ] Ensure configuration deletion/update invalidates provider clients safely; credential deletion must remain blocked while any configuration references it.
 - [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
 - [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
-- [ ] Roll back first-run configuration bootstrap if active selection fails; remove the configuration before its credential and preserve cleanup errors (PR pending).
+- [x] Roll back first-run configuration bootstrap if active selection fails; remove the configuration before its credential and preserve cleanup errors (PR #275 merged; AI SDK Protocol CI run #48981633381 passed all 14 steps).
 - [ ] Keep in-memory stores available only as explicit test/development fixtures.
 
 **M2 exit criteria:** Configuration and credential state survive supported restarts, secrets remain protected, and provider client lifecycle follows configuration changes.
