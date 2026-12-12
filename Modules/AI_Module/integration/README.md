@@ -48,3 +48,15 @@ Before execution, the test checks `GET /api/tags` and fails with an explicit `ol
 The test has a three-minute end-to-end deadline to accommodate CPU inference on lower-powered machines. It does not download models, modify the user's Ollama configuration, or require a Gemini credential. The test uses ephemeral test certificates and in-memory AI configuration; it does not alter the persistent AI Module database.
 
 A passing result proves a real local Ollama inference request traversed the public SDK Server and AI Module. It does not prove provider support for capabilities other than `text.generate`, production Host certificate provisioning, or live Gemini/OpenAI behavior.
+
+
+## OpenAI Responses API E2E
+
+`TestSDKServerToAIModuleOpenAIResponsesE2E` runs as part of the normal integration suite. It starts a local HTTP test server that emulates the OpenAI Responses API, configures an in-memory OpenAI configuration and credential, then executes `text.generate` through the public SDK Server and AI Module using the authenticated mTLS boundaries.
+
+The test verifies:
+- Bearer credential is resolved from the AI Module credential boundary and sent to the provider.
+- Selected model and prompt map to the Responses API request.
+- Responses API `output_text` maps to canonical `TextGenerateOutput`.
+- Provider/model metadata returns through the public SDK.
+- No OpenAI API key, network access to OpenAI, or paid API usage is required.
