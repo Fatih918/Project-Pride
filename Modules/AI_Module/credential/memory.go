@@ -6,7 +6,10 @@ import (
 	"sync"
 )
 
-var ErrNotFound = errors.New("credential not found")
+var (
+	ErrNotFound = errors.New("credential not found")
+	ErrInUse    = errors.New("credential is referenced by one or more AI configurations")
+)
 
 type MemoryStore struct {
 	mu          sync.RWMutex
