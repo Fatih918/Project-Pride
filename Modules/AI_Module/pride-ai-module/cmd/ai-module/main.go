@@ -209,8 +209,12 @@ func ensureInitialAIConfiguration(
 			return fmt.Errorf("create initial Gemini configuration: %w", err)
 		}
 		if err := configurations.Select(ctx, created.Ref); err != nil {
-			_ = credentials.Delete(context.Background(), created.CredentialRef)
-			return fmt.Errorf("select initial Gemini configuration: %w", err)
+			return rollbackInitialConfiguration(
+				configurations,
+				credentials,
+				created,
+				fmt.Errorf("select initial Gemini configuration: %w", err),
+			)
 		}
 		log.Printf("created initial Gemini configuration %s", created.Ref)
 		return nil
@@ -238,8 +242,12 @@ func ensureInitialAIConfiguration(
 			return fmt.Errorf("create initial OpenAI configuration: %w", err)
 		}
 		if err := configurations.Select(ctx, created.Ref); err != nil {
-			_ = credentials.Delete(context.Background(), created.CredentialRef)
-			return fmt.Errorf("select initial OpenAI configuration: %w", err)
+			return rollbackInitialConfiguration(
+				configurations,
+				credentials,
+				created,
+				fmt.Errorf("select initial OpenAI configuration: %w", err),
+			)
 		}
 		log.Printf("created initial OpenAI configuration %s", created.Ref)
 		return nil
@@ -261,7 +269,12 @@ func ensureInitialAIConfiguration(
 			return fmt.Errorf("create initial Ollama configuration: %w", err)
 		}
 		if err := configurations.Select(ctx, created.Ref); err != nil {
-			return fmt.Errorf("select initial Ollama configuration: %w", err)
+			return rollbackInitialConfiguration(
+				configurations,
+				credentials,
+				created,
+				fmt.Errorf("select initial Ollama configuration: %w", err),
+			)
 		}
 		log.Printf("created initial Ollama configuration %s", created.Ref)
 		return nil
