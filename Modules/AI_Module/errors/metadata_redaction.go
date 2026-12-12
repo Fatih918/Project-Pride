@@ -45,7 +45,8 @@ func sanitizeMetadataValue(value any) any {
 		}
 		return sanitized
 	case []string:
-		sanitized := make([]string, len(typed))
+		// structpb.NewStruct accepts []any for protobuf list values, not []string.
+		sanitized := make([]any, len(typed))
 		for index, item := range typed {
 			sanitized[index] = sanitizeMetadataString(item)
 		}
