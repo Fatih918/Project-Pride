@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"pride-ai-module/configuration"
+	"pride-ai-module/credential"
 	selectioncontract "pride-ai-module/contracts/selection"
 )
 
@@ -16,6 +17,22 @@ func TestConfigurationStoreAdapterPersistsSelectionAcrossRestart(t *testing.T) {
 	store, err := configuration.NewSQLiteStore(ctx, dsn)
 	if err != nil {
 		t.Fatalf("NewSQLiteStore returned error: %v", err)
+	}
+
+	credentials, err := credential.NewSQLiteStore(ctx, dsn)
+	if err != nil {
+		t.Fatalf("NewSQLiteStore for credentials returned error: %v", err)
+	}
+	defer func() {
+		if err := credentials.Close(); err != nil {
+			t.Errorf("credential store Close returned error: %v", err)
+		}
+	}()
+	if err := credentials.Set(ctx, credential.Credential{
+		Ref:   "credential-gemini",
+		Value: []byte("test-ciphertext"),
+	}); err != nil {
+		t.Fatalf("seed credential: %v", err)
 	}
 
 	const configurationRef = "config-gemini"
