@@ -87,11 +87,12 @@ func run() error {
 	}
 	if activeConfiguration.ImplementationRef != geminiImplementation && activeConfiguration.ImplementationRef != "ollama" && activeConfiguration.ImplementationRef != openaiImplementation {
 		return fmt.Errorf(
-			"active AI configuration %q uses unsupported implementation %q; supported implementations are %q and %q",
+			"active AI configuration %q uses unsupported implementation %q; supported implementations are %q, %q, and %q",
 			activeConfiguration.Ref,
 			activeConfiguration.ImplementationRef,
 			geminiImplementation,
 			"ollama",
+			openaiImplementation,
 		)
 	}
 
@@ -224,9 +225,13 @@ func ensureInitialAIConfiguration(
 		if model == "" {
 			return fmt.Errorf("PRIDE_AI_OPENAI_MODEL must be set for OpenAI first-run bootstrap")
 		}
+		parameters := map[string]any{openai.ConnectionParameterModel: model}
+		if endpoint := os.Getenv("PRIDE_AI_OPENAI_ENDPOINT"); endpoint != "" {
+			parameters[openai.ConnectionParameterEndpoint] = endpoint
+		}
 		created, err := service.Create(ctx, configuration.CreateConfigurationRequest{
 			Name: "OpenAI", Type: "remote", ImplementationRef: openaiImplementation,
-			ConnectionParameters: map[string]any{openai.ConnectionParameterModel: model},
+			ConnectionParameters: parameters,
 			Secret: apiKey,
 		})
 		if err != nil {
