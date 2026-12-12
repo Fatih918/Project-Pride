@@ -115,7 +115,7 @@ func TestNormalizeProviderErrorPermission(t *testing.T) {
 	}
 }
 
-func TestNormalizeProviderErrorRuntime(t *testing.T) {
+func TestNormalizeProviderErrorServerFailure(t *testing.T) {
 	original := genai.APIError{
 		Code:    500,
 		Status:  "INTERNAL",
@@ -133,11 +133,11 @@ func TestNormalizeProviderErrorRuntime(t *testing.T) {
 		)
 	}
 
-	if prideErr.Code != prideerrors.CodeRuntimeError {
+	if prideErr.Code != prideerrors.CodeConnectionError {
 		t.Fatalf(
 			"unexpected code: got %q, want %q",
 			prideErr.Code,
-			prideerrors.CodeRuntimeError,
+			prideerrors.CodeConnectionError,
 		)
 	}
 }
