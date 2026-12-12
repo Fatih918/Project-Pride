@@ -17,3 +17,9 @@ Consequences of the current model:
 The current model does not define credential ownership, reference counting, garbage collection, credential rotation across configurations, or provider-cache invalidation. These require a separate lifecycle policy and must not be inferred from the current reference field.
 
 The compensation step spans two independent stores and is not a distributed transaction. A process crash between credential creation and configuration persistence can still leave an orphan credential; durable recovery for that failure window remains future work.
+
+## First-run bootstrap rollback
+
+When first-run bootstrap creates a configuration but cannot select it, the executable removes the configuration first and then removes its newly-created credential. If configuration deletion fails, the credential is deliberately retained so the remaining configuration does not point to a deleted secret. If either cleanup operation fails, its error is joined with the original selection failure.
+
+This is compensating cleanup, not a cross-store transaction. A process crash between bootstrap steps can still leave durable partial state and requires a future recovery mechanism.
