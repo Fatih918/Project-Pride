@@ -20,7 +20,7 @@ This matrix separates a capability being specified from an operation being repre
 | Conversation | No capability-specific schema; generic Execute envelope only | No verified mapping | No evidence | No evidence | Not supported as a stable capability |
 | Reasoning | No | No verified mapping | No evidence | No evidence | Not supported |
 | Planning | No | No verified mapping | No evidence | No evidence | Not supported; workflow planning remains Core-owned |
-| Generation | Yes — Generation v1 maps `text.generate` to `TextGenerateInput/Output` | Gemini and Ollama implement `text.generate` | Ollama: public SDK Server → AI Module → concrete provider deterministic E2E (PR #256, CI #53) and live local runtime E2E (PR #257, CI #56) | Ollama: live `qwen3:1.7b` acceptance passed locally on 2026-12-12 (110.48s, 122 generated characters). Gemini: live execution not yet verified | Contract defined; Ollama `text.generate` is live-verified for the tested local configuration; Gemini and shared cross-provider conformance remain open |
+| Generation | Yes — Generation v1 maps `text.generate` to `TextGenerateInput/Output` | Gemini, Ollama, and OpenAI implement `text.generate` | Ollama: public SDK Server → AI Module → concrete provider deterministic E2E (PR #256, CI #53) and live local runtime E2E (PR #257, CI #56). OpenAI: public SDK Server → AI Module → concrete Responses API provider deterministic E2E using a local HTTP test server (PR #259, PR-head CI #63, merge CI #64) | Ollama: live `qwen3:1.7b` acceptance passed locally on 2026-12-12 (110.48s, 122 generated characters). Gemini: live execution not yet verified. OpenAI: live API test is opt-in and was not run | Contract defined; Ollama `text.generate` is live-verified for the tested local configuration; OpenAI has deterministic SDK-to-provider E2E but no live API evidence; Gemini live verification and shared cross-provider conformance remain open |
 | Vision | No | No | No evidence | No evidence | Not supported |
 | Audio | No | No | No evidence | No evidence | Not supported |
 | Embedding | No | No | No evidence | No evidence | Not supported |
@@ -42,7 +42,7 @@ A generic `Execute` RPC accepting an arbitrary capability string still does not 
 
 The first AI production baseline should target one narrowly scoped, versioned text-generation contract, implemented through:
 
-- one real remote provider (Gemini reference implementation);
+- at least one concrete remote provider (Gemini and OpenAI implementations exist; live verification status is tracked separately);
 - one real local runtime (Ollama);
 - the same public SDK-to-Module request path;
 - explicit unsupported-capability errors;
