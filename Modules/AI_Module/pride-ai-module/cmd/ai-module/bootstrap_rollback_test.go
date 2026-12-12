@@ -32,11 +32,11 @@ func TestRollbackInitialConfigurationDeletesConfigurationAndCredential(t *testin
 		t.Fatal(err)
 	}
 	created := configuration.AIConfiguration{
-		Ref: "config-created",
-		Name: "bootstrap",
-		Type: "remote",
+		Ref:               "config-created",
+		Name:              "bootstrap",
+		Type:              "remote",
 		ImplementationRef: "test.provider",
-		CredentialRef: credentialRef,
+		CredentialRef:     credentialRef,
 	}
 	if err := configurations.Create(ctx, created); err != nil {
 		t.Fatal(err)
@@ -66,11 +66,11 @@ func TestRollbackInitialConfigurationRetainsCredentialWhenConfigurationDeleteFai
 		t.Fatal(err)
 	}
 	created := configuration.AIConfiguration{
-		Ref: "config-retained",
-		Name: "bootstrap",
-		Type: "remote",
+		Ref:               "config-retained",
+		Name:              "bootstrap",
+		Type:              "remote",
 		ImplementationRef: "test.provider",
-		CredentialRef: credentialRef,
+		CredentialRef:     credentialRef,
 	}
 	if err := base.Create(ctx, created); err != nil {
 		t.Fatal(err)
@@ -104,11 +104,11 @@ func TestRollbackInitialConfigurationReportsCredentialDeleteFailure(t *testing.T
 		t.Fatal(err)
 	}
 	created := configuration.AIConfiguration{
-		Ref: "config-credential-delete-failure",
-		Name: "bootstrap",
-		Type: "remote",
+		Ref:               "config-credential-delete-failure",
+		Name:              "bootstrap",
+		Type:              "remote",
 		ImplementationRef: "test.provider",
-		CredentialRef: credentialRef,
+		CredentialRef:     credentialRef,
 	}
 	if err := configurations.Create(ctx, created); err != nil {
 		t.Fatal(err)
