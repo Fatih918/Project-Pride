@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-12  
-> **Status:** PR #259 and documentation reconciliation PR #260 are merged. Gemini, Ollama, and OpenAI adapters now use a shared PRIDE error-normalization layer on this branch; adapter-level tests assert standardized error codes, request IDs, and wrapped causes. This is only an adapter-boundary foundation: provider-specific invalid-input/unsupported-capability classification and full Generation v1 conformance remain open. Ollama live acceptance passed locally with `qwen3:1.7b`; no live OpenAI API call was run and Gemini live verification remains open.  
+> **Status:** PRs #259–261 are merged. The concrete OpenAI Responses API provider and shared Gemini/Ollama/OpenAI adapter-boundary error normalizer are part of `main`; PR #261 merge CI passed (workflow run 48960017422). This is only an adapter-boundary foundation: provider-specific invalid-input/unsupported-capability classification and full Generation v1 conformance remain open. Ollama live acceptance passed locally with `qwen3:1.7b`; no live OpenAI API call was run and Gemini live verification remains open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -169,21 +169,21 @@ Architecture invariants:
 
 #### M1.2 OpenAI provider
 
-- [x] Implement a concrete OpenAI `provider.Provider` using the Responses API and bounded standard-library HTTP client (this branch).
-- [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (this branch).
-- [x] Map Generation v1 `TextGenerateInput/Output` to Responses API input and output text (this branch).
-- [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (this branch).
-- [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (this branch).
-- [x] Add unit tests with HTTP fakes and an opt-in live API test (this branch; live test not run and may incur API charges).
-- [x] Verify end-to-end execution through public AI SDK Server → AI Module → concrete provider using a deterministic HTTP test runtime (this branch; CI pending).
+- [x] Implement a concrete OpenAI `provider.Provider` using the Responses API and bounded standard-library HTTP client (PR #259 merged).
+- [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (PR #259 merged).
+- [x] Map Generation v1 `TextGenerateInput/Output` to Responses API input and output text (PR #259 merged).
+- [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (PR #259 merged).
+- [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (PR #259 merged).
+- [x] Add unit tests with HTTP fakes and an opt-in live API test (PR #259 merged; live test not run and may incur API charges).
+- [x] Verify end-to-end execution through public AI SDK Server → AI Module → concrete provider using a deterministic HTTP test runtime (PR #259 merged; PR-head CI #63 and merge CI #64 passed).
 
 #### M1.3 Local runtime provider — Ollama baseline
 
-- [x] Implement a concrete Ollama `provider.Provider` for the canonical `text.generate` capability using the Ollama `/api/generate` endpoint (this branch).
-- [x] Resolve model from the selected AI Configuration and optional endpoint from connection parameters; default to `http://127.0.0.1:11434` and reject non-loopback endpoints (this branch).
-- [x] Map canonical `TextGenerateInput/Output`, disable streaming for Generation v1, and bound response bodies to 4 MiB (this branch).
-- [x] Propagate caller cancellation/deadlines through `http.NewRequestWithContext`; report unavailable runtime, HTTP/model errors, malformed/empty output (this branch). Runtime shutdown behavior remains externally owned by Ollama.
-- [x] Add deterministic HTTP tests for request mapping, model selection, cancellation, invalid endpoint, unexpected credentials, and model-not-found responses (this branch; CI pending).
+- [x] Implement a concrete Ollama `provider.Provider` for the canonical `text.generate` capability using the Ollama `/api/generate` endpoint (PR #255 merged).
+- [x] Resolve model from the selected AI Configuration and optional endpoint from connection parameters; default to `http://127.0.0.1:11434` and reject non-loopback endpoints (PR #255 merged).
+- [x] Map canonical `TextGenerateInput/Output`, disable streaming for Generation v1, and bound response bodies to 4 MiB (PR #255 merged).
+- [x] Propagate caller cancellation/deadlines through `http.NewRequestWithContext`; report unavailable runtime, HTTP/model errors, malformed/empty output (PR #255 merged). Runtime shutdown behavior remains externally owned by Ollama.
+- [x] Add deterministic HTTP tests for request mapping, model selection, cancellation, invalid endpoint, unexpected credentials, and model-not-found responses (PRs #255–256 merged; CI #53 passed where noted).
 - [x] Add an opt-in public SDK Server → AI Module → Ollama acceptance test against an explicitly configured local daemon/model (PR #257 merged; CI #56 passed; local live run passed on 2026-12-12 with `qwen3:1.7b`, 110.48s, 122 generated characters).
 - [x] Add deterministic public SDK Server → AI Module → Ollama E2E acceptance using an HTTP test runtime (PR #256 merged; CI #53 passed).
 
@@ -259,7 +259,7 @@ Architecture invariants:
 - [ ] Validate capability-specific `Any` type URLs and payload semantics, not only that `Any` is non-nil.
 - [ ] Define shared conformance fixtures for text generation (and each later capability).
 - [ ] Verify output normalization and metadata rules.
-- [x] Add a shared adapter-boundary error normalizer for Gemini, Ollama, and OpenAI; verify standardized error category, request ID, and cause preservation with adapter tests (this branch). Provider-level invalid-input and unsupported-capability classification remains open.
+- [x] Add a shared adapter-boundary error normalizer for Gemini, Ollama, and OpenAI; verify standardized error category, request ID, and cause preservation with adapter tests (PR #261 merged; merge CI passed). Provider-level invalid-input and unsupported-capability classification remains open.
 - [ ] Verify cancellation, timeout, retry policy, rate limits, and resource cleanup.
 - [ ] Verify user-selected configuration is honored and no hidden fallback occurs.
 - [ ] Verify credentials never cross the public AI SDK boundary.
@@ -337,7 +337,7 @@ Do not mark a row supported until its required evidence exists.
 9. **Completed — deterministic Ollama public SDK E2E (PR #256 merged; CI #53 passed):** the authenticated SDK path reaches the concrete provider against a deterministic HTTP runtime.
 10. **Completed — live Ollama acceptance (PR #257 merged; CI #56 passed):** local `qwen3:1.7b` executed through the public SDK → AI Module → Ollama path; local run passed in 110.48s and returned 122 characters with provider/model metadata verified.
 11. **Completed — OpenAI concrete provider (PR #259 merged; PR-head CI #63 and merge CI #64 passed):** concrete Responses API `text.generate` provider, explicit configuration bootstrap, bounded HTTP handling, and deterministic public SDK Server → AI Module → local HTTP test runtime E2E. Live API acceptance remains opt-in and unrun.
-12. **In progress — shared provider conformance:** the shared adapter-boundary error normalizer is implemented on this branch. Next, define reusable Generation v1 fixtures and verify equivalent input validation, output semantics, provider metadata, provider-specific standardized errors, cancellation, and cleanup across Gemini, Ollama, and OpenAI.
+12. **In progress — shared provider conformance:** shared adapter-boundary error normalization is merged in PR #261 (merge CI passed). Next, define reusable Generation v1 fixtures and verify equivalent input validation, output semantics, provider metadata, provider-specific standardized errors, cancellation, and cleanup across Gemini, Ollama, and OpenAI.
 13. **Gemini live verification:** run opt-in live acceptance only with a valid externally supplied credential; do not require paid OpenAI usage.
 14. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
