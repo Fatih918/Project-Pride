@@ -52,7 +52,7 @@ func TestNewRealProviderAndExecuteTextGenerate(t *testing.T) {
 	}))
 	defer server.Close()
 
-	provider, err := newRealProvider(context.Background(), testExecutionContext(), server.URL+"/v1/responses", server.Client())
+	provider, err := newRealProvider(context.Background(), testExecutionContext(), server.URL, server.Client())
 	if err != nil {
 		t.Fatalf("newRealProvider: %v", err)
 	}
@@ -227,3 +227,19 @@ func TestRealProviderCloseClearsCredential(t *testing.T) {
 		t.Fatal("provider credential was not cleared")
 	}
 }
+
+func TestValidateEndpointRequiresHTTPSExceptLoopback(t *testing.T) {
+	valid := []string{"https://api.openai.com", "https://gateway.example.com/", "http://127.0.0.1:8080", "http://localhost:8080"}
+	for _, endpoint := range valid {
+		if _, err := validateEndpoint(endpoint); err != nil {
+			t.Errorf("validateEndpoint(%q): %v", endpoint, err)
+		}
+	}
+	invalid := []string{"http://api.openai.com", "ftp://api.openai.com", "https://user:pass@example.com", "https://api.openai.com/path", "https://api.openai.com?key=value"}
+	for _, endpoint := range invalid {
+		if _, err := validateEndpoint(endpoint); err == nil {
+			t.Errorf("validateEndpoint(%q) unexpectedly succeeded", endpoint)
+		}
+	}
+}
+
