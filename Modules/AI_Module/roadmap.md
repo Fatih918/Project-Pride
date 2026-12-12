@@ -393,3 +393,19 @@ perform cache invalidation. Runtime management callers must use
 executable has no public configuration-management RPC, so this PR establishes
 the service-level operation and contract; it does not claim that an external
 management API or UI is already wired.
+
+
+## 11. Public error metadata secret redaction
+
+PR #280 introduces recursive sanitization at the gRPC error serialization
+boundary. Sensitive metadata keys are redacted, recognized credential/token
+formats embedded in strings are scrubbed, nested maps and collections are
+copied recursively, and ordinary operational metadata remains available.
+Tests cover nested metadata, common secret formats, preservation of safe
+fields, and non-mutation of caller-owned metadata.
+
+This is defense in depth only. Arbitrary opaque secrets under innocuous keys
+cannot be reliably detected; producers remain prohibited from placing secret
+material or raw provider response bodies in error metadata. Do not mark this
+security gate complete until CI passes and the metadata producer audit is
+completed.
