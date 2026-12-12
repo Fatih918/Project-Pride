@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -17,6 +18,8 @@ func NewSQLiteStore(
 	ctx context.Context,
 	dsn string,
 ) (*SQLiteStore, error) {
+	dsn = withCredentialBusyTimeout(dsn, 5000)
+
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
@@ -188,3 +191,11 @@ func (s *SQLiteStore) Close() error {
 }
 
 var _ Store = (*SQLiteStore)(nil)
+
+func withCredentialBusyTimeout(dsn string, milliseconds int) string {
+	separator := "?"
+	if strings.Contains(dsn, "?") {
+		separator = "&"
+	}
+	return dsn + separator + fmt.Sprintf("_pragma=busy_timeout(%d)", milliseconds)
+}
