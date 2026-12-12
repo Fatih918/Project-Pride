@@ -64,10 +64,7 @@ func NewRealProvider(
 
 	client, err := genai.NewClient(
 		ctx,
-		&genai.ClientConfig{
-			APIKey:  string(executionContext.Credential),
-			Backend: genai.BackendGeminiAPI,
-		},
+		geminiClientConfig(string(executionContext.Credential)),
 	)
 	if err != nil {
 		return nil, fmt.Errorf(
@@ -259,3 +256,20 @@ func NewRealProviderFactory() ProviderFactory {
 }
 
 var _ provider.Provider = (*RealProvider)(nil)
+
+
+// geminiClientConfig explicitly disables SDK-level retries. Retry policy belongs
+// to the PRIDE execution boundary so one Execute call cannot silently fan out
+// into multiple billable provider requests.
+func geminiClientConfig(apiKey string) *genai.ClientConfig {
+	attempts := int32(1)
+	return &genai.ClientConfig{
+		APIKey:  apiKey,
+		Backend: genai.BackendGeminiAPI,
+		HTTPOptions: genai.HTTPOptions{
+			RetryOptions: &genai.HTTPRetryOptions{
+				Attempts: &attempts,
+			},
+		},
+	}
+}
