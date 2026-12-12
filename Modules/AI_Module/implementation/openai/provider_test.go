@@ -94,7 +94,7 @@ func TestNewRealProviderValidatesConfigurationAndCredential(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, err := newRealProvider(context.Background(), test.config, "http://127.0.0.1:1/v1/responses", http.DefaultClient)
+			_, err := newRealProvider(context.Background(), test.config, "http://127.0.0.1:1", http.DefaultClient)
 			var prideError *prideerrors.Error
 			if !errors.As(err, &prideError) || prideError.Code != test.wantCode {
 				t.Fatalf("error = %v, want PRIDE code %s", err, test.wantCode)
@@ -104,7 +104,7 @@ func TestNewRealProviderValidatesConfigurationAndCredential(t *testing.T) {
 }
 
 func TestRealProviderRejectsUnsupportedAndInvalidInput(t *testing.T) {
-	provider, err := newRealProvider(context.Background(), testExecutionContext(), "http://127.0.0.1:1/v1/responses", http.DefaultClient)
+	provider, err := newRealProvider(context.Background(), testExecutionContext(), "http://127.0.0.1:1", http.DefaultClient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,11 +182,16 @@ func TestRealProviderRejectsMalformedAndEmptyResponses(t *testing.T) {
 
 func TestRealProviderPropagatesCancellation(t *testing.T) {
 	started := make(chan struct{})
+	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
 	}))
 	defer server.Close()
+	defer close(release)
 	provider, err := newRealProvider(context.Background(), testExecutionContext(), server.URL, server.Client())
 	if err != nil {
 		t.Fatal(err)
