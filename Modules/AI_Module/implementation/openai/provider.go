@@ -307,7 +307,7 @@ func normalizeTransportError(err error) error {
 	return prideerrors.New(prideerrors.CodeConnectionError, "could not connect to OpenAI").WithCause(err)
 }
 
-func NewRealProviderFactory() func(context.Context, execution.AIExecutionContext) (provider.Provider, error) {
+func NewRealProviderFactory() ProviderFactory {
 	return func(ctx context.Context, executionContext execution.AIExecutionContext) (provider.Provider, error) {
 		return NewRealProvider(ctx, executionContext)
 	}
