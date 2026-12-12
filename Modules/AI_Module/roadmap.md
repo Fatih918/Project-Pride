@@ -206,7 +206,7 @@ Architecture invariants:
 - [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
 - [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
 - [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; AI SDK Protocol CI run #48980925295 passed).
-- [ ] Define and implement credential reference integrity: sharing is currently possible, but direct credential deletion does not check references. Proposed target: allow explicit sharing, reject deletion while referenced, derive references from configuration records, and enforce changes atomically rather than with a check-then-delete sequence (audit recorded in `docs/credential-lifecycle.md`).
+- [ ] Verify and harden credential reference integrity (implementation in this PR): SQLite configuration inserts and credential deletes use complementary conditional writes against the shared database; add CI evidence for concurrent create/delete behavior. Explicit sharing remains supported. In-memory stores and direct SQL are outside this production guarantee.
 - [ ] Ensure configuration deletion/update invalidates provider clients safely; credential deletion must remain blocked while any configuration references it.
 - [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
 - [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
