@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -258,4 +257,3 @@ func envOrDefault(name, fallback string) string {
 	return fallback
 }
 
-var _ = fmt.Sprintf
