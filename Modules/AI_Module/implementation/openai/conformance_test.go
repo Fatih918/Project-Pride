@@ -10,7 +10,7 @@ import (
 )
 
 func TestGenerationV1ProviderConformance(t *testing.T) {
-	conformance.RunTextGenerate(t, "openai", "gpt-conformance-model", func(t *testing.T) provider.Provider {
+	conformance.RunTextGenerate(t, "openai", "gpt-test-model", func(t *testing.T) provider.Provider {
 		t.Helper()
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
