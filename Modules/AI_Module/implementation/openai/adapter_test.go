@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
+	"pride-ai-module/configuration"
 	"pride-ai-module/contracts/execution"
 	"pride-ai-module/implementation"
 	"pride-ai-module/provider"
@@ -326,5 +327,48 @@ func TestAdapterExecuteRespectsCancelledContext(t *testing.T) {
 			"error = %v, want context.Canceled",
 			err,
 		)
+	}
+}
+
+
+func TestNewAdapterWithFactoryResolvesProvider(t *testing.T) {
+	output := wrapperspb.String("factory output")
+	testProvider := &testProvider{output: output}
+	factoryCalls := 0
+	adapter, err := NewAdapterWithFactory(func(ctx context.Context, executionContext execution.AIExecutionContext) (provider.Provider, error) {
+		factoryCalls++
+		if ctx == nil {
+			t.Fatal("factory context is nil")
+		}
+		if executionContext.Configuration.Ref != "selected-openai" {
+			t.Fatalf("configuration ref = %q", executionContext.Configuration.Ref)
+		}
+		return testProvider, nil
+	})
+	if err != nil {
+		t.Fatalf("NewAdapterWithFactory: %v", err)
+	}
+
+	result, err := adapter.Execute(context.Background(), execution.AIExecutionRequest{
+		RequestID: "factory-request",
+		Capability: "text.generate",
+	}, execution.AIExecutionContext{
+		Configuration: configuration.AIConfiguration{Ref: "selected-openai"},
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if factoryCalls != 1 {
+		t.Fatalf("factory calls = %d, want 1", factoryCalls)
+	}
+	if result.Output == nil {
+		t.Fatal("expected normalized output")
+	}
+}
+
+func TestNewAdapterWithFactoryRejectsNilFactory(t *testing.T) {
+	adapter, err := NewAdapterWithFactory(nil)
+	if err == nil || adapter != nil {
+		t.Fatalf("adapter=%v error=%v; want nil adapter and error", adapter, err)
 	}
 }
