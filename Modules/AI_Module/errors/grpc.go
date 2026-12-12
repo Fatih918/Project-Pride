@@ -34,7 +34,7 @@ func GRPCStatus(err error) error {
 	}
 
 	if len(prideErr.Metadata) > 0 {
-		metadata, err := structpb.NewStruct(prideErr.Metadata)
+		metadata, err := structpb.NewStruct(sanitizePublicMetadata(prideErr.Metadata))
 		if err == nil {
 			detail.Metadata = metadata
 		}
