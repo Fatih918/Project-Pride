@@ -205,7 +205,7 @@ Architecture invariants:
 - [x] Verify active selection survives restart (PR #243); behavior after a selected configuration is disabled, deleted, or invalid remains open.
 - [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
 - [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
-- [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR pending).
+- [ ] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; CI pending).
 - [ ] Define credential ownership, sharing, deletion, garbage-collection, and rotation semantics; configuration and credential resources remain independent today.
 - [ ] Ensure configuration deletion/update invalidates provider clients and credentials safely.
 - [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
