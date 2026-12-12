@@ -66,7 +66,7 @@ func TestCredentialRotationRejectsStaleReferenceWithoutChangingConfiguration(t *
 	config := AIConfiguration{Ref: "config", Name: "provider", Type: "remote", ImplementationRef: "test", CredentialRef: oldRef}
 	if err := store.Create(ctx, config); err != nil { t.Fatal(err) }
 
-	rotation := NewCredentialRotationService(store, credentials, nil)
+	rotation := NewCredentialRotationService(store, credentials, &rotationInvalidator{})
 	_, err = rotation.Rotate(ctx, config.Ref, "stale-ref", []byte("new-secret"))
 	if !errors.Is(err, ErrCredentialReferenceConflict) {
 		t.Fatalf("Rotate error = %v, want ErrCredentialReferenceConflict", err)
