@@ -369,3 +369,27 @@ The standalone AI Module executable now uses a persistent, Gemini-backed runtime
 - [ ] Record live Gemini API evidence only when the opt-in test is actually run with a valid user-supplied key.
 
 This composition is not a production-readiness declaration. Both SDK-to-Module and Host-to-SDK process boundaries now use authenticated mTLS in production mode; Host-owned certificate provisioning and rotation remain open. The deterministic SDK path uses a fake provider and does not establish a live Gemini API request; live execution remains unverified.
+
+
+## 10. Configuration deletion cache lifecycle follow-up
+
+PR #279 adds a service-level configuration deletion operation that requires a
+provider cache invalidator. The operation verifies the target configuration,
+invalidates registered implementation caches, and only then deletes the
+configuration. Invalidation failure leaves the configuration intact; a later
+storage deletion failure after successful invalidation is safe because clients
+can be recreated. Credential records remain independent and are not deleted.
+
+The resolver invalidates every registered implementation that advertises the
+cache invalidation contract and aggregates failures rather than stopping after
+the first provider. Unit tests cover all-provider invalidation, aggregated
+errors, fail-closed service deletion, missing configuration, and invalidation
+failure. These are implementation changes under review; do not mark the
+lifecycle gate complete until PR CI passes.
+
+Important boundary: direct low-level `ConfigurationStore.Delete` calls do not
+perform cache invalidation. Runtime management callers must use
+`ConfigurationService.Delete(ctx, ref, resolver)`. The current standalone
+executable has no public configuration-management RPC, so this PR establishes
+the service-level operation and contract; it does not claim that an external
+management API or UI is already wired.
