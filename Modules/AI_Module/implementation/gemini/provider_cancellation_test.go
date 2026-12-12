@@ -31,9 +31,10 @@ func TestRealProviderPropagatesInFlightCancellation(t *testing.T) {
 	p := &RealProvider{client: generator, model: "conformance-model"}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	request := newTextGenerateRequest(t, "cancel during generation")
 	result := make(chan error, 1)
 	go func() {
-		_, err := p.Execute(ctx, newTextGenerateRequest(t, "cancel during generation"))
+		_, err := p.Execute(ctx, request)
 		result <- err
 	}()
 
@@ -61,10 +62,11 @@ func TestRealProviderPropagatesInFlightDeadline(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
+	request := newTextGenerateRequest(t, "deadline during generation")
 
 	result := make(chan error, 1)
 	go func() {
-		_, err := p.Execute(ctx, newTextGenerateRequest(t, "deadline during generation"))
+		_, err := p.Execute(ctx, request)
 		result <- err
 	}()
 
