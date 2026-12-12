@@ -8,6 +8,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/contracts/execution"
+	"pride-ai-module/implementation/adaptererrors"
 	"pride-ai-module/provider"
 )
 
@@ -50,7 +51,7 @@ func (a *Adapter) Execute(
 		return execution.AIExecutionResult{}, fmt.Errorf("local adapter context must not be nil")
 	}
 	if err := ctx.Err(); err != nil {
-		return execution.AIExecutionResult{}, err
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "Ollama", request.RequestID)
 	}
 
 	p := a.provider
@@ -58,11 +59,15 @@ func (a *Adapter) Execute(
 		var err error
 		p, err = a.providerFactory(ctx, executionContext)
 		if err != nil {
-			return execution.AIExecutionResult{}, fmt.Errorf("local provider resolution failed: %w", err)
+			return execution.AIExecutionResult{}, adaptererrors.Resolution(err, "Ollama", request.RequestID)
 		}
 	}
 	if p == nil {
-		return execution.AIExecutionResult{}, fmt.Errorf("local adapter provider must not be nil")
+		return execution.AIExecutionResult{}, adaptererrors.Resolution(
+			fmt.Errorf("local adapter provider must not be nil"),
+			"Ollama",
+			request.RequestID,
+		)
 	}
 
 	providerResponse, err := p.Execute(ctx, provider.Request{
@@ -71,12 +76,12 @@ func (a *Adapter) Execute(
 		Metadata:   request.Metadata,
 	})
 	if err != nil {
-		return execution.AIExecutionResult{}, fmt.Errorf("local provider execution failed: %w", err)
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "Ollama", request.RequestID)
 	}
 
 	output, err := normalizeOutput(providerResponse.Output)
 	if err != nil {
-		return execution.AIExecutionResult{}, fmt.Errorf("local adapter output normalization failed: %w", err)
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "Ollama", request.RequestID)
 	}
 
 	return execution.AIExecutionResult{

@@ -1,9 +1,11 @@
 # AI Capability Support Matrix
 
-**Reviewed:** 2026-12-08  
+**Reviewed:** 2026-12-12  
 **Scope:** Stable AI Capability Specification v3.1.0, AI SDK Protobuf contract, and inspected AI Module provider implementations.
 
 This matrix separates a capability being specified from an operation being represented in the wire protocol and from a provider being proven to execute it.
+
+The shared adapter error-normalization layer is being introduced for Gemini, Ollama, and OpenAI. This is adapter-boundary evidence only; it does not yet establish equivalent provider-level invalid-input/unsupported-capability mapping or complete Generation v1 conformance.
 
 ## Status definitions
 

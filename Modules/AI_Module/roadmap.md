@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-12  
-> **Status:** PR #259 merged; concrete OpenAI Responses API provider and deterministic public SDK Server → AI Module → OpenAI E2E are merged (PR-head CI #63 and merge CI #64 passed). No live OpenAI API call was run. Ollama live acceptance also passed locally with `qwen3:1.7b` (110.48 seconds, 122 generated characters). Live Gemini verification and shared provider conformance remain open.  
+> **Status:** PR #259 and documentation reconciliation PR #260 are merged. Gemini, Ollama, and OpenAI adapters now use a shared PRIDE error-normalization layer on this branch; adapter-level tests assert standardized error codes, request IDs, and wrapped causes. This is only an adapter-boundary foundation: provider-specific invalid-input/unsupported-capability classification and full Generation v1 conformance remain open. Ollama live acceptance passed locally with `qwen3:1.7b`; no live OpenAI API call was run and Gemini live verification remains open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -240,7 +240,7 @@ Architecture invariants:
 - [x] Replace the integration-echo executable composition with the Gemini-backed runtime composition (PR #243).
 - [x] Build a composition root wiring persistent configuration, encrypted credentials/key source, durable selection, Gemini provider factory/cache, implementation resolver, execution, gRPC transport, and lifecycle (PR #243).
 - [x] Register Gemini and Ollama implementations; unsupported selected implementations fail closed (PR #255 merged).
-- [x] Register the OpenAI implementation through a configuration-resolved provider factory (this branch).
+- [x] Register the OpenAI implementation through a configuration-resolved provider factory (PR #259 merged).
 - [x] Bootstrap initial Gemini configuration from environment variables only when no active configuration exists; persist configuration and encrypted credentials (PR #243).
 - [x] Default the Module listener to loopback; authenticated transport remains a separate requirement (PR #243).
 - [x] Validate key/configuration bootstrap and fail closed for unsupported active implementations (PR #243).
@@ -259,7 +259,7 @@ Architecture invariants:
 - [ ] Validate capability-specific `Any` type URLs and payload semantics, not only that `Any` is non-nil.
 - [ ] Define shared conformance fixtures for text generation (and each later capability).
 - [ ] Verify output normalization and metadata rules.
-- [ ] Verify error-code normalization across providers.
+- [x] Add a shared adapter-boundary error normalizer for Gemini, Ollama, and OpenAI; verify standardized error category, request ID, and cause preservation with adapter tests (this branch). Provider-level invalid-input and unsupported-capability classification remains open.
 - [ ] Verify cancellation, timeout, retry policy, rate limits, and resource cleanup.
 - [ ] Verify user-selected configuration is honored and no hidden fallback occurs.
 - [ ] Verify credentials never cross the public AI SDK boundary.
@@ -337,7 +337,7 @@ Do not mark a row supported until its required evidence exists.
 9. **Completed — deterministic Ollama public SDK E2E (PR #256 merged; CI #53 passed):** the authenticated SDK path reaches the concrete provider against a deterministic HTTP runtime.
 10. **Completed — live Ollama acceptance (PR #257 merged; CI #56 passed):** local `qwen3:1.7b` executed through the public SDK → AI Module → Ollama path; local run passed in 110.48s and returned 122 characters with provider/model metadata verified.
 11. **Completed — OpenAI concrete provider (PR #259 merged; PR-head CI #63 and merge CI #64 passed):** concrete Responses API `text.generate` provider, explicit configuration bootstrap, bounded HTTP handling, and deterministic public SDK Server → AI Module → local HTTP test runtime E2E. Live API acceptance remains opt-in and unrun.
-12. **Next — shared provider conformance and error normalization:** define reusable Generation v1 fixtures and verify equivalent input validation, output semantics, metadata, standardized errors, cancellation, and cleanup across Gemini, Ollama, and OpenAI.
+12. **In progress — shared provider conformance:** the shared adapter-boundary error normalizer is implemented on this branch. Next, define reusable Generation v1 fixtures and verify equivalent input validation, output semantics, provider metadata, provider-specific standardized errors, cancellation, and cleanup across Gemini, Ollama, and OpenAI.
 13. **Gemini live verification:** run opt-in live acceptance only with a valid externally supplied credential; do not require paid OpenAI usage.
 14. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
