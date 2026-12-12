@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestSQLiteStoreSupportsConcurrentReads(t *testing.T) {
@@ -98,7 +99,6 @@ func TestSQLiteStoreSupportsConcurrentReads(t *testing.T) {
 		t.Errorf("concurrent SQLite read failed: %v", err)
 	}
 }
-
 
 func TestSQLiteStoreWaitsForWriteLockAcrossInstances(t *testing.T) {
 	ctx := context.Background()
