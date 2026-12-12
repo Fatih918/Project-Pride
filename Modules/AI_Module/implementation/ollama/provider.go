@@ -135,11 +135,7 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 		return provider.Response{}, fmt.Errorf("Ollama response exceeds %d bytes", maxResponseBytes)
 	}
 	if httpResponse.StatusCode < http.StatusOK || httpResponse.StatusCode >= http.StatusMultipleChoices {
-		var errorResponse generateResponse
-		if json.Unmarshal(body, &errorResponse) == nil && errorResponse.Error != "" {
-			return provider.Response{}, fmt.Errorf("Ollama returned HTTP status %d: %s", httpResponse.StatusCode, errorResponse.Error)
-		}
-		return provider.Response{}, fmt.Errorf("Ollama returned HTTP status %d", httpResponse.StatusCode)
+		return provider.Response{}, normalizeHTTPError(httpResponse.StatusCode, body)
 	}
 
 	var decoded generateResponse
@@ -233,3 +229,30 @@ func NewRealProviderFactory() local.ProviderFactory {
 }
 
 var _ provider.Provider = (*RealProvider)(nil)
+
+
+func normalizeHTTPError(status int, body []byte) error {
+	var errorResponse generateResponse
+	_ = json.Unmarshal(body, &errorResponse)
+	cause := fmt.Errorf("Ollama API returned HTTP %d: %s", status, errorResponse.Error)
+
+	switch status {
+	case http.StatusUnauthorized:
+		return prideerrors.New(prideerrors.CodeAuthenticationError, "Ollama authentication failed").WithCause(cause)
+	case http.StatusForbidden:
+		return prideerrors.New(prideerrors.CodePermissionError, "Ollama permission denied").WithCause(cause)
+	case http.StatusTooManyRequests:
+		return prideerrors.New(prideerrors.CodeRateLimit, "Ollama rate limit exceeded").WithCause(cause)
+	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
+		return prideerrors.New(prideerrors.CodeTimeoutError, "Ollama request timed out").WithCause(cause)
+	case http.StatusNotFound:
+		return prideerrors.New(prideerrors.CodeConfigurationError, "Ollama model or API endpoint was not found").WithCause(cause)
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return prideerrors.New(prideerrors.CodeInvalidRequest, "Ollama rejected the generation request").WithCause(cause)
+	default:
+		if status >= http.StatusInternalServerError {
+			return prideerrors.New(prideerrors.CodeConnectionError, "Ollama service is temporarily unavailable").WithCause(cause)
+		}
+		return prideerrors.New(prideerrors.CodeRuntimeError, "Ollama request failed").WithCause(cause)
+	}
+}
