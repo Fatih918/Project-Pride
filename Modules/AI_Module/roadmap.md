@@ -170,7 +170,7 @@ Architecture invariants:
 #### M1.2 OpenAI provider
 
 - [x] Implement a concrete OpenAI `provider.Provider` using the Responses API and bounded standard-library HTTP client (PR #259 merged).
-- [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (this branch).
+- [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (PR #259 merged).
 - [x] Map Generation v1 `TextGenerateInput/Output` to Responses API input and output text (this branch).
 - [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (this branch).
 - [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (this branch).
