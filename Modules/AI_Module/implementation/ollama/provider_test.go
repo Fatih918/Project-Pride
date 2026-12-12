@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 	"strings"
 
 	"google.golang.org/protobuf/types/known/anypb"
@@ -123,9 +124,9 @@ func TestRealProviderPropagatesCancellation(t *testing.T) {
 		case <-releaseHandler:
 		}
 	}))
-	// Release the handler before closing the server if an assertion fails.
-	defer close(releaseHandler)
 	defer server.Close()
+	// Release the handler before server.Close if an assertion fails.
+	defer close(releaseHandler)
 	p := providerForServer(t, server, "qwen3:1.7b")
 
 	ctx, cancel := context.WithCancel(context.Background())
