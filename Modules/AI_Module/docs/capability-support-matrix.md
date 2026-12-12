@@ -5,7 +5,7 @@
 
 This matrix separates a capability being specified from an operation being represented in the wire protocol and from a provider being proven to execute it.
 
-The shared adapter error-normalization layer is being introduced for Gemini, Ollama, and OpenAI. This is adapter-boundary evidence only; it does not yet establish equivalent provider-level invalid-input/unsupported-capability mapping or complete Generation v1 conformance.
+The shared adapter error-normalization layer for Gemini, Ollama, and OpenAI is merged in PR #261 (merge CI passed). This is adapter-boundary evidence only; it does not yet establish equivalent provider-level invalid-input/unsupported-capability mapping or complete Generation v1 conformance.
 
 ## Status definitions
 
