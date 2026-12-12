@@ -98,3 +98,89 @@ func TestSQLiteStoreSupportsConcurrentReads(t *testing.T) {
 		t.Errorf("concurrent SQLite read failed: %v", err)
 	}
 }
+
+
+func TestSQLiteStoreWaitsForWriteLockAcrossInstances(t *testing.T) {
+	ctx := context.Background()
+	dsn := filepath.Join(t.TempDir(), "cross-instance-lock.db")
+
+	first, err := NewSQLiteStore(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open first store: %v", err)
+	}
+	defer first.Close()
+
+	second, err := NewSQLiteStore(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open second store: %v", err)
+	}
+	defer second.Close()
+
+	tx, err := first.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin first transaction: %v", err)
+	}
+	defer tx.Rollback()
+
+	_, err = tx.ExecContext(ctx, `
+	INSERT INTO ai_configurations (
+		ref, name, type, implementation_ref, connection_parameters, credential_ref, enabled
+	) VALUES (?, ?, ?, ?, ?, ?, ?);
+	`, "config_lock_holder", "lock holder", "test", "test.concurrent", []byte("{}"), nil, 0)
+	if err != nil {
+		t.Fatalf("acquire write lock: %v", err)
+	}
+
+	started := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		close(started)
+		result <- second.Create(ctx, AIConfiguration{
+			Ref:               "config_waiting_writer",
+			Name:              "waiting writer",
+			Type:              "test",
+			ImplementationRef: "test.concurrent",
+		})
+	}()
+	<-started
+
+	// Keep the first transaction open long enough for the second instance to
+	// encounter the lock, then release it well inside the configured timeout.
+	time.Sleep(150 * time.Millisecond)
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("release first write transaction: %v", err)
+	}
+
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("second instance Create() should wait for the lock: %v", err)
+		}
+	case <-time.After(6 * time.Second):
+		t.Fatal("second instance Create() did not finish within the busy-timeout bound")
+	}
+
+	created, err := first.GetByRef(ctx, "config_waiting_writer")
+	if err != nil {
+		t.Fatalf("read configuration created by second instance: %v", err)
+	}
+	if created.Ref != "config_waiting_writer" {
+		t.Fatalf("created ref = %q, want config_waiting_writer", created.Ref)
+	}
+}
+
+func TestWithBusyTimeoutPreservesExistingQuery(t *testing.T) {
+	got := withBusyTimeout("file:config.db?mode=rwc", 5000)
+	want := "file:config.db?mode=rwc&_pragma=busy_timeout(5000)"
+	if got != want {
+		t.Fatalf("withBusyTimeout() = %q, want %q", got, want)
+	}
+}
+
+func TestWithBusyTimeoutAddsQueryToPlainPath(t *testing.T) {
+	got := withBusyTimeout("config.db", 5000)
+	want := "config.db?_pragma=busy_timeout(5000)"
+	if got != want {
+		t.Fatalf("withBusyTimeout() = %q, want %q", got, want)
+	}
+}
