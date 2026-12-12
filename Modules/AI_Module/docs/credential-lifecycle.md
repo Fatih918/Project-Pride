@@ -27,9 +27,11 @@ These guarantees apply to the production SQLite stores sharing the same database
 
 ## Explicitly unresolved policy
 
-The current model does not define exclusive credential ownership, garbage collection, credential rotation across configurations, or provider-cache invalidation.
+The current model does not define exclusive credential ownership, garbage collection, or rotation across multiple configurations as one coordinated operation.
 
-Credential rotation should create a new credential reference and explicitly move the intended configuration(s) to it. The old reference should remain available while any configuration still uses it. In-place `Update` of a shared reference must be treated as an explicit shared-secret replacement, not as ordinary single-configuration rotation. The public API and authorization policy for that operation remain to be designed.
+The configuration package now provides a scoped rotation operation. It creates a new credential reference, then uses compare-and-swap to move exactly one configuration from its expected old reference to the new reference. A stale expected reference is rejected. The old credential is deliberately retained because other configurations may still share it. The operation requires a provider-client invalidator; invalidation occurs only after the reference replacement succeeds. If invalidation fails, the new credential is retained because the configuration already references it, and the error is returned to the caller. The caller must reconcile/retry invalidation before treating rotation as fully operational.
+
+This is not a distributed transaction across credential storage, configuration storage, and provider clients. A process crash after creating the new credential but before replacing the configuration can leave an orphan credential. A crash after replacement but before invalidation can leave old provider clients cached until process restart or explicit invalidation. Durable recovery and a transactional outbox/reconciliation mechanism remain open. In-place `credential.Service.Update(ref, secret)` remains a shared-secret replacement, not isolated single-configuration rotation.
 
 The compensation step spans credential creation and configuration persistence and is not a distributed transaction. A process crash between those steps can still leave an orphan credential; durable recovery for that failure window remains future work.
 
