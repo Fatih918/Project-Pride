@@ -3,6 +3,7 @@ package gemini
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	prideerrors "pride-ai-module/errors"
@@ -49,7 +50,7 @@ func TestNormalizeProviderErrorHTTPStatusParity(t *testing.T) {
 		{504, prideerrors.CodeTimeoutError},
 	}
 	for _, test := range tests {
-		t.Run(string(rune(test.status)), func(t *testing.T) {
+		t.Run(strconv.Itoa(test.status), func(t *testing.T) {
 			original := genai.APIError{Code: test.status, Status: "TEST_STATUS", Message: "provider failure"}
 			err := normalizeProviderError(original)
 			var prideErr *prideerrors.Error
