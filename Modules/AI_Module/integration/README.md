@@ -12,4 +12,39 @@ The test builds and starts the actual AI SDK server executable, starts an AI Mod
 
 The Gemini adapter and provider-resolution/cache path are real. The provider returned by the test factory is deterministic and fake, so CI does not need a Gemini API key or network access to Google's API. This proves the SDK server → Module transport → configuration selection → Gemini adapter → provider contract path; it does **not** prove a live Gemini API request or production transport security.
 
-The test creates a short-lived test CA and distinct server/client certificates, then verifies the actual SDK Server → AI Module connection using mutual TLS. The SDK Server's own inbound test client remains loopback plaintext because SDK ingress authentication is a separate, not-yet-implemented boundary. The test reserves loopback ports dynamically and shuts down both server processes during cleanup.
+The test creates a short-lived test CA and distinct server/client certificates, then verifies both authenticated boundaries: Host test client → SDK Server and SDK Server → AI Module. Both use TLS 1.3 mutual TLS with exact SPIFFE URI SAN authorization. The test reserves loopback ports dynamically and shuts down both server processes during cleanup.
+
+
+## Live Ollama acceptance
+
+The live Ollama test exercises the authenticated public SDK Server → AI Module → Ollama path against an actual local Ollama daemon and installed model. It is opt-in and is skipped during normal `go test ./...` runs.
+
+Requirements:
+
+- Ollama is running and reachable on a loopback address.
+- The model configured for the test is already installed.
+- Go is available to build the AI SDK Server subprocess.
+- Run the command from the `Modules/AI_Module` Go module root.
+
+PowerShell:
+
+```powershell
+$env:PRIDE_AI_RUN_LIVE_OLLAMA_E2E = "1"
+$env:PRIDE_AI_LIVE_OLLAMA_MODEL = "qwen3:1.7b"
+# Optional; defaults to http://127.0.0.1:11434
+$env:PRIDE_AI_LIVE_OLLAMA_ENDPOINT = "http://127.0.0.1:11434"
+
+go test ./integration -run '^TestSDKServerToAIModuleLiveOllamaE2E$' -count=1 -v
+```
+
+Before execution, the test checks `GET /api/tags` and fails with an explicit `ollama pull` instruction if the configured model is missing. It then sends one short `text.generate` request through the public SDK, verifies non-empty generated text, and checks provider/model metadata.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PRIDE_AI_RUN_LIVE_OLLAMA_E2E` | unset | Must be exactly `1` to enable the live test |
+| `PRIDE_AI_LIVE_OLLAMA_MODEL` | `qwen3:1.7b` | Installed Ollama model tag |
+| `PRIDE_AI_LIVE_OLLAMA_ENDPOINT` | `http://127.0.0.1:11434` | Local Ollama endpoint |
+
+The test has a three-minute end-to-end deadline to accommodate CPU inference on lower-powered machines. It does not download models, modify the user's Ollama configuration, or require a Gemini credential. The test uses ephemeral test certificates and in-memory AI configuration; it does not alter the persistent AI Module database.
+
+A passing result proves a real local Ollama inference request traversed the public SDK Server and AI Module. It does not prove provider support for capabilities other than `text.generate`, production Host certificate provisioning, or live Gemini/OpenAI behavior.
