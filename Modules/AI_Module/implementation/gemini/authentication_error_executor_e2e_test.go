@@ -26,9 +26,10 @@ func TestGeminiAuthenticationFailureThroughExecutor(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	databasePath := filepath.Join(t.TempDir(), "ai-module.db")
 	configurationStore, err := configuration.NewSQLiteStore(
 		ctx,
-		filepath.Join(t.TempDir(), "configuration.db"),
+		databasePath,
 	)
 	if err != nil {
 		t.Fatalf("create SQLite configuration store: %v", err)
@@ -41,7 +42,7 @@ func TestGeminiAuthenticationFailureThroughExecutor(t *testing.T) {
 
 	encryptedCredentialStore, credentialDB, err := credential.NewSQLiteEncryptedStore(
 		ctx,
-		filepath.Join(t.TempDir(), "credentials.db"),
+		databasePath,
 		fullE2EKeySource{},
 	)
 	if err != nil {
