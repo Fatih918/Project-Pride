@@ -16,6 +16,7 @@ import (
 	"pride-ai-module/implementation"
 	"pride-ai-module/implementation/gemini"
 	"pride-ai-module/implementation/local"
+	"pride-ai-module/implementation/openai"
 	"pride-ai-module/implementation/ollama"
 	"pride-ai-module/selection"
 	"pride-ai-module/server"
@@ -26,6 +27,7 @@ const (
 	defaultServerAddress = "127.0.0.1:50052"
 	defaultDatabasePath  = "pride-ai-module.db"
 	geminiImplementation = "gemini"
+	openaiImplementation = "openai"
 )
 
 func main() {
@@ -83,13 +85,14 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("resolve active AI configuration: %w", err)
 	}
-	if activeConfiguration.ImplementationRef != geminiImplementation && activeConfiguration.ImplementationRef != "ollama" {
+	if activeConfiguration.ImplementationRef != geminiImplementation && activeConfiguration.ImplementationRef != "ollama" && activeConfiguration.ImplementationRef != openaiImplementation {
 		return fmt.Errorf(
-			"active AI configuration %q uses unsupported implementation %q; supported implementations are %q and %q",
+			"active AI configuration %q uses unsupported implementation %q; supported implementations are %q, %q, and %q",
 			activeConfiguration.Ref,
 			activeConfiguration.ImplementationRef,
 			geminiImplementation,
 			"ollama",
+			openaiImplementation,
 		)
 	}
 
@@ -114,6 +117,14 @@ func run() error {
 	}
 	if err := resolver.Register("ollama", ollamaAdapter); err != nil {
 		return fmt.Errorf("register Ollama implementation: %w", err)
+	}
+
+	openaiAdapter, err := openai.NewAdapterWithFactory(openai.NewRealProviderFactory())
+	if err != nil {
+		return fmt.Errorf("create OpenAI adapter: %w", err)
+	}
+	if err := resolver.Register(openaiImplementation, openaiAdapter); err != nil {
+		return fmt.Errorf("register OpenAI implementation: %w", err)
 	}
 
 	credentialResolver := execution.NewCredentialServiceResolver(credentialService)
@@ -182,7 +193,7 @@ func ensureInitialAIConfiguration(
 		defer clear(apiKey)
 		if len(apiKey) == 0 {
 			return fmt.Errorf(
-				"no active AI configuration exists; set GEMINI_API_KEY and PRIDE_AI_GEMINI_MODEL, or select PRIDE_AI_IMPLEMENTATION=ollama",
+				"no active AI configuration exists; set GEMINI_API_KEY and PRIDE_AI_GEMINI_MODEL, set PRIDE_AI_IMPLEMENTATION=openai with OPENAI_API_KEY and PRIDE_AI_OPENAI_MODEL, or select PRIDE_AI_IMPLEMENTATION=ollama",
 			)
 		}
 		model := os.Getenv("PRIDE_AI_GEMINI_MODEL")
@@ -202,6 +213,35 @@ func ensureInitialAIConfiguration(
 			return fmt.Errorf("select initial Gemini configuration: %w", err)
 		}
 		log.Printf("created initial Gemini configuration %s", created.Ref)
+		return nil
+
+	case openaiImplementation:
+		apiKey := []byte(os.Getenv("OPENAI_API_KEY"))
+		defer clear(apiKey)
+		if len(apiKey) == 0 {
+			return fmt.Errorf("OPENAI_API_KEY must be set when bootstrapping an OpenAI configuration")
+		}
+		model := os.Getenv("PRIDE_AI_OPENAI_MODEL")
+		if model == "" {
+			return fmt.Errorf("PRIDE_AI_OPENAI_MODEL must be set for OpenAI first-run bootstrap")
+		}
+		parameters := map[string]any{openai.ConnectionParameterModel: model}
+		if endpoint := os.Getenv("PRIDE_AI_OPENAI_ENDPOINT"); endpoint != "" {
+			parameters[openai.ConnectionParameterEndpoint] = endpoint
+		}
+		created, err := service.Create(ctx, configuration.CreateConfigurationRequest{
+			Name: "OpenAI", Type: "remote", ImplementationRef: openaiImplementation,
+			ConnectionParameters: parameters,
+			Secret: apiKey,
+		})
+		if err != nil {
+			return fmt.Errorf("create initial OpenAI configuration: %w", err)
+		}
+		if err := configurations.Select(ctx, created.Ref); err != nil {
+			_ = credentials.Delete(context.Background(), created.CredentialRef)
+			return fmt.Errorf("select initial OpenAI configuration: %w", err)
+		}
+		log.Printf("created initial OpenAI configuration %s", created.Ref)
 		return nil
 
 	case "ollama":
@@ -227,7 +267,7 @@ func ensureInitialAIConfiguration(
 		return nil
 
 	default:
-		return fmt.Errorf("unsupported PRIDE_AI_IMPLEMENTATION %q; supported values are %q and %q", implementationRef, geminiImplementation, "ollama")
+		return fmt.Errorf("unsupported PRIDE_AI_IMPLEMENTATION %q; supported values are %q, %q, and %q", implementationRef, geminiImplementation, "ollama", openaiImplementation)
 	}
 }
 

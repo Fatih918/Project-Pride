@@ -169,13 +169,13 @@ Architecture invariants:
 
 #### M1.2 OpenAI provider
 
-- [ ] Implement a concrete OpenAI `provider.Provider` using an appropriate maintained API client or a bounded HTTP client.
-- [ ] Define endpoint, model, authentication, and optional connection parameters in the AI Configuration boundary.
-- [ ] Map the baseline capability request and response to the canonical PRIDE capability messages.
-- [ ] Normalize authentication, authorization, rate-limit, timeout, unavailable, malformed-response, and provider errors.
-- [ ] Implement client lifecycle/cache behavior consistent with the shared provider lifecycle contract.
-- [ ] Add unit tests with HTTP/API fakes and an opt-in live API integration test.
-- [ ] Verify end-to-end execution through AI SDK and AI Module.
+- [x] Implement a concrete OpenAI `provider.Provider` using the Responses API and bounded standard-library HTTP client (this branch).
+- [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (this branch).
+- [x] Map Generation v1 `TextGenerateInput/Output` to Responses API input and output text (this branch).
+- [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (this branch).
+- [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (this branch).
+- [x] Add unit tests with HTTP fakes and an opt-in live API test (this branch; live test not run and may incur API charges).
+- [x] Verify end-to-end execution through public AI SDK Server → AI Module → concrete provider using a deterministic HTTP test runtime (this branch; CI pending).
 
 #### M1.3 Local runtime provider — Ollama baseline
 
@@ -240,6 +240,7 @@ Architecture invariants:
 - [x] Replace the integration-echo executable composition with the Gemini-backed runtime composition (PR #243).
 - [x] Build a composition root wiring persistent configuration, encrypted credentials/key source, durable selection, Gemini provider factory/cache, implementation resolver, execution, gRPC transport, and lifecycle (PR #243).
 - [x] Register Gemini and Ollama implementations; unsupported selected implementations fail closed (PR #255 merged).
+- [x] Register the OpenAI implementation through a configuration-resolved provider factory (this branch).
 - [x] Bootstrap initial Gemini configuration from environment variables only when no active configuration exists; persist configuration and encrypted credentials (PR #243).
 - [x] Default the Module listener to loopback; authenticated transport remains a separate requirement (PR #243).
 - [x] Validate key/configuration bootstrap and fail closed for unsupported active implementations (PR #243).
