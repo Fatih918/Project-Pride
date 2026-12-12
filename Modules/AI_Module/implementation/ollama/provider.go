@@ -45,7 +45,10 @@ type generateResponse struct {
 	Error    string `json:"error"`
 }
 
-func NewRealProvider(ctx context.Context, executionContext execution.AIExecutionContext) (*RealProvider, error) {
+func NewRealProvider(
+	ctx context.Context,
+	executionContext execution.AIExecutionContext,
+) (*RealProvider, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("Ollama provider context must not be nil")
 	}
@@ -68,9 +71,9 @@ func NewRealProvider(ctx context.Context, executionContext execution.AIExecution
 		return nil, err
 	}
 	return &RealProvider{
-		client: ollamaHTTPClient,
+		client:   ollamaHTTPClient,
 		endpoint: strings.TrimRight(endpoint, "/") + "/api/generate",
-		model: model,
+		model:    model,
 	}, nil
 }
 
@@ -105,7 +108,9 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 	if err != nil {
 		return provider.Response{}, err
 	}
-	payload, err := json.Marshal(generateRequest{Model: p.model, Prompt: input.Prompt, Stream: false})
+	payload, err := json.Marshal(generateRequest{
+		Model: p.model, Prompt: input.Prompt, Stream: false,
+	})
 	if err != nil {
 		return provider.Response{}, fmt.Errorf("encode Ollama request: %w", err)
 	}
@@ -115,11 +120,13 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	httpRequest.Header.Set("Accept", "application/json")
+
 	httpResponse, err := p.client.Do(httpRequest)
 	if err != nil {
 		return provider.Response{}, fmt.Errorf("Ollama request failed: %w", err)
 	}
 	defer httpResponse.Body.Close()
+
 	body, err := io.ReadAll(io.LimitReader(httpResponse.Body, maxResponseBytes+1))
 	if err != nil {
 		return provider.Response{}, fmt.Errorf("read Ollama response: %w", err)
@@ -134,6 +141,7 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 		}
 		return provider.Response{}, fmt.Errorf("Ollama returned HTTP status %d", httpResponse.StatusCode)
 	}
+
 	var decoded generateResponse
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return provider.Response{}, fmt.Errorf("decode Ollama response: %w", err)
@@ -142,13 +150,14 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 		return provider.Response{}, fmt.Errorf("Ollama generation failed: %s", decoded.Error)
 	}
 	if strings.TrimSpace(decoded.Response) == "" {
-		return provider.Response{}, prideerrors.New(prideerrors.CodeRuntimeError, "Ollama returned empty generated text")
+		return provider.Response{}, fmt.Errorf("Ollama returned empty generated text")
 	}
+
 	return provider.Response{
 		Output: &aiv1.TextGenerateOutput{Text: decoded.Response},
 		Metadata: map[string]any{
 			"provider": "ollama",
-			"model": p.model,
+			"model":    p.model,
 		},
 	}, nil
 }
@@ -156,14 +165,23 @@ func (p *RealProvider) Execute(ctx context.Context, request provider.Request) (p
 func decodeTextGenerateInput(input any) (*aiv1.TextGenerateInput, error) {
 	value, ok := input.(*anypb.Any)
 	if !ok || value == nil {
-		return nil, prideerrors.New(prideerrors.CodeInvalidRequest, "Ollama text.generate input must be a non-nil protobuf Any")
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Ollama text.generate input must be a non-nil protobuf Any",
+		)
 	}
 	result := &aiv1.TextGenerateInput{}
 	if err := value.UnmarshalTo(result); err != nil {
-		return nil, prideerrors.New(prideerrors.CodeInvalidRequest, "Ollama text.generate input has an invalid protobuf type").WithCause(err)
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Ollama text.generate input has an invalid protobuf type",
+		).WithCause(err)
 	}
 	if strings.TrimSpace(result.Prompt) == "" {
-		return nil, prideerrors.New(prideerrors.CodeInvalidRequest, "Ollama text.generate prompt must not be empty")
+		return nil, prideerrors.New(
+			prideerrors.CodeInvalidRequest,
+			"Ollama text.generate prompt must not be empty",
+		)
 	}
 	return result, nil
 }
