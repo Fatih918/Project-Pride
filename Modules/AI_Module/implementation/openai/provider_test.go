@@ -132,6 +132,7 @@ func TestRealProviderNormalizesHTTPStatus(t *testing.T) {
 		{http.StatusTooManyRequests, prideerrors.CodeRateLimit},
 		{http.StatusRequestTimeout, prideerrors.CodeTimeoutError},
 		{http.StatusBadRequest, prideerrors.CodeInvalidRequest},
+		{http.StatusNotFound, prideerrors.CodeConfigurationError},
 		{http.StatusInternalServerError, prideerrors.CodeConnectionError},
 	}
 	for _, test := range tests {
