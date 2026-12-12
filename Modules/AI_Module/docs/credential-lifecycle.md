@@ -72,3 +72,19 @@ reconciliation of provider-cache state are not relevant to the persisted
 configuration row, because provider clients are process-local and disappear
 when the process exits. Rotation's separate crash windows across credential
 creation, reference replacement, and invalidation remain unresolved.
+
+
+## Public error metadata redaction
+
+The gRPC error boundary sanitizes metadata before serializing it into the
+public AIError detail. Sanitization recursively copies nested maps and
+collections, redacts values under sensitive field names (API keys, tokens,
+credentials, passwords, authorization, private keys, and cookies), and
+scrubs recognized secret formats or assignments embedded in string values.
+Ordinary operational metadata such as provider names and retryability flags is
+preserved. The input metadata tree is not mutated.
+
+This is a defense-in-depth boundary, not a general-purpose secret detector.
+Opaque secret values placed under innocuous field names and formats not
+recognized by the sanitizer cannot be reliably identified. Producers must
+never put credentials or raw provider response bodies into error metadata.
