@@ -2,8 +2,8 @@
 
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
-> **Last reviewed:** 2026-12-10  
-> **Status:** PR #254 merged public SDK Server → AI Module → provider deadline/cancellation conformance tests (CI passed). PR #255 merged the concrete Ollama `text.generate` HTTP provider, configuration-resolved Local adapter, first-run Ollama bootstrap, and runtime registration (AI SDK Protocol #51 passed). This branch adds public SDK Server → AI Module → Ollama E2E acceptance using an HTTP test runtime; live Ollama and Gemini verification remain separate opt-in gates.  
+> **Last reviewed:** 2026-12-12  
+> **Status:** PR #256 merged deterministic public SDK Server → AI Module → concrete Ollama provider E2E acceptance (AI SDK Protocol #53 passed). This branch adds an opt-in live acceptance test against an installed local Ollama daemon/model; live execution evidence is pending. Live Gemini verification remains a separate opt-in gate.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -18,14 +18,14 @@ The repository contains configuration and credential domains, selection, executi
 
 The principal gaps are:
 
-1. Only Gemini has a concrete external provider implementation in the inspected implementation tree.
-2. OpenAI and Local currently expose adapters that wrap an injected `provider.Provider`; concrete OpenAI and local-runtime providers were not found.
-3. The standalone AI Module executable now composes persistent SQLite configuration, encrypted credentials, durable selection, the real Gemini adapter, and bounded graceful shutdown. It remains Gemini-only. The SDK-to-Module transport uses mTLS and exact SPIFFE identity authorization; PR #247 adds mTLS and exact Host caller identity authorization on SDK ingress.
+1. Gemini and Ollama have concrete provider implementations for `text.generate`; OpenAI remains adapter-only, and additional capabilities/providers remain incomplete.
+2. The Ollama provider and Local adapter are registered in the standalone AI Module executable. A deterministic public SDK-to-Ollama E2E test is merged; live daemon/model acceptance is being added separately.
+3. The standalone AI Module executable composes persistent SQLite configuration, encrypted credentials, durable selection, Gemini and Ollama adapters, and bounded graceful shutdown. The SDK-to-Module transport uses mTLS and exact SPIFFE identity authorization; the SDK ingress also requires mTLS and exact Host caller identity authorization.
 4. The canonical editable Protobuf schema is now `sdks/ai/proto/ai_sdk.proto`; SDK and Module bindings are generated from it with CI drift detection.
 5. PR #244 added deterministic public SDK-server → Module → Gemini-adapter acceptance. PR #245 added TLS 1.3 mTLS and PR #246 added exact SDK service SPIFFE authorization. PR #247 adds mTLS and exact Host caller SPIFFE authorization on SDK ingress. Host-owned certificate provisioning/rotation remains open.
 6. The concrete Gemini runtime currently implements `text.generate`; the broader AI Capability specification defines a wider capability surface that has not been demonstrated by the current runtime implementation.
 7. Persistent configuration and encrypted credential stores are wired into the standalone executable; key provisioning, rotation, backup/restore, and operational recovery policy remain incomplete.
-8. Provider/runtime lifecycle, health/readiness, observability, and real end-to-end conformance need a production acceptance gate.
+8. Provider/runtime lifecycle, observability, live provider evidence, credential operations, and broader conformance still need production acceptance. gRPC health/readiness and bounded transport/shutdown foundations are implemented.
 
 **Do not integrate Core against assumptions that these gaps are already closed.**
 
@@ -42,7 +42,7 @@ The principal gaps are:
 | Provider abstraction | `provider.Provider`, provider request/response, resolver and client cache | Foundation exists; lifecycle/cache behavior must be generalized and verified for all concrete providers |
 | Gemini | Concrete `RealProvider` using Google GenAI SDK; `text.generate`; provider factory; cache-aware adapter; error handling; tests | Only concrete real provider implementation found |
 | OpenAI | `implementation/openai/Adapter` | Adapter only; tests use a fake `provider.Provider`; no concrete OpenAI API client implementation found |
-| Local | Configuration-resolved `implementation/local/Adapter` plus concrete Ollama provider on this branch | Ollama implements non-streaming `text.generate` through `/api/generate`; local endpoint is loopback-only, model is configuration-selected, and provider tests use `httptest`; public SDK-to-Ollama E2E remains open |
+| Local | Configuration-resolved `implementation/local/Adapter` plus concrete Ollama provider (PR #255 merged) | Ollama implements non-streaming `text.generate` through `/api/generate`; local endpoint is loopback-only and model is configuration-selected. Deterministic public SDK E2E is merged; real daemon/model acceptance remains pending |
 | AI Module gRPC | AI service server, transport mapper, error mapping, and transport/E2E-style tests | Transport foundation exists |
 | AI SDK | Separate Go module, `pride.ai.v1` Protobuf/gRPC contract, SDK server, downstream client adapter, and test client | SDK-to-Module E2E, mTLS, exact peer identity authorization, bounded graceful shutdown, and gRPC health/readiness are merged; transport ceilings are implemented on this branch |
 | Executable composition | `Modules/AI_Module/pride-ai-module/cmd/ai-module/main.go` | PR #243 composes SQLite configuration, encrypted credentials, durable selection, and the real Gemini adapter; only Gemini is registered and unsupported selections fail closed |
@@ -52,9 +52,9 @@ The principal gaps are:
 
 | Runtime target | Current evidence | Required next state |
 |---|---|---|
-| Gemini | Concrete provider implementation and opt-in live API tests | Production composition, capability conformance, credential/configuration lifecycle, real SDK-to-provider E2E evidence |
+| Gemini | Concrete provider implementation and opt-in live API tests | Production composition, capability conformance, credential/configuration lifecycle, and live SDK-to-provider E2E evidence |
 | OpenAI | Generic adapter and fake-provider tests | Concrete API provider, configuration validation, error mapping, lifecycle, and real opt-in integration test |
-| Ollama | Concrete HTTP provider on this branch | Verify provider unit tests/CI, add public SDK Server → AI Module → Ollama E2E acceptance, and run opt-in acceptance against an explicitly configured local Ollama model |
+| Ollama | Concrete HTTP provider, runtime registration, deterministic public SDK E2E (PR #256; CI #53 passed) | Run opt-in acceptance against an explicitly configured local Ollama daemon/model and record real inference evidence |
 | Other local runtimes | No concrete implementations found | Add through the stable provider contract when prioritized; do not claim support from the generic Local adapter alone |
 | Other remote providers | No concrete implementations found in the audited tree | Extend through provider implementations without changing the public AI SDK contract |
 
@@ -184,8 +184,8 @@ Architecture invariants:
 - [x] Map canonical `TextGenerateInput/Output`, disable streaming for Generation v1, and bound response bodies to 4 MiB (this branch).
 - [x] Propagate caller cancellation/deadlines through `http.NewRequestWithContext`; report unavailable runtime, HTTP/model errors, malformed/empty output (this branch). Runtime shutdown behavior remains externally owned by Ollama.
 - [x] Add deterministic HTTP tests for request mapping, model selection, cancellation, invalid endpoint, unexpected credentials, and model-not-found responses (this branch; CI pending).
-- [ ] Add an opt-in local-runtime integration test that requires an explicitly configured Ollama instance/model.
-- [x] Add deterministic public SDK Server → AI Module → Ollama E2E acceptance using an HTTP test runtime (this PR; live Ollama runtime remains an opt-in gate).
+- [x] Add an opt-in public SDK Server → AI Module → Ollama acceptance test against an explicitly configured local daemon/model (this branch; execution evidence pending).
+- [x] Add deterministic public SDK Server → AI Module → Ollama E2E acceptance using an HTTP test runtime (PR #256 merged; CI #53 passed).
 
 #### M1.4 Extensibility and additional providers
 
@@ -333,14 +333,15 @@ Do not mark a row supported until its required evidence exists.
 6. **Completed — Host identity ownership (PR #248 merged):** ADR-016 assigns identity lifecycle ownership to the canonical Host.
 7. **Current — gRPC health/readiness (this PR):** expose process liveness and execution readiness on both AI gRPC servers; SDK readiness follows downstream Module connectivity. Provider API reachability is not implied by composition readiness.
 8. **Completed — transport ceilings (PR #253 merged):** enforce receive/send payload ceilings and metadata limits. **Current — deadline/cancellation conformance:** verify caller cancellation and deadlines reach the provider through the public SDK path without hidden retries.
-9. **Ollama public SDK E2E acceptance:** verify the concrete provider through the authenticated public SDK Server → AI Module → Ollama HTTP path using a deterministic test runtime; live local Ollama acceptance remains opt-in.
-10. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
-11. **Gemini live verification and provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential; complete shared conformance tests.
+9. **Completed — deterministic Ollama public SDK E2E (PR #256 merged; CI #53 passed):** the authenticated SDK path reaches the concrete provider against a deterministic HTTP runtime.
+10. **Current — live Ollama acceptance (this branch):** run the opt-in test against the installed local daemon and `qwen3:1.7b`; record the actual inference result before marking the local runtime live-verified.
+11. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
+12. **Gemini live verification and shared provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential and complete reusable conformance tests.
 12. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
-**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. PR #244 proves the public SDK and Module contract path using a fake provider only. Both process boundaries now use mTLS with exact service identity authorization; Host identity provisioning/rotation and transport operational hardening remain open. Accepted ADR-016 assigns identity lifecycle ownership to the future canonical Host without mandating a PKI product; the v1 provisioning contract is now defined for review. The concrete Ollama provider is merged (PR #255; CI passed). This branch adds deterministic public SDK-to-Ollama E2E acceptance; do not mark a live local runtime as verified until an opt-in test runs against an installed Ollama instance and configured model. Retain live Gemini acceptance as an opt-in verification.
+**Current recommendation:** Keep Core integration blocked until real remote and local runtimes have been verified through the public SDK-to-Module path. PR #256 proves the concrete Ollama provider path through a deterministic HTTP runtime (CI #53 passed), but this is not evidence that an installed Ollama daemon/model has executed inference. This branch adds the opt-in live test; record its result before marking Ollama live-verified. Host identity provisioning/rotation and operational credential lifecycle remain open. Retain live Gemini acceptance as a separate opt-in verification.
 
 ## 9. Gemini runtime composition (PR #243 merged)
 
