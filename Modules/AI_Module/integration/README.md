@@ -48,3 +48,22 @@ Before execution, the test checks `GET /api/tags` and fails with an explicit `ol
 The test has a three-minute end-to-end deadline to accommodate CPU inference on lower-powered machines. It does not download models, modify the user's Ollama configuration, or require a Gemini credential. The test uses ephemeral test certificates and in-memory AI configuration; it does not alter the persistent AI Module database.
 
 A passing result proves a real local Ollama inference request traversed the public SDK Server and AI Module. It does not prove provider support for capabilities other than `text.generate`, production Host certificate provisioning, or live Gemini/OpenAI behavior.
+
+
+## Recorded live acceptance evidence
+
+The opt-in test was executed successfully against the developer's local Ollama runtime on 2026-12-12.
+
+| Field | Result |
+|---|---|
+| Test | `TestSDKServerToAIModuleLiveOllamaE2E` |
+| Result | PASS |
+| Endpoint | `http://127.0.0.1:11434` |
+| Model | `qwen3:1.7b` |
+| Duration | 110.48 seconds |
+| Generated output | 122 characters |
+| Provider metadata | `ollama` |
+| Model metadata | `qwen3:1.7b` |
+| Execution path | Public AI SDK Server → AI Module → concrete Ollama provider → local Ollama daemon |
+
+This is live evidence for the tested `text.generate` path and local configuration only. It is not evidence for other models, other Ollama deployments, other capabilities, live Gemini/OpenAI, or full AI Module production readiness.
