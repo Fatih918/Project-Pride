@@ -193,7 +193,7 @@ func ensureInitialAIConfiguration(
 		defer clear(apiKey)
 		if len(apiKey) == 0 {
 			return fmt.Errorf(
-				"no active AI configuration exists; configure Gemini, set PRIDE_AI_IMPLEMENTATION=openai with OPENAI_API_KEY and PRIDE_AI_OPENAI_MODEL, or select PRIDE_AI_IMPLEMENTATION=ollama",
+				"no active AI configuration exists; set GEMINI_API_KEY and PRIDE_AI_GEMINI_MODEL, set PRIDE_AI_IMPLEMENTATION=openai with OPENAI_API_KEY and PRIDE_AI_OPENAI_MODEL, or select PRIDE_AI_IMPLEMENTATION=ollama",
 			)
 		}
 		model := os.Getenv("PRIDE_AI_GEMINI_MODEL")
