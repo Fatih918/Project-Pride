@@ -283,6 +283,8 @@ func normalizeHTTPError(status int, body []byte) error {
 		return prideerrors.New(prideerrors.CodeRateLimit, "OpenAI rate limit exceeded").WithCause(cause)
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
 		return prideerrors.New(prideerrors.CodeTimeoutError, "OpenAI request timed out").WithCause(cause)
+	case http.StatusNotFound:
+		return prideerrors.New(prideerrors.CodeConfigurationError, "OpenAI model or API endpoint was not found").WithCause(cause)
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		return prideerrors.New(prideerrors.CodeInvalidRequest, "OpenAI rejected the generation request").WithCause(cause)
 	default:
