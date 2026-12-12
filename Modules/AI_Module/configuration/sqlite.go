@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -27,6 +28,11 @@ func NewSQLiteStore(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
+	// Configure a bounded lock wait on every physical SQLite connection. The
+	// modernc driver applies DSN pragmas at connection-open time, unlike a
+	// one-off PRAGMA Exec which would affect only one pooled connection.
+	dsn = withBusyTimeout(dsn, 5000)
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -833,3 +839,14 @@ var _ Store = (*SQLiteStore)(nil)
 var _ ConfigurationStore = (*SQLiteStore)(nil)
 
 var _ AIConfigurationProvider = (*SQLiteStore)(nil)
+
+
+// withBusyTimeout adds the modernc SQLite busy_timeout pragma to a DSN.
+// The value is applied to every physical connection opened by the driver.
+func withBusyTimeout(dsn string, milliseconds int) string {
+	separator := "?"
+	if strings.Contains(dsn, "?") {
+		separator = "&"
+	}
+	return dsn + separator + fmt.Sprintf("_pragma=busy_timeout(%d)", milliseconds)
+}
