@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/contracts/execution"
+	"pride-ai-module/implementation/adaptererrors"
 	"pride-ai-module/provider"
 )
 
@@ -24,14 +25,9 @@ type Adapter struct {
 
 func NewAdapter(p provider.Provider) (*Adapter, error) {
 	if p == nil {
-		return nil, fmt.Errorf(
-			"OpenAI adapter provider must not be nil",
-		)
+		return nil, fmt.Errorf("OpenAI adapter provider must not be nil")
 	}
-
-	return &Adapter{
-		provider: p,
-	}, nil
+	return &Adapter{provider: p}, nil
 }
 
 // NewAdapterWithFactory creates an adapter that resolves a short-lived provider
@@ -49,24 +45,19 @@ func (a *Adapter) Execute(
 	executionContext execution.AIExecutionContext,
 ) (result execution.AIExecutionResult, err error) {
 	if a == nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"OpenAI adapter must not be nil",
-		)
+		return execution.AIExecutionResult{}, fmt.Errorf("OpenAI adapter must not be nil")
 	}
-
 	if ctx == nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"OpenAI adapter context must not be nil",
-		)
+		return execution.AIExecutionResult{}, fmt.Errorf("OpenAI adapter context must not be nil")
 	}
-
 	if err := ctx.Err(); err != nil {
-		return execution.AIExecutionResult{}, err
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "OpenAI", request.RequestID)
 	}
-
 	if a.provider == nil && a.providerFactory == nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"OpenAI adapter provider must not be nil",
+		return execution.AIExecutionResult{}, adaptererrors.Resolution(
+			fmt.Errorf("OpenAI adapter provider must not be nil"),
+			"OpenAI",
+			request.RequestID,
 		)
 	}
 
@@ -74,44 +65,37 @@ func (a *Adapter) Execute(
 	if a.providerFactory != nil {
 		p, err = a.providerFactory(ctx, executionContext)
 		if err != nil {
-			return execution.AIExecutionResult{}, fmt.Errorf("OpenAI provider resolution failed: %w", err)
+			return execution.AIExecutionResult{}, adaptererrors.Resolution(err, "OpenAI", request.RequestID)
 		}
 		if p == nil {
-			return execution.AIExecutionResult{}, fmt.Errorf("OpenAI provider factory returned nil provider")
+			return execution.AIExecutionResult{}, adaptererrors.Resolution(
+				fmt.Errorf("OpenAI provider factory returned nil provider"),
+				"OpenAI",
+				request.RequestID,
+			)
 		}
 		if closer, ok := p.(io.Closer); ok {
 			defer func() {
 				if closeErr := closer.Close(); closeErr != nil && err == nil {
 					result = execution.AIExecutionResult{}
-					err = fmt.Errorf("OpenAI provider cleanup failed")
+					err = adaptererrors.Execution(closeErr, "OpenAI", request.RequestID)
 				}
 			}()
 		}
 	}
 
-	providerRequest := provider.Request{
+	providerResponse, err := p.Execute(ctx, provider.Request{
 		Capability: request.Capability,
 		Input:      request.Input,
 		Metadata:   request.Metadata,
-	}
-
-	providerResponse, err := p.Execute(
-		ctx,
-		providerRequest,
-	)
+	})
 	if err != nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"OpenAI provider execution failed: %w",
-			err,
-		)
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "OpenAI", request.RequestID)
 	}
 
 	output, err := normalizeOutput(providerResponse.Output)
 	if err != nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"OpenAI adapter output normalization failed: %w",
-			err,
-		)
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "OpenAI", request.RequestID)
 	}
 
 	return execution.AIExecutionResult{
@@ -124,36 +108,21 @@ func (a *Adapter) Execute(
 
 func normalizeOutput(output any) (*anypb.Any, error) {
 	if output == nil {
-		return nil, fmt.Errorf(
-			"provider output must not be nil",
-		)
+		return nil, fmt.Errorf("provider output must not be nil")
 	}
-
 	if value, ok := output.(*anypb.Any); ok {
 		if value == nil {
-			return nil, fmt.Errorf(
-				"provider output Any must not be nil",
-			)
+			return nil, fmt.Errorf("provider output Any must not be nil")
 		}
-
 		return value, nil
 	}
-
 	message, ok := output.(proto.Message)
 	if !ok {
-		return nil, fmt.Errorf(
-			"provider output type %T cannot be normalized to protobuf Any",
-			output,
-		)
+		return nil, fmt.Errorf("provider output type %T cannot be normalized to protobuf Any", output)
 	}
-
 	value, err := anypb.New(message)
 	if err != nil {
-		return nil, fmt.Errorf(
-			"failed to create protobuf Any: %w",
-			err,
-		)
+		return nil, fmt.Errorf("failed to create protobuf Any: %w", err)
 	}
-
 	return value, nil
 }
