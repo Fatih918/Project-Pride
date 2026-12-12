@@ -36,6 +36,14 @@ func NewSQLiteStore(
 		)
 	}
 
+	// SQLite permits only one writer at a time. Keep this store instance on
+	// one database connection so concurrent goroutines are serialized by
+	// database/sql instead of racing independent connections into SQLITE_BUSY.
+	// This is an instance-local guarantee; other SQLiteStore instances or
+	// processes still require database-level contention handling.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
 	store := &SQLiteStore{
 		db: db,
 	}
