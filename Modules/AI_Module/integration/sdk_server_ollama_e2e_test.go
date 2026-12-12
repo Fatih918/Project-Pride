@@ -2,10 +2,13 @@ package integration
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -23,6 +26,7 @@ import (
 	"pride-ai-module/implementation/ollama"
 	aiv1 "pride-ai-module/proto"
 	"pride-ai-module/selection"
+	"pride-ai-module/provider"
 	"pride-ai-module/server"
 	grpcsecurity "pride-ai-module/transport/grpc"
 )
@@ -165,8 +169,15 @@ func TestSDKServerToAIModuleOllamaE2E(t *testing.T) {
 	}
 	t.Cleanup(func() { stopProcess(sdkCommand) })
 
-	roots := loadTestCARoots(t, caFile)
-	hostCertificate, err := loadHostClientCertificate(hostCertFile, hostKeyFile)
+	caPEM, err := os.ReadFile(caFile)
+	if err != nil {
+		t.Fatalf("read E2E CA: %v", err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		t.Fatal("E2E CA bundle contains no valid certificates")
+	}
+	hostCertificate, err := tls.LoadX509KeyPair(hostCertFile, hostKeyFile)
 	if err != nil {
 		t.Fatalf("load Host caller certificate: %v", err)
 	}
