@@ -249,3 +249,44 @@ func TestValidateEndpointRequiresHTTPSExceptLoopback(t *testing.T) {
 	}
 }
 
+func TestRealProviderPropagatesInFlightDeadline(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	provider, err := newRealProvider(context.Background(), testExecutionContext(), server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provider.Close()
+
+	input, err := anypb.New(&aiv1.TextGenerateInput{Prompt: "deadline during generation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	request := providerRequest(CapabilityTextGenerate, input)
+	result := make(chan error, 1)
+	go func() {
+		_, err := provider.Execute(ctx, request)
+		result <- err
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("request did not reach OpenAI test server")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Execute error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("provider did not return after in-flight deadline")
+	}
+}
