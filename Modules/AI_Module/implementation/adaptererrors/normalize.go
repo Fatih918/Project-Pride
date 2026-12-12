@@ -45,6 +45,12 @@ func Resolution(err error, providerName, requestID string) error {
 	if errors.As(err, &standardized) {
 		return standardized.WithRequestID(requestID)
 	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return prideerrors.New(
+			prideerrors.CodeTimeoutError,
+			fmt.Sprintf("%s provider resolution was canceled or timed out", providerName),
+		).WithRequestID(requestID).WithCause(err)
+	}
 
 	return prideerrors.New(
 		prideerrors.CodeConfigurationError,
