@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-10  
-> **Status:** PR #254 merged public SDK Server → AI Module → provider deadline/cancellation conformance tests (CI passed). This branch adds the concrete Ollama `text.generate` HTTP provider, configuration-resolved Local adapter, first-run Ollama bootstrap, and runtime registration. Ollama unit tests and public SDK → Module → Ollama E2E verification remain pending CI and follow-up acceptance work; live Gemini API verification remains open.  
+> **Status:** PR #254 merged public SDK Server → AI Module → provider deadline/cancellation conformance tests (CI passed). PR #255 merged the concrete Ollama `text.generate` HTTP provider, configuration-resolved Local adapter, first-run Ollama bootstrap, and runtime registration (AI SDK Protocol #51 passed). This branch adds public SDK Server → AI Module → Ollama E2E acceptance using an HTTP test runtime; live Ollama and Gemini verification remain separate opt-in gates.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -185,7 +185,7 @@ Architecture invariants:
 - [x] Propagate caller cancellation/deadlines through `http.NewRequestWithContext`; report unavailable runtime, HTTP/model errors, malformed/empty output (this branch). Runtime shutdown behavior remains externally owned by Ollama.
 - [x] Add deterministic HTTP tests for request mapping, model selection, cancellation, invalid endpoint, unexpected credentials, and model-not-found responses (this branch; CI pending).
 - [ ] Add an opt-in local-runtime integration test that requires an explicitly configured Ollama instance/model.
-- [ ] Verify local execution through the public SDK Server → AI Module → Ollama path; unit tests alone do not establish this acceptance gate.
+- [x] Add deterministic public SDK Server → AI Module → Ollama E2E acceptance using an HTTP test runtime (this PR; live Ollama runtime remains an opt-in gate).
 
 #### M1.4 Extensibility and additional providers
 
@@ -333,14 +333,14 @@ Do not mark a row supported until its required evidence exists.
 6. **Completed — Host identity ownership (PR #248 merged):** ADR-016 assigns identity lifecycle ownership to the canonical Host.
 7. **Current — gRPC health/readiness (this PR):** expose process liveness and execution readiness on both AI gRPC servers; SDK readiness follows downstream Module connectivity. Provider API reachability is not implied by composition readiness.
 8. **Completed — transport ceilings (PR #253 merged):** enforce receive/send payload ceilings and metadata limits. **Current — deadline/cancellation conformance:** verify caller cancellation and deadlines reach the provider through the public SDK path without hidden retries.
-9. **Ollama concrete provider:** implement and test the first local runtime behind the same contract.
+9. **Ollama public SDK E2E acceptance:** verify the concrete provider through the authenticated public SDK Server → AI Module → Ollama HTTP path using a deterministic test runtime; live local Ollama acceptance remains opt-in.
 10. **OpenAI concrete provider:** implement and test a real provider behind the existing provider contract.
 11. **Gemini live verification and provider conformance:** run opt-in live acceptance only with a valid externally supplied test credential; complete shared conformance tests.
 12. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
 PRs should remain focused, but each feature PR must include its tests and documentation. Update this roadmap in the same PR whenever the status or dependency order changes.
 
-**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. PR #244 proves the public SDK and Module contract path using a fake provider only. Both process boundaries now use mTLS with exact service identity authorization; Host identity provisioning/rotation and transport operational hardening remain open. Accepted ADR-016 assigns identity lifecycle ownership to the future canonical Host without mandating a PKI product; the v1 provisioning contract is now defined for review. The concrete Ollama provider is now implemented on this branch, but do not mark the local runtime complete until CI and public SDK-to-Ollama E2E acceptance pass. Retain live Gemini acceptance as an opt-in verification.
+**Current recommendation:** Keep Core integration blocked until real remote and local runtimes execute through the public SDK-to-Module path. PR #244 proves the public SDK and Module contract path using a fake provider only. Both process boundaries now use mTLS with exact service identity authorization; Host identity provisioning/rotation and transport operational hardening remain open. Accepted ADR-016 assigns identity lifecycle ownership to the future canonical Host without mandating a PKI product; the v1 provisioning contract is now defined for review. The concrete Ollama provider is merged (PR #255; CI passed). This branch adds deterministic public SDK-to-Ollama E2E acceptance; do not mark a live local runtime as verified until an opt-in test runs against an installed Ollama instance and configured model. Retain live Gemini acceptance as an opt-in verification.
 
 ## 9. Gemini runtime composition (PR #243 merged)
 
