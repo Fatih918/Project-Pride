@@ -18,7 +18,7 @@ The repository contains configuration and credential domains, selection, executi
 
 The principal gaps are:
 
-1. Gemini and Ollama have concrete provider implementations for `text.generate`; OpenAI remains adapter-only, and additional capabilities/providers remain incomplete.
+1. Gemini, Ollama, and the OpenAI Responses API provider now have concrete `text.generate` implementations in this branch. OpenAI's live API test remains opt-in; shared cross-provider conformance and additional capabilities remain incomplete.
 2. The Ollama provider and Local adapter are registered in the standalone AI Module executable. A deterministic public SDK-to-Ollama E2E test is merged; live daemon/model acceptance is being added separately.
 3. The standalone AI Module executable composes persistent SQLite configuration, encrypted credentials, durable selection, Gemini and Ollama adapters, and bounded graceful shutdown. The SDK-to-Module transport uses mTLS and exact SPIFFE identity authorization; the SDK ingress also requires mTLS and exact Host caller identity authorization.
 4. The canonical editable Protobuf schema is now `sdks/ai/proto/ai_sdk.proto`; SDK and Module bindings are generated from it with CI drift detection.
@@ -41,7 +41,7 @@ The principal gaps are:
 | Execution orchestration | Executor, configuration/credential resolution, implementation resolver and execution tests | Foundation exists |
 | Provider abstraction | `provider.Provider`, provider request/response, resolver and client cache | Foundation exists; lifecycle/cache behavior must be generalized and verified for all concrete providers |
 | Gemini | Concrete `RealProvider` using Google GenAI SDK; `text.generate`; provider factory; cache-aware adapter; error handling; tests | Only concrete real provider implementation found |
-| OpenAI | `implementation/openai/Adapter` | Adapter only; tests use a fake `provider.Provider`; no concrete OpenAI API client implementation found |
+| OpenAI | Concrete Responses API provider and factory added in this branch; selected model and credential resolved from AI Configuration | HTTP contract/error/cancellation tests and deterministic public SDK E2E added in this branch; live API test is opt-in and not run in CI |
 | Local | Configuration-resolved `implementation/local/Adapter` plus concrete Ollama provider (PR #255 merged) | Ollama implements non-streaming `text.generate` through `/api/generate`; local endpoint is loopback-only and model is configuration-selected. Deterministic public SDK E2E is merged; real daemon/model acceptance remains pending |
 | AI Module gRPC | AI service server, transport mapper, error mapping, and transport/E2E-style tests | Transport foundation exists |
 | AI SDK | Separate Go module, `pride.ai.v1` Protobuf/gRPC contract, SDK server, downstream client adapter, and test client | SDK-to-Module E2E, mTLS, exact peer identity authorization, bounded graceful shutdown, and gRPC health/readiness are merged; transport ceilings are implemented on this branch |
@@ -53,7 +53,7 @@ The principal gaps are:
 | Runtime target | Current evidence | Required next state |
 |---|---|---|
 | Gemini | Concrete provider implementation and opt-in live API tests | Production composition, capability conformance, credential/configuration lifecycle, and live SDK-to-provider E2E evidence |
-| OpenAI | Generic adapter and fake-provider tests | Concrete API provider, configuration validation, error mapping, lifecycle, and real opt-in integration test |
+| OpenAI | Concrete Responses API `text.generate` provider, factory-backed adapter, credential cleanup, configuration validation, HTTP error normalization, and deterministic public SDK E2E added in this branch | CI and developer verification; live API acceptance remains opt-in and may incur charges |
 | Ollama | Concrete HTTP provider, runtime registration, deterministic public SDK E2E (PR #256; CI #53 passed) | Run opt-in acceptance against an explicitly configured local Ollama daemon/model and record real inference evidence |
 | Other local runtimes | No concrete implementations found | Add through the stable provider contract when prioritized; do not claim support from the generic Local adapter alone |
 | Other remote providers | No concrete implementations found in the audited tree | Extend through provider implementations without changing the public AI SDK contract |
@@ -169,13 +169,13 @@ Architecture invariants:
 
 #### M1.2 OpenAI provider
 
-- [ ] Implement a concrete OpenAI `provider.Provider` using an appropriate maintained API client or a bounded HTTP client.
-- [ ] Define endpoint, model, authentication, and optional connection parameters in the AI Configuration boundary.
-- [ ] Map the baseline capability request and response to the canonical PRIDE capability messages.
-- [ ] Normalize authentication, authorization, rate-limit, timeout, unavailable, malformed-response, and provider errors.
-- [ ] Implement client lifecycle/cache behavior consistent with the shared provider lifecycle contract.
-- [ ] Add unit tests with HTTP/API fakes and an opt-in live API integration test.
-- [ ] Verify end-to-end execution through AI SDK and AI Module.
+- [x] Implement a concrete OpenAI `provider.Provider` using the Responses API and bounded standard-library HTTP client (this branch).
+- [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (this branch).
+- [x] Map Generation v1 `TextGenerateInput/Output` to Responses API input and output text (this branch).
+- [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (this branch).
+- [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (this branch).
+- [x] Add unit tests with HTTP fakes and an opt-in live API test (this branch; live test not run and may incur API charges).
+- [x] Verify end-to-end execution through public AI SDK Server → AI Module → concrete provider using a deterministic HTTP test runtime (this branch; CI pending).
 
 #### M1.3 Local runtime provider — Ollama baseline
 
@@ -240,6 +240,7 @@ Architecture invariants:
 - [x] Replace the integration-echo executable composition with the Gemini-backed runtime composition (PR #243).
 - [x] Build a composition root wiring persistent configuration, encrypted credentials/key source, durable selection, Gemini provider factory/cache, implementation resolver, execution, gRPC transport, and lifecycle (PR #243).
 - [x] Register Gemini and Ollama implementations; unsupported selected implementations fail closed (PR #255 merged).
+- [x] Register the OpenAI implementation through a configuration-resolved provider factory (this branch).
 - [x] Bootstrap initial Gemini configuration from environment variables only when no active configuration exists; persist configuration and encrypted credentials (PR #243).
 - [x] Default the Module listener to loopback; authenticated transport remains a separate requirement (PR #243).
 - [x] Validate key/configuration bootstrap and fail closed for unsupported active implementations (PR #243).
