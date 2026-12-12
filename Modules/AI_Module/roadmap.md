@@ -207,10 +207,10 @@ Architecture invariants:
 - [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
 - [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; AI SDK Protocol CI run #48980925295 passed).
 - [x] Enforce SQLite credential reference integrity: configuration inserts and credential deletes use complementary conditional writes against the shared database; concurrent create/delete coverage is included (PR #277 merged; AI SDK Protocol CI passed). Explicit sharing remains supported. In-memory stores and direct SQL are outside this production guarantee.
-- [ ] Integrate configuration deletion and all credential-changing operations with provider-client invalidation in production composition; credential deletion remains blocked while any configuration references it.
+- [ ] Complete production management integration for configuration deletion and credential-changing operations. PR #279 provides a service-level delete operation that invalidates provider caches before deleting; PR #278 provides scoped rotation with required invalidation. The standalone runtime still has no public management RPC/UI or cross-process lifecycle coordination. Credential deletion remains blocked while any configuration references it.
 - [ ] Complete operational recovery for credential rotation: reconcile orphan credentials after a crash before reference replacement and invalidate cached clients after a crash following replacement.
-- [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
-- [ ] Verify scoped credential rotation using a new reference and compare-and-swap replacement for one configuration; retain old shared references and require provider-client invalidation (implementation and CI evidence pending in PR #278).
+- [ ] Complete secret redaction across logs, diagnostics, and support bundles. PR #280 adds gRPC AIError metadata sanitization; its CI passed and a source audit of all 58 production AI Module Go files found no current `WithMetadata` call sites. Logs, crash diagnostics, and support bundles remain unaudited/unprotected by this work.
+- [x] Verify scoped credential rotation using a new reference and compare-and-swap replacement for one configuration; retain old shared references and require provider-client invalidation (PR #278 merged; AI SDK Protocol CI run #48984456953 passed all 14 steps). Crash-window reconciliation remains open.
 - [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
 - [x] Roll back first-run configuration bootstrap if active selection fails; remove the configuration before its credential and preserve cleanup errors (PR #275 merged; AI SDK Protocol CI run #48981633381 passed all 14 steps).
 - [ ] Keep in-memory stores available only as explicit test/development fixtures.
@@ -397,15 +397,28 @@ management API or UI is already wired.
 
 ## 11. Public error metadata secret redaction
 
-PR #280 introduces recursive sanitization at the gRPC error serialization
-boundary. Sensitive metadata keys are redacted, recognized credential/token
-formats embedded in strings are scrubbed, nested maps and collections are
-copied recursively, and ordinary operational metadata remains available.
-Tests cover nested metadata, common secret formats, preservation of safe
-fields, and non-mutation of caller-owned metadata.
+PR #280 is merged. The gRPC error serialization boundary recursively
+sanitizes metadata before constructing the public AIError detail. Sensitive
+keys and recognized secret formats are redacted; nested maps and collections
+are copied; ordinary operational metadata is preserved. Tests cover nested
+metadata, common secret formats, preservation of safe fields, and
+non-mutation of caller-owned metadata.
 
-This is defense in depth only. Arbitrary opaque secrets under innocuous keys
-cannot be reliably detected; producers remain prohibited from placing secret
-material or raw provider response bodies in error metadata. Do not mark this
-security gate complete until CI passes and the metadata producer audit is
-completed.
+AI SDK Protocol CI run #48987365151 passed all 14 steps on merged head
+`210ae622c063242578bcccd66f47bacefbb8ac2f`, including proto lint,
+generated-code drift, AI SDK tests/vet, and AI Module tests/vet.
+
+The producer audit covered all 58 non-test Go files under
+`Modules/AI_Module` on the merged baseline. No production `WithMetadata`
+call site or direct production `AIError.Metadata` population was found.
+Current Gemini, Ollama, and OpenAI `provider.Response.Metadata` contains
+provider/model identifiers for successful execution responses; this is not
+error metadata. Provider causes are not serialized into the public AIError
+detail.
+
+The gate for public gRPC error metadata sanitization and the current producer
+audit is complete. This is defense in depth, not a general-purpose secret
+detector. Opaque secrets under innocuous keys or unrecognized formats cannot
+be reliably detected. Future error-metadata producers require their own
+tests and must never attach credentials or raw provider response bodies.
+Redaction for logs, crash diagnostics, and support bundles remains open.
