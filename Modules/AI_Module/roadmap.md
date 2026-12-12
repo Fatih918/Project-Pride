@@ -173,7 +173,7 @@ Architecture invariants:
 - [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (PR #259 merged).
 - [x] Map Generation v1 `TextGenerateInput/Output` to Responses API input and output text (PR #259 merged).
 - [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (PR #259 merged).
-- [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (this branch).
+- [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (PR #259 merged).
 - [x] Add unit tests with HTTP fakes and an opt-in live API test (PR #259 merged; live test not run and may incur API charges).
 - [x] Verify end-to-end execution through public AI SDK Server → AI Module → concrete provider using a deterministic HTTP test runtime (PR #259 merged; PR-head CI #63 and merge CI #64 passed).
 
@@ -181,8 +181,8 @@ Architecture invariants:
 
 - [x] Implement a concrete Ollama `provider.Provider` for the canonical `text.generate` capability using the Ollama `/api/generate` endpoint (PR #255 merged).
 - [x] Resolve model from the selected AI Configuration and optional endpoint from connection parameters; default to `http://127.0.0.1:11434` and reject non-loopback endpoints (PR #255 merged).
-- [x] Map canonical `TextGenerateInput/Output`, disable streaming for Generation v1, and bound response bodies to 4 MiB (this branch).
-- [x] Propagate caller cancellation/deadlines through `http.NewRequestWithContext`; report unavailable runtime, HTTP/model errors, malformed/empty output (this branch). Runtime shutdown behavior remains externally owned by Ollama.
+- [x] Map canonical `TextGenerateInput/Output`, disable streaming for Generation v1, and bound response bodies to 4 MiB (PR #255 merged).
+- [x] Propagate caller cancellation/deadlines through `http.NewRequestWithContext`; report unavailable runtime, HTTP/model errors, malformed/empty output (PR #255 merged). Runtime shutdown behavior remains externally owned by Ollama.
 - [x] Add deterministic HTTP tests for request mapping, model selection, cancellation, invalid endpoint, unexpected credentials, and model-not-found responses (PRs #255–256 merged; CI #53 passed where noted).
 - [x] Add an opt-in public SDK Server → AI Module → Ollama acceptance test against an explicitly configured local daemon/model (PR #257 merged; CI #56 passed; local live run passed on 2026-12-12 with `qwen3:1.7b`, 110.48s, 122 generated characters).
 - [x] Add deterministic public SDK Server → AI Module → Ollama E2E acceptance using an HTTP test runtime (PR #256 merged; CI #53 passed).
