@@ -172,7 +172,7 @@ Architecture invariants:
 - [x] Implement a concrete OpenAI `provider.Provider` using the Responses API and bounded standard-library HTTP client (PR #259 merged).
 - [x] Define endpoint, model, and API-key credential resolution in AI Configuration; remote endpoints require HTTPS and HTTP is allowed only for loopback test endpoints (PR #259 merged).
 - [x] Map Generation v1 `TextGenerateInput/Output` to Responses API input and output text (PR #259 merged).
-- [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (this branch).
+- [x] Normalize authentication, authorization, rate-limit, timeout, invalid-request, unavailable, malformed-response, and empty-output failures (PR #259 merged).
 - [x] Bound response bodies, disable redirects, propagate caller context, avoid hidden retries, and clear the provider's retained credential copy after each execution (this branch).
 - [x] Add unit tests with HTTP fakes and an opt-in live API test (PR #259 merged; live test not run and may incur API charges).
 - [x] Verify end-to-end execution through public AI SDK Server → AI Module → concrete provider using a deterministic HTTP test runtime (PR #259 merged; PR-head CI #63 and merge CI #64 passed).
@@ -180,7 +180,7 @@ Architecture invariants:
 #### M1.3 Local runtime provider — Ollama baseline
 
 - [x] Implement a concrete Ollama `provider.Provider` for the canonical `text.generate` capability using the Ollama `/api/generate` endpoint (PR #255 merged).
-- [x] Resolve model from the selected AI Configuration and optional endpoint from connection parameters; default to `http://127.0.0.1:11434` and reject non-loopback endpoints (this branch).
+- [x] Resolve model from the selected AI Configuration and optional endpoint from connection parameters; default to `http://127.0.0.1:11434` and reject non-loopback endpoints (PR #255 merged).
 - [x] Map canonical `TextGenerateInput/Output`, disable streaming for Generation v1, and bound response bodies to 4 MiB (this branch).
 - [x] Propagate caller cancellation/deadlines through `http.NewRequestWithContext`; report unavailable runtime, HTTP/model errors, malformed/empty output (this branch). Runtime shutdown behavior remains externally owned by Ollama.
 - [x] Add deterministic HTTP tests for request mapping, model selection, cancellation, invalid endpoint, unexpected credentials, and model-not-found responses (PRs #255–256 merged; CI #53 passed where noted).
