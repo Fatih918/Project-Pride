@@ -16,6 +16,22 @@ Consequences of the current model:
 
 The current model does not define credential ownership, reference counting, garbage collection, credential rotation across configurations, or provider-cache invalidation. These require a separate lifecycle policy and must not be inferred from the current reference field.
 
+### Behavior verified in the current implementation
+
+- Sharing is structurally allowed: configuration creation accepts an existing `CredentialRef` after resolving it, and the data model has no exclusive-owner field.
+- `credential.Service.Update(ref, secret)` overwrites the secret stored under the same reference. Every configuration using that reference therefore observes the replacement on its next resolution; this is shared-secret mutation, not isolated per-configuration rotation.
+- `credential.Service.Delete(ref)` deletes the record without checking whether configurations still reference it. Existing configurations can consequently become unusable.
+- `ConfigurationStore.Delete(ref)` removes the configuration and clears active selection when applicable, but deliberately leaves the credential record untouched.
+- The standalone executable opens configuration and encrypted credential stores against the same SQLite DSN, but they are separate store abstractions and their current operations do not provide a cross-domain reference-integrity transaction.
+
+### Proposed reference-integrity policy (not yet implemented)
+
+The safest default is to keep credentials independently addressable and allow explicit sharing, while preventing deletion of a credential that is still referenced by one or more configurations. Reference counts should be derived from configuration records rather than maintained as a second mutable counter.
+
+Enforcement must be atomic with configuration create/update/delete and credential deletion. A check-then-delete implemented as two unrelated store calls is not sufficient because a configuration could acquire the reference between the check and deletion. The implementation should use a single transactional persistence boundary (or an equivalent database-enforced constraint) and include concurrency tests.
+
+Credential rotation should create a new credential reference and explicitly move the intended configuration(s) to it. The old reference should remain available while any configuration still uses it. In-place `Update` of a shared reference must be treated as an explicit shared-secret replacement, not as ordinary single-configuration rotation. The public API and authorization policy for that operation remain to be designed.
+
 The compensation step spans two independent stores and is not a distributed transaction. A process crash between credential creation and configuration persistence can still leave an orphan credential; durable recovery for that failure window remains future work.
 
 ## First-run bootstrap rollback
