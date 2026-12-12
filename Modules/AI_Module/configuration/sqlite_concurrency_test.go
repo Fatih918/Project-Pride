@@ -2,6 +2,7 @@ package configuration
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -67,7 +68,7 @@ func TestSQLiteStoreSupportsConcurrentReads(t *testing.T) {
 					return
 				}
 				if active.Ref != configurations[0].Ref {
-					errors <- ErrConfigurationNotFound
+					errors <- fmt.Errorf("active reference = %q, want %q", active.Ref, configurations[0].Ref)
 					return
 				}
 
@@ -78,11 +79,11 @@ func TestSQLiteStoreSupportsConcurrentReads(t *testing.T) {
 						return
 					}
 					if actual.Ref != expected.Ref {
-						errors <- ErrConfigurationRefNotFound
+						errors <- fmt.Errorf("configuration reference = %q, want %q", actual.Ref, expected.Ref)
 						return
 					}
 					if actual.ConnectionParameters["model"] != expected.ConnectionParameters["model"] {
-						errors <- ErrConfigurationInvalid
+						errors <- fmt.Errorf("configuration %q model = %v, want %v", actual.Ref, actual.ConnectionParameters["model"], expected.ConnectionParameters["model"])
 						return
 					}
 				}
