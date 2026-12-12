@@ -20,7 +20,7 @@ This matrix separates a capability being specified from an operation being repre
 | Conversation | No capability-specific schema; generic Execute envelope only | No verified mapping | No evidence | No evidence | Not supported as a stable capability |
 | Reasoning | No | No verified mapping | No evidence | No evidence | Not supported |
 | Planning | No | No verified mapping | No evidence | No evidence | Not supported; workflow planning remains Core-owned |
-| Generation | Yes — Generation v1 maps `text.generate` to `TextGenerateInput/Output` | Gemini implements `text.generate` | Existing integration harness is echo-based; no real provider E2E evidence | Live Gemini test is opt-in and was not run in this audit | Contract defined; Gemini operation exists; end-to-end conformance not yet verified |
+| Generation | Yes — Generation v1 maps `text.generate` to `TextGenerateInput/Output` | Gemini and Ollama implement `text.generate` | Ollama: public SDK Server → AI Module → concrete provider deterministic E2E (PR #256, CI #53) and live local runtime E2E (PR #257, CI #56) | Ollama: live `qwen3:1.7b` acceptance passed locally on 2026-12-12 (110.48s, 122 generated characters). Gemini: live execution not yet verified | Contract defined; Ollama `text.generate` is live-verified for the tested local configuration; Gemini and shared cross-provider conformance remain open |
 | Vision | No | No | No evidence | No evidence | Not supported |
 | Audio | No | No | No evidence | No evidence | Not supported |
 | Embedding | No | No | No evidence | No evidence | Not supported |
@@ -48,7 +48,7 @@ The first AI production baseline should target one narrowly scoped, versioned te
 - explicit unsupported-capability errors;
 - no silent provider or configuration fallback.
 
-The Generation v1 mapping is now defined. The first production baseline still requires Gemini and Ollama to execute through the real SDK-to-Module path and pass the same conformance suite before either is advertised as production-supported.
+The Generation v1 mapping is now defined. The first production baseline has live SDK-to-Module evidence for Ollama `text.generate` on the tested local setup. Gemini still requires live SDK-to-Module evidence, and both providers must pass the same shared conformance suite before the baseline is advertised as production-supported.
 
 ## Evidence policy
 
