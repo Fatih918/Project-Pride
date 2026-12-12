@@ -2,13 +2,7 @@ package credential
 
 import (
 	"context"
-	"errors"
 	"sync"
-)
-
-var (
-	ErrNotFound = errors.New("credential not found")
-	ErrInUse    = errors.New("credential is referenced by one or more AI configurations")
 )
 
 type MemoryStore struct {
