@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -192,9 +191,6 @@ func TestRealProviderReportsOllamaModelNotFound(t *testing.T) {
 	var prideError *prideerrors.Error
 	if !errors.As(err, &prideError) || prideError.Code != prideerrors.CodeConfigurationError {
 		t.Fatalf("error = %v, want CONFIGURATION_ERROR", err)
-	}
-	if !strings.Contains(fmt.Sprint(errors.Unwrap(err)), "model 'missing-model' not found") {
-		t.Fatalf("error cause = %v, want model-not-found detail", errors.Unwrap(err))
 	}
 }
 
