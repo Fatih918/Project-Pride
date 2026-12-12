@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/types/known/anypb"
@@ -210,9 +211,9 @@ func TestRealProviderNormalizesHTTPStatusAndDoesNotRetryRateLimits(t *testing.T)
 	}
 	for _, test := range tests {
 		t.Run(fmt.Sprint(test.status), func(t *testing.T) {
-			requestCount := 0
+			var requestCount atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				requestCount++
+				requestCount.Add(1)
 				w.WriteHeader(test.status)
 				_, _ = w.Write([]byte(`{"error":"test failure"}`))
 			}))
@@ -223,8 +224,8 @@ func TestRealProviderNormalizesHTTPStatusAndDoesNotRetryRateLimits(t *testing.T)
 			if !errors.As(err, &prideError) || prideError.Code != test.code {
 				t.Fatalf("error = %v, want code %s", err, test.code)
 			}
-			if requestCount != 1 {
-				t.Fatalf("HTTP request count = %d, want exactly one (no automatic retry)", requestCount)
+			if got := requestCount.Load(); got != 1 {
+				t.Fatalf("HTTP request count = %d, want exactly one (no automatic retry)", got)
 			}
 		})
 	}
