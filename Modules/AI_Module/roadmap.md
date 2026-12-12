@@ -3,7 +3,7 @@
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
 > **Last reviewed:** 2026-12-12  
-> **Status:** PRs #259–261 are merged. The concrete OpenAI Responses API provider and shared Gemini/Ollama/OpenAI adapter-boundary error normalizer are part of `main`; PR #261 merge CI passed (workflow run 48960017422). This is only an adapter-boundary foundation: provider-specific invalid-input/unsupported-capability classification and full Generation v1 conformance remain open. Ollama live acceptance passed locally with `qwen3:1.7b`; no live OpenAI API call was run and Gemini live verification remains open.  
+> **Status:** PRs #259–261 are merged. This branch adds a reusable Generation v1 provider conformance suite for Gemini, Ollama, and OpenAI, plus consistent provider-level `INVALID_REQUEST` and `CAPABILITY_UNSUPPORTED` classification. CI is pending; no conformance pass is claimed yet. Ollama live acceptance passed locally with `qwen3:1.7b`; no live OpenAI API call was run and Gemini live verification remains open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
 This is an implementation roadmap, not a claim that the AI Module is production-ready. An adapter passing tests with a fake provider does not prove that a real provider/runtime is implemented. An opt-in live API test in the repository does not prove that it was executed successfully in CI or in the current audit.
@@ -190,7 +190,7 @@ Architecture invariants:
 #### M1.4 Extensibility and additional providers
 
 - [ ] Confirm a new provider can be registered without modifying Core or the public AI SDK.
-- [ ] Define a provider conformance suite reusable by remote and local implementations.
+- [x] Define a provider conformance suite reusable by remote and local implementations (shared Generation v1 suite added in this PR; CI pending).
 - [ ] Add other providers/runtimes only as separate implementation work (for example Anthropic, OpenRouter, LM Studio, llama.cpp, or vLLM).
 - [ ] Do not advertise a provider/runtime as supported until it passes the conformance gate.
 
@@ -256,10 +256,11 @@ Architecture invariants:
 **Goal:** Prove that implementations behave consistently through the stable contract.
 
 - [ ] Publish a matrix for each capability and provider/runtime: unsupported, implemented, contract-tested, live-verified.
-- [ ] Validate capability-specific `Any` type URLs and payload semantics, not only that `Any` is non-nil.
-- [ ] Define shared conformance fixtures for text generation (and each later capability).
-- [ ] Verify output normalization and metadata rules.
-- [x] Add a shared adapter-boundary error normalizer for Gemini, Ollama, and OpenAI; verify standardized error category, request ID, and cause preservation with adapter tests (PR #261 merged; merge CI passed). Provider-level invalid-input and unsupported-capability classification remains open.
+- [x] Validate capability-specific `Any` type URLs and payload semantics, not only that `Any` is non-nil (shared suite covers nil, non-Any, wrong type URL, and empty/whitespace prompt; CI pending).
+- [x] Define shared conformance fixtures for text generation (and each later capability) (Gemini, Ollama, and OpenAI invoke the same Generation v1 suite; CI pending).
+- [x] Verify output normalization and metadata rules (canonical output type, non-empty text, provider/model metadata; CI pending).
+- [x] Add a shared adapter-boundary error normalizer for Gemini, Ollama, and OpenAI; verify standardized error category, request ID, and cause preservation with adapter tests (PR #261 merged; merge CI passed).
+- [x] Classify provider-level invalid payloads as `INVALID_REQUEST` and unsupported capabilities as `CAPABILITY_UNSUPPORTED` for Gemini, Ollama, and OpenAI (shared conformance suite added in this PR; CI pending).
 - [ ] Verify cancellation, timeout, retry policy, rate limits, and resource cleanup.
 - [ ] Verify user-selected configuration is honored and no hidden fallback occurs.
 - [ ] Verify credentials never cross the public AI SDK boundary.
@@ -337,7 +338,7 @@ Do not mark a row supported until its required evidence exists.
 9. **Completed — deterministic Ollama public SDK E2E (PR #256 merged; CI #53 passed):** the authenticated SDK path reaches the concrete provider against a deterministic HTTP runtime.
 10. **Completed — live Ollama acceptance (PR #257 merged; CI #56 passed):** local `qwen3:1.7b` executed through the public SDK → AI Module → Ollama path; local run passed in 110.48s and returned 122 characters with provider/model metadata verified.
 11. **Completed — OpenAI concrete provider (PR #259 merged; PR-head CI #63 and merge CI #64 passed):** concrete Responses API `text.generate` provider, explicit configuration bootstrap, bounded HTTP handling, and deterministic public SDK Server → AI Module → local HTTP test runtime E2E. Live API acceptance remains opt-in and unrun.
-12. **In progress — shared provider conformance:** shared adapter-boundary error normalization is merged in PR #261 (merge CI passed). Next, define reusable Generation v1 fixtures and verify equivalent input validation, output semantics, provider metadata, provider-specific standardized errors, cancellation, and cleanup across Gemini, Ollama, and OpenAI.
+12. **In progress — shared provider conformance:** this PR adds a reusable Generation v1 suite and provider-level stable error classification for Gemini, Ollama, and OpenAI. It covers canonical output type/non-empty text, provider/model metadata, malformed `Any` payloads, empty/whitespace prompts, unsupported capabilities, and already-cancelled contexts. CI is pending; provider-specific HTTP/SDK lifecycle tests and live-provider evidence remain separate.
 13. **Gemini live verification:** run opt-in live acceptance only with a valid externally supplied credential; do not require paid OpenAI usage.
 14. **Host identity runtime integration:** implement Host-owned issuance, trust-root lifecycle, and rotation in the Host phase; the AI SDK and Module remain credential consumers and must not own PKI.
 
