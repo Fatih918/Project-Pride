@@ -60,3 +60,20 @@ The test verifies:
 - Responses API `output_text` maps to canonical `TextGenerateOutput`.
 - Provider/model metadata returns through the public SDK.
 - No OpenAI API key, network access to OpenAI, or paid API usage is required.
+## Recorded live acceptance evidence
+
+The opt-in test was executed successfully against the developer's local Ollama runtime on 2026-12-12.
+
+| Field | Result |
+|---|---|
+| Test | `TestSDKServerToAIModuleLiveOllamaE2E` |
+| Result | PASS |
+| Endpoint | `http://127.0.0.1:11434` |
+| Model | `qwen3:1.7b` |
+| Duration | 110.48 seconds |
+| Generated output | 122 characters |
+| Provider metadata | `ollama` |
+| Model metadata | `qwen3:1.7b` |
+| Execution path | Public AI SDK Server → AI Module → concrete Ollama provider → local Ollama daemon |
+
+This is live evidence for the tested `text.generate` path and local configuration only. It is not evidence for other models, other Ollama deployments, other capabilities, live Gemini/OpenAI, or full AI Module production readiness.
