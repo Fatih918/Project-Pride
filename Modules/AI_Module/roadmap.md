@@ -239,7 +239,7 @@ Architecture invariants:
 
 - [x] Replace the integration-echo executable composition with the Gemini-backed runtime composition (PR #243).
 - [x] Build a composition root wiring persistent configuration, encrypted credentials/key source, durable selection, Gemini provider factory/cache, implementation resolver, execution, gRPC transport, and lifecycle (PR #243).
-- [x] Register Gemini and Ollama implementations; unsupported selected implementations fail closed (this branch).
+- [x] Register Gemini and Ollama implementations; unsupported selected implementations fail closed (PR #255 merged).
 - [x] Bootstrap initial Gemini configuration from environment variables only when no active configuration exists; persist configuration and encrypted credentials (PR #243).
 - [x] Default the Module listener to loopback; authenticated transport remains a separate requirement (PR #243).
 - [x] Validate key/configuration bootstrap and fail closed for unsupported active implementations (PR #243).
