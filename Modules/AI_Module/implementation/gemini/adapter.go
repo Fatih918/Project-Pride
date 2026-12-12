@@ -2,14 +2,13 @@ package gemini
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"pride-ai-module/contracts/execution"
-	prideerrors "pride-ai-module/errors"
+	"pride-ai-module/implementation/adaptererrors"
 	"pride-ai-module/provider"
 )
 
@@ -27,14 +26,9 @@ type Adapter struct {
 
 func NewAdapter(p provider.Provider) (*Adapter, error) {
 	if p == nil {
-		return nil, fmt.Errorf(
-			"Gemini adapter provider must not be nil",
-		)
+		return nil, fmt.Errorf("Gemini adapter provider must not be nil")
 	}
-
-	return &Adapter{
-		provider: p,
-	}, nil
+	return &Adapter{provider: p}, nil
 }
 
 // NewAdapterWithFactory creates an adapter whose provider clients are cached
@@ -45,7 +39,6 @@ func NewAdapterWithFactory(factory ProviderFactory) (*Adapter, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create Gemini provider client cache")
 	}
-
 	adapter, err := NewAdapterWithCache(cache, factory)
 	if err != nil {
 		_ = cache.Close()
@@ -63,20 +56,12 @@ func NewAdapterWithCache(
 	factory ProviderFactory,
 ) (*Adapter, error) {
 	if cache == nil {
-		return nil, fmt.Errorf(
-			"Gemini provider client cache must not be nil",
-		)
+		return nil, fmt.Errorf("Gemini provider client cache must not be nil")
 	}
 	if factory == nil {
-		return nil, fmt.Errorf(
-			"Gemini provider factory must not be nil",
-		)
+		return nil, fmt.Errorf("Gemini provider factory must not be nil")
 	}
-
-	return &Adapter{
-		providerFactory: factory,
-		clientCache:     cache,
-	}, nil
+	return &Adapter{providerFactory: factory, clientCache: cache}, nil
 }
 
 // Close retires clients owned by this adapter. Active executions may finish;
@@ -96,59 +81,39 @@ func (a *Adapter) Execute(
 	executionContext execution.AIExecutionContext,
 ) (result execution.AIExecutionResult, err error) {
 	if a == nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"Gemini adapter must not be nil",
-		)
+		return execution.AIExecutionResult{}, fmt.Errorf("Gemini adapter must not be nil")
 	}
-
 	if ctx == nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"Gemini adapter context must not be nil",
-		)
+		return execution.AIExecutionResult{}, fmt.Errorf("Gemini adapter context must not be nil")
 	}
-
 	if err := ctx.Err(); err != nil {
-		return execution.AIExecutionResult{}, err
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "Gemini", request.RequestID)
 	}
 
 	p, release, err := a.resolveProvider(ctx, executionContext)
 	if err != nil {
-		return execution.AIExecutionResult{}, normalizeResolutionError(
-			err,
-			request.RequestID,
-		)
+		return execution.AIExecutionResult{}, adaptererrors.Resolution(err, "Gemini", request.RequestID)
 	}
 	if release != nil {
 		defer func() {
 			if releaseErr := release(); releaseErr != nil && err == nil {
-				err = fmt.Errorf("Gemini provider lease release failed")
+				err = adaptererrors.Execution(releaseErr, "Gemini", request.RequestID)
 			}
 		}()
 	}
 
-	providerRequest := provider.Request{
+	providerResponse, err := p.Execute(ctx, provider.Request{
 		Capability: request.Capability,
 		Input:      request.Input,
 		Metadata:   request.Metadata,
-	}
-
-	providerResponse, err := p.Execute(
-		ctx,
-		providerRequest,
-	)
+	})
 	if err != nil {
-		return execution.AIExecutionResult{}, normalizeExecutionError(
-			err,
-			request.RequestID,
-		)
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "Gemini", request.RequestID)
 	}
 
 	output, err := normalizeOutput(providerResponse.Output)
 	if err != nil {
-		return execution.AIExecutionResult{}, fmt.Errorf(
-			"Gemini adapter output normalization failed: %w",
-			err,
-		)
+		return execution.AIExecutionResult{}, adaptererrors.Execution(err, "Gemini", request.RequestID)
 	}
 
 	return execution.AIExecutionResult{
@@ -185,7 +150,6 @@ func (a *Adapter) resolveProvider(
 		if err != nil {
 			return nil, nil, fmt.Errorf("prepare Gemini provider client cache key: %w", err)
 		}
-
 		lease, err := a.clientCache.Acquire(
 			ctx,
 			key,
@@ -196,81 +160,32 @@ func (a *Adapter) resolveProvider(
 		if err != nil {
 			return nil, nil, fmt.Errorf("acquire Gemini provider client: %w", err)
 		}
-
 		return lease.Provider(), lease.Release, nil
 	}
 
 	if a.provider == nil {
-		return nil, nil, fmt.Errorf(
-			"Gemini adapter provider must not be nil",
-		)
+		return nil, nil, fmt.Errorf("Gemini adapter provider must not be nil")
 	}
-
 	return a.provider, nil, nil
 }
 
 func normalizeOutput(output any) (*anypb.Any, error) {
 	if output == nil {
-		return nil, fmt.Errorf(
-			"provider output must not be nil",
-		)
+		return nil, fmt.Errorf("provider output must not be nil")
 	}
-
 	if value, ok := output.(*anypb.Any); ok {
 		if value == nil {
-			return nil, fmt.Errorf(
-				"provider output Any must not be nil",
-			)
+			return nil, fmt.Errorf("provider output Any must not be nil")
 		}
-
 		return value, nil
 	}
-
 	message, ok := output.(proto.Message)
 	if !ok {
-		return nil, fmt.Errorf(
-			"provider output type %T cannot be normalized to protobuf Any",
-			output,
-		)
+		return nil, fmt.Errorf("provider output type %T cannot be normalized to protobuf Any", output)
 	}
-
 	value, err := anypb.New(message)
 	if err != nil {
-		return nil, fmt.Errorf(
-			"failed to create protobuf Any: %w",
-			err,
-		)
+		return nil, fmt.Errorf("failed to create protobuf Any: %w", err)
 	}
-
 	return value, nil
-}
-
-func normalizeExecutionError(
-	err error,
-	requestID string,
-) error {
-	var prideErr *prideerrors.Error
-	if errors.As(err, &prideErr) {
-		return prideErr.WithRequestID(requestID)
-	}
-
-	return prideerrors.New(
-		prideerrors.CodeRuntimeError,
-		"Gemini provider execution failed",
-	).WithRequestID(requestID).WithCause(err)
-}
-
-func normalizeResolutionError(
-	err error,
-	requestID string,
-) error {
-	var prideErr *prideerrors.Error
-	if errors.As(err, &prideErr) {
-		return prideErr.WithRequestID(requestID)
-	}
-
-	return prideerrors.New(
-		prideerrors.CodeConfigurationError,
-		"Gemini provider resolution failed",
-	).WithRequestID(requestID).WithCause(err)
 }
