@@ -5,7 +5,7 @@
 
 This matrix separates a capability being specified from an operation being represented in the wire protocol and from a provider being proven to execute it.
 
-The shared adapter error-normalization layer for Gemini, Ollama, and OpenAI is merged in PR #261 (merge CI passed). This branch adds provider-level stable invalid-input/unsupported-capability classification and a shared Generation v1 conformance suite. CI is pending, so no conformance pass is claimed yet. See [Provider Conformance](provider-conformance.md).
+The shared adapter error-normalization layer for Gemini, Ollama, and OpenAI is merged in PR #261 (merge CI passed). PR #264 adds provider-level stable invalid-input/unsupported-capability classification and a shared Generation v1 conformance suite. AI SDK Protocol CI #77 passed all 14 steps, including AI Module tests and vet. This establishes provider contract-test evidence, not live verification. See [Provider Conformance](provider-conformance.md).
 
 ## Status definitions
 
@@ -22,7 +22,7 @@ The shared adapter error-normalization layer for Gemini, Ollama, and OpenAI is m
 | Conversation | No capability-specific schema; generic Execute envelope only | No verified mapping | No evidence | No evidence | Not supported as a stable capability |
 | Reasoning | No | No verified mapping | No evidence | No evidence | Not supported |
 | Planning | No | No verified mapping | No evidence | No evidence | Not supported; workflow planning remains Core-owned |
-| Generation | Yes — Generation v1 maps `text.generate` to `TextGenerateInput/Output` | Gemini, Ollama, and OpenAI implement `text.generate` | Ollama: public SDK Server → AI Module → concrete provider deterministic E2E (PR #256, CI #53) and live local runtime E2E (PR #257, CI #56). OpenAI: public SDK Server → AI Module → concrete Responses API provider deterministic E2E using a local HTTP test server (PR #259, PR-head CI #63, merge CI #64) | Ollama: live `qwen3:1.7b` acceptance passed locally on 2026-12-12 (110.48s, 122 generated characters). Gemini: live execution not yet verified. OpenAI: live API test is opt-in and was not run | Contract defined; shared provider conformance suite added on this PR branch (CI pending); Ollama `text.generate` is live-verified for the tested local configuration; OpenAI has deterministic SDK-to-provider E2E but no live API evidence; Gemini live verification remains open |
+| Generation | Yes — Generation v1 maps `text.generate` to `TextGenerateInput/Output` | Gemini, Ollama, and OpenAI implement `text.generate` | Ollama: public SDK Server → AI Module → concrete provider deterministic E2E (PR #256, CI #53) and live local runtime E2E (PR #257, CI #56). OpenAI: public SDK Server → AI Module → concrete Responses API provider deterministic E2E using a local HTTP test server (PR #259, PR-head CI #63, merge CI #64) | Ollama: live `qwen3:1.7b` acceptance passed locally on 2026-12-12 (110.48s, 122 generated characters). Gemini: live execution not yet verified. OpenAI: live API test is opt-in and was not run | Contract defined and shared provider contract suite passed for Gemini, Ollama, and OpenAI (PR #264, CI #77); Ollama `text.generate` is live-verified for the tested local configuration; OpenAI has deterministic SDK-to-provider E2E but no live API evidence; Gemini live verification remains open |
 | Vision | No | No | No evidence | No evidence | Not supported |
 | Audio | No | No | No evidence | No evidence | Not supported |
 | Embedding | No | No | No evidence | No evidence | Not supported |
@@ -50,7 +50,7 @@ The first AI production baseline should target one narrowly scoped, versioned te
 - explicit unsupported-capability errors;
 - no silent provider or configuration fallback.
 
-The Generation v1 mapping is now defined. A shared provider conformance suite is added for Gemini, Ollama, and OpenAI on the current PR branch; its CI result is pending. The first production baseline has live SDK-to-Module evidence for Ollama `text.generate` on the tested local setup. Gemini still requires live SDK-to-Module evidence, and provider conformance must pass before the baseline is advertised as production-supported.
+The Generation v1 mapping is now defined. The shared provider conformance suite passed for Gemini, Ollama, and OpenAI (PR #264, AI SDK Protocol CI #77). The first production baseline has live SDK-to-Module evidence for Ollama `text.generate` on the tested local setup. Gemini still requires live SDK-to-Module evidence, and provider conformance must pass before the baseline is advertised as production-supported.
 
 ## Evidence policy
 
