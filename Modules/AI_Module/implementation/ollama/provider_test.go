@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 
 	"pride-ai-module/configuration"
 	"pride-ai-module/contracts/execution"
+	prideerrors "pride-ai-module/errors"
 	aiv1 "pride-ai-module/proto"
 	"pride-ai-module/provider"
 )
@@ -179,7 +181,7 @@ func TestRealProviderRejectsEmptyPrompt(t *testing.T) {
 	}
 }
 
-func TestRealProviderReportsOllamaRuntimeError(t *testing.T) {
+func TestRealProviderReportsOllamaModelNotFound(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"error":"model 'missing-model' not found"}`))
@@ -187,8 +189,48 @@ func TestRealProviderReportsOllamaRuntimeError(t *testing.T) {
 	defer server.Close()
 	p := providerForServer(t, server, "missing-model")
 	_, err := p.Execute(context.Background(), textRequest(t, "hello"))
-	if err == nil || !strings.Contains(err.Error(), "model 'missing-model' not found") {
-		t.Fatalf("error = %v, want Ollama model-not-found detail", err)
+	var prideError *prideerrors.Error
+	if !errors.As(err, &prideError) || prideError.Code != prideerrors.CodeConfigurationError {
+		t.Fatalf("error = %v, want CONFIGURATION_ERROR", err)
+	}
+	if !strings.Contains(fmt.Sprint(errors.Unwrap(err)), "model 'missing-model' not found") {
+		t.Fatalf("error cause = %v, want model-not-found detail", errors.Unwrap(err))
+	}
+}
+
+func TestRealProviderNormalizesHTTPStatusAndDoesNotRetryRateLimits(t *testing.T) {
+	tests := []struct {
+		status int
+		code   prideerrors.Code
+	}{
+		{http.StatusUnauthorized, prideerrors.CodeAuthenticationError},
+		{http.StatusForbidden, prideerrors.CodePermissionError},
+		{http.StatusTooManyRequests, prideerrors.CodeRateLimit},
+		{http.StatusRequestTimeout, prideerrors.CodeTimeoutError},
+		{http.StatusGatewayTimeout, prideerrors.CodeTimeoutError},
+		{http.StatusBadRequest, prideerrors.CodeInvalidRequest},
+		{http.StatusNotFound, prideerrors.CodeConfigurationError},
+		{http.StatusInternalServerError, prideerrors.CodeConnectionError},
+	}
+	for _, test := range tests {
+		t.Run(fmt.Sprint(test.status), func(t *testing.T) {
+			requestCount := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requestCount++
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(`{"error":"test failure"}`))
+			}))
+			defer server.Close()
+			p := providerForServer(t, server, "qwen3:1.7b")
+			_, err := p.Execute(context.Background(), textRequest(t, "hello"))
+			var prideError *prideerrors.Error
+			if !errors.As(err, &prideError) || prideError.Code != test.code {
+				t.Fatalf("error = %v, want code %s", err, test.code)
+			}
+			if requestCount != 1 {
+				t.Fatalf("HTTP request count = %d, want exactly one (no automatic retry)", requestCount)
+			}
+		})
 	}
 }
 
