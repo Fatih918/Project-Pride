@@ -210,7 +210,7 @@ Architecture invariants:
 - [ ] Integrate configuration deletion and all credential-changing operations with provider-client invalidation in production composition; credential deletion remains blocked while any configuration references it.
 - [ ] Complete operational recovery for credential rotation: reconcile orphan credentials after a crash before reference replacement and invalidate cached clients after a crash following replacement.
 - [ ] Define secret redaction for logs, errors, metadata, crash diagnostics, and support bundles.
-- [x] Add scoped credential rotation using a new reference and compare-and-swap replacement for one configuration; retain old shared references and require provider-client invalidation (implementation and CI evidence pending in PR #278).
+- [ ] Verify scoped credential rotation using a new reference and compare-and-swap replacement for one configuration; retain old shared references and require provider-client invalidation (implementation and CI evidence pending in PR #278).
 - [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
 - [x] Roll back first-run configuration bootstrap if active selection fails; remove the configuration before its credential and preserve cleanup errors (PR #275 merged; AI SDK Protocol CI run #48981633381 passed all 14 steps).
 - [ ] Keep in-memory stores available only as explicit test/development fixtures.
