@@ -103,3 +103,17 @@ func TestNilErrorsRemainNil(t *testing.T) {
 		t.Fatalf("Resolution(nil) = %v, want nil", got)
 	}
 }
+
+func TestResolutionClassifiesCancellationAsTimeout(t *testing.T) {
+	got := adaptererrors.Resolution(context.Canceled, "test", "request-5")
+	var standardized *prideerrors.Error
+	if !errors.As(got, &standardized) {
+		t.Fatalf("expected standardized error, got %T", got)
+	}
+	if standardized.Code != prideerrors.CodeTimeoutError {
+		t.Fatalf("code = %q, want %q", standardized.Code, prideerrors.CodeTimeoutError)
+	}
+	if !errors.Is(got, context.Canceled) {
+		t.Fatal("expected context cancellation cause to remain discoverable")
+	}
+}
