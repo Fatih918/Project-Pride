@@ -10,11 +10,13 @@ Consequences of the current model:
 - Creating a configuration from a supplied secret creates a new credential first. If configuration validation or persistence then fails, the Module attempts to delete that newly-created credential as compensation.
 - If compensation itself fails, the returned error preserves both the original configuration failure and the cleanup failure.
 - Deleting a configuration through the configuration store does not delete its credential. This preserves the existing independent-resource behavior and avoids deleting a credential that may be shared.
-- Deleting a credential directly does not rewrite configurations that refer to it. Such configurations will fail credential resolution until repaired.
+- The persistent SQLite credential store rejects deletion with `credential.ErrInUse` while any row in `ai_configurations` references the credential. The reference check and delete are one conditional SQL `DELETE` statement.
+- The persistent SQLite configuration store conditionally inserts a configuration with a credential reference only when that credential exists. This closes the check-then-delete race: SQLite serializes the competing write statements, so either the configuration insert wins and deletion is rejected, or deletion wins and configuration creation is rejected.
+- These guarantees apply to the production SQLite stores sharing the same database file. `MemoryStore` remains a test/development fixture and does not implement cross-domain reference enforcement. Direct SQL mutations or alternate store implementations can bypass the SQLite adapter safeguards.
 
 ## Explicitly unresolved policy
 
-The current model does not define credential ownership, reference counting, garbage collection, credential rotation across configurations, or provider-cache invalidation. These require a separate lifecycle policy and must not be inferred from the current reference field.
+The current model does not define exclusive credential ownership, garbage collection, credential rotation across configurations, or provider-cache invalidation. Explicit sharing remains allowed. Persistent SQLite reference integrity is now enforced by deriving references from configuration rows at write time; no separately maintained reference counter is used.
 
 ### Behavior verified in the current implementation
 
@@ -24,11 +26,11 @@ The current model does not define credential ownership, reference counting, garb
 - `ConfigurationStore.Delete(ref)` removes the configuration and clears active selection when applicable, but deliberately leaves the credential record untouched.
 - The standalone executable opens configuration and encrypted credential stores against the same SQLite DSN, but they are separate store abstractions and their current operations do not provide a cross-domain reference-integrity transaction.
 
-### Proposed reference-integrity policy (not yet implemented)
+### Credential reference integrity
 
-The safest default is to keep credentials independently addressable and allow explicit sharing, while preventing deletion of a credential that is still referenced by one or more configurations. Reference counts should be derived from configuration records rather than maintained as a second mutable counter.
+The persistent SQLite implementation now allows explicit sharing while rejecting deletion of a referenced credential. It derives references from `ai_configurations` rather than maintaining a mutable reference counter. Configuration insertion and credential deletion use complementary conditional SQL write statements against the same database file; SQLite serializes these writes, avoiding a check-then-delete race across the separate store connections.
 
-Enforcement must be atomic with configuration create/update/delete and credential deletion. A check-then-delete implemented as two unrelated store calls is not sufficient because a configuration could acquire the reference between the check and deletion. The implementation should use a single transactional persistence boundary (or an equivalent database-enforced constraint) and include concurrency tests.
+This guarantee is scoped to the production SQLite adapters. The in-memory test/development stores do not provide cross-domain enforcement, and direct SQL or alternate store implementations can bypass it. The schema does not yet declare a foreign-key constraint, so operational code must continue to use the store APIs.
 
 Credential rotation should create a new credential reference and explicitly move the intended configuration(s) to it. The old reference should remain available while any configuration still uses it. In-place `Update` of a shared reference must be treated as an explicit shared-secret replacement, not as ordinary single-configuration rotation. The public API and authorization policy for that operation remain to be designed.
 
