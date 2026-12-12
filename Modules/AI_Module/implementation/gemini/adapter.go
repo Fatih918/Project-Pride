@@ -97,6 +97,7 @@ func (a *Adapter) Execute(
 	if release != nil {
 		defer func() {
 			if releaseErr := release(); releaseErr != nil && err == nil {
+				result = execution.AIExecutionResult{}
 				err = adaptererrors.Execution(releaseErr, "Gemini", request.RequestID)
 			}
 		}()
