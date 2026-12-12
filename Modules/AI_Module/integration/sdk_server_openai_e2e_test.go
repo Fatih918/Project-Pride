@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,9 +38,9 @@ func TestSDKServerToAIModuleOpenAIResponsesE2E(t *testing.T) {
 		model  = "gpt-test-model"
 		prompt = "Say hello through the Responses API"
 	)
-	apiCalls := 0
+	var apiCalls atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		apiCalls++
+		apiCalls.Add(1)
 		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
 			t.Errorf("OpenAI request = %s %s, want POST /v1/responses", r.Method, r.URL.Path)
 		}
@@ -222,7 +223,7 @@ func TestSDKServerToAIModuleOpenAIResponsesE2E(t *testing.T) {
 	if metadata["provider"] != "openai" || metadata["model"] != model {
 		t.Fatalf("provider metadata = %#v", metadata)
 	}
-	if apiCalls != 1 {
-		t.Fatalf("OpenAI API calls = %d, want 1", apiCalls)
+	if calls := apiCalls.Load(); calls != 1 {
+		t.Fatalf("OpenAI API calls = %d, want 1", calls)
 	}
 }
