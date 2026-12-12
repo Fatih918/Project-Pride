@@ -7,7 +7,6 @@ import (
 
 	"pride-ai-module/implementation/conformance"
 	"pride-ai-module/provider"
-	aiv1 "pride-ai-module/proto"
 )
 
 func TestGenerationV1ProviderConformance(t *testing.T) {
@@ -26,4 +25,3 @@ func TestGenerationV1ProviderConformance(t *testing.T) {
 	})
 }
 
-var _ = (*aiv1.TextGenerateOutput)(nil)
