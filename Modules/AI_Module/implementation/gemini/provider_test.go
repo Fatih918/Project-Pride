@@ -479,3 +479,23 @@ func TestNewRealProviderRejectsMissingModel(t *testing.T) {
 		t.Fatal("expected missing model error")
 	}
 }
+
+
+func TestGeminiClientConfigDisablesSDKRetries(t *testing.T) {
+	config := geminiClientConfig("test-api-key")
+	if config == nil {
+		t.Fatal("expected Gemini client config")
+	}
+	if config.APIKey != "test-api-key" || config.Backend != genai.BackendGeminiAPI {
+		t.Fatalf("client config identity = %#v", config)
+	}
+	if config.HTTPOptions.RetryOptions == nil {
+		t.Fatal("expected explicit retry options")
+	}
+	if config.HTTPOptions.RetryOptions.Attempts == nil {
+		t.Fatal("expected explicit attempt count")
+	}
+	if got := *config.HTTPOptions.RetryOptions.Attempts; got != 1 {
+		t.Fatalf("Gemini SDK attempts = %d, want exactly one", got)
+	}
+}
