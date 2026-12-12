@@ -64,7 +64,7 @@ func (a *Adapter) Execute(
 		return execution.AIExecutionResult{}, err
 	}
 
-	if a.provider == nil {
+	if a.provider == nil && a.providerFactory == nil {
 		return execution.AIExecutionResult{}, fmt.Errorf(
 			"OpenAI adapter provider must not be nil",
 		)
