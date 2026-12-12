@@ -22,8 +22,9 @@ import (
 
 const (
 	CapabilityTextGenerate   = "text.generate"
-	ConnectionParameterModel = "model"
-	DefaultEndpoint          = "https://api.openai.com/v1/responses"
+	ConnectionParameterModel    = "model"
+	ConnectionParameterEndpoint = "endpoint"
+	DefaultEndpoint             = "https://api.openai.com"
 	maxResponseBytes         = 4 << 20
 )
 
