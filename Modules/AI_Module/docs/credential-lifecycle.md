@@ -40,3 +40,35 @@ The compensation step spans credential creation and configuration persistence an
 When first-run bootstrap creates a configuration but cannot select it, the executable removes the configuration first and then removes its newly-created credential. If configuration deletion fails, the credential is deliberately retained so the remaining configuration does not point to a deleted secret. If either cleanup operation fails, its error is joined with the original selection failure.
 
 This is compensating cleanup, not a cross-store transaction. A process crash between bootstrap steps can still leave durable partial state and requires a future recovery mechanism.
+
+
+## Configuration deletion and provider cache lifecycle
+
+The configuration service exposes a deletion operation that requires an explicit
+`ConfigurationInvalidator`. It first verifies that the configuration exists,
+then invalidates the configuration-scoped provider clients across registered
+implementations, and only then deletes the persistent configuration row.
+
+This ordering is intentional:
+
+- If invalidation fails, deletion is aborted and the configuration remains
+  available. The caller receives the invalidation error.
+- If invalidation succeeds but persistence deletion fails, the provider client
+  may have been evicted while the configuration remains. This is safe: a later
+  execution can create a fresh client.
+- The configuration store continues to clear active selection transactionally
+  when deleting the selected configuration.
+- Deletion does not delete the credential. Credentials remain independent
+  resources and may be shared by other configurations.
+
+The operation fails closed when no invalidator is supplied. Callers must pass
+the implementation resolver (or another invalidator that covers every provider
+cache used by the runtime). Direct calls to `ConfigurationStore.Delete` bypass
+this lifecycle coordination and should remain limited to low-level storage
+operations, tests, and controlled bootstrap compensation.
+
+This is an in-process lifecycle guarantee. A process crash and durable
+reconciliation of provider-cache state are not relevant to the persisted
+configuration row, because provider clients are process-local and disappear
+when the process exits. Rotation's separate crash windows across credential
+creation, reference replacement, and invalidation remain unresolved.
