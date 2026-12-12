@@ -194,11 +194,16 @@ func TestRealProviderReportsOllamaRuntimeError(t *testing.T) {
 
 func TestRealProviderPropagatesInFlightDeadline(t *testing.T) {
 	started := make(chan struct{})
+	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
 	}))
 	defer server.Close()
+	defer close(release)
 
 	p := providerForServer(t, server, "qwen3:1.7b")
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
