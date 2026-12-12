@@ -13,6 +13,7 @@ The reusable test suite lives at `implementation/conformance` and is invoked by 
 - Empty and whitespace-only prompts return `INVALID_REQUEST`.
 - Unsupported capability requests return `CAPABILITY_UNSUPPORTED`.
 - An already-cancelled context is honored and remains discoverable as `context.Canceled`.
+- Gemini additionally verifies cancellation and deadline propagation after the GenAI client has started an in-flight generation call (provider-specific deterministic tests).
 
 Each case receives an isolated provider instance. Ollama and OpenAI use local HTTP test servers; Gemini uses a deterministic fake GenAI client. The suite never calls a live provider API and never incurs API usage charges.
 
