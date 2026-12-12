@@ -1,6 +1,7 @@
 # AI Provider Conformance — Generation v1
 
-**Scope:** Concrete provider implementations for the stable `text.generate` capability.
+**Scope:** Concrete provider implementations for the stable `text.generate` capability.  
+**CI evidence:** PR #264, AI SDK Protocol workflow run #77 passed all 14 steps, including the shared provider suite, AI Module tests, and vet.
 
 ## Shared suite
 
