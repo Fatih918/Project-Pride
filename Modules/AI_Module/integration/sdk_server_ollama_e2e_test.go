@@ -230,6 +230,9 @@ func TestSDKServerToAIModuleOllamaE2E(t *testing.T) {
 		t.Fatal("Ollama HTTP endpoint did not receive the generation request")
 	}
 
+	if response.GetMetadata() == nil {
+		t.Fatal("public SDK returned empty metadata")
+	}
 	metadata := response.GetMetadata().AsMap()
 	if metadata["provider"] != "ollama" || metadata["model"] != "qwen3:1.7b" {
 		t.Fatalf("unexpected provider metadata: %v", metadata)
