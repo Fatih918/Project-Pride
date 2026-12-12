@@ -47,6 +47,9 @@ func (s *CredentialRotationService) Rotate(
 	if s.credentials == nil {
 		return AIConfiguration{}, errors.New("credential rotation credential service must not be nil")
 	}
+	if s.invalidator == nil {
+		return AIConfiguration{}, errors.New("credential rotation invalidator must not be nil")
+	}
 	if ctx == nil {
 		return AIConfiguration{}, errors.New("credential rotation context must not be nil")
 	}
@@ -86,16 +89,12 @@ func (s *CredentialRotationService) Rotate(
 		return AIConfiguration{}, fmt.Errorf("replace configuration credential reference: %w", err)
 	}
 
-	updated, err := s.store.GetByRef(ctx, configurationRef)
-	if err != nil {
-		return AIConfiguration{}, fmt.Errorf("read configuration after credential rotation: %w", err)
-	}
-	if s.invalidator != nil {
-		if err := s.invalidator.InvalidateConfiguration(configurationRef); err != nil {
-			// The configuration now references the new credential. Retain it;
-			// deleting it would create a dangling reference.
-			return updated, fmt.Errorf("invalidate provider clients after credential rotation: %w", err)
-		}
+	updated := current
+	updated.CredentialRef = newRef
+	if err := s.invalidator.InvalidateConfiguration(configurationRef); err != nil {
+		// The configuration now references the new credential. Retain it;
+		// deleting it would create a dangling reference.
+		return updated, fmt.Errorf("invalidate provider clients after credential rotation: %w", err)
 	}
 	return updated, nil
 }
