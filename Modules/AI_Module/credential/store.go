@@ -1,6 +1,14 @@
 package credential
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+var (
+	ErrNotFound = errors.New("credential not found")
+	ErrInUse    = errors.New("credential is referenced by one or more AI configurations")
+)
 
 type Credential struct {
 	Ref   string
