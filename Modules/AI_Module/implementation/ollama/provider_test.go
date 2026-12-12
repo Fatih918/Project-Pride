@@ -191,3 +191,36 @@ func TestRealProviderReportsOllamaRuntimeError(t *testing.T) {
 		t.Fatalf("error = %v, want Ollama model-not-found detail", err)
 	}
 }
+
+func TestRealProviderPropagatesInFlightDeadline(t *testing.T) {
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+
+	p := providerForServer(t, server, "qwen3:1.7b")
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	request := textRequest(t, "deadline during generation")
+	result := make(chan error, 1)
+	go func() {
+		_, err := p.Execute(ctx, request)
+		result <- err
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("request did not reach Ollama test server")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Execute error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("provider did not return after in-flight deadline")
+	}
+}
