@@ -11,6 +11,7 @@ import (
 
 	"pride-ai-module/configuration"
 	"pride-ai-module/contracts/execution"
+	prideerrors "pride-ai-module/errors"
 	"pride-ai-module/implementation"
 	"pride-ai-module/provider"
 )
@@ -370,5 +371,36 @@ func TestNewAdapterWithFactoryRejectsNilFactory(t *testing.T) {
 	adapter, err := NewAdapterWithFactory(nil)
 	if err == nil || adapter != nil {
 		t.Fatalf("adapter=%v error=%v; want nil adapter and error", adapter, err)
+	}
+}
+
+func TestAdapterNormalizesProviderErrorToPRIDEContract(t *testing.T) {
+	cause := errors.New("private provider failure")
+	p := &testProvider{err: cause}
+	adapter, err := NewAdapter(p)
+	if err != nil {
+		t.Fatalf("NewAdapter: %v", err)
+	}
+
+	_, err = adapter.Execute(context.Background(), execution.AIExecutionRequest{
+		RequestID: "normalized-request",
+		Capability: "text.generate",
+	}, execution.AIExecutionContext{})
+	if err == nil {
+		t.Fatal("expected provider error")
+	}
+
+	var standardized *prideerrors.Error
+	if !errors.As(err, &standardized) {
+		t.Fatalf("error type = %T, want *prideerrors.Error", err)
+	}
+	if standardized.Code != prideerrors.CodeRuntimeError {
+		t.Fatalf("error code = %q, want %q", standardized.Code, prideerrors.CodeRuntimeError)
+	}
+	if standardized.RequestID != "normalized-request" {
+		t.Fatalf("request ID = %q, want normalized-request", standardized.RequestID)
+	}
+	if !errors.Is(err, cause) {
+		t.Fatal("expected wrapped provider cause to remain discoverable")
 	}
 }
