@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -17,6 +18,8 @@ func NewSQLiteStore(
 	ctx context.Context,
 	dsn string,
 ) (*SQLiteStore, error) {
+	dsn = withCredentialBusyTimeout(dsn, 5000)
+
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
@@ -108,16 +111,42 @@ func (s *SQLiteStore) Delete(
 	ctx context.Context,
 	ref string,
 ) error {
-	const query = `
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if s == nil || s.db == nil {
+		return fmt.Errorf("credential sqlite store must not be nil")
+	}
+
+	configurationsExist, err := s.tableExists(ctx, "ai_configurations")
+	if err != nil {
+		return fmt.Errorf("inspect AI configuration references: %w", err)
+	}
+
+	query := `
 		DELETE FROM credentials
 		WHERE ref = ?;
 	`
+	args := []any{ref}
 
-	result, err := s.db.ExecContext(
-		ctx,
-		query,
-		ref,
-	)
+	if configurationsExist {
+		// This conditional DELETE is the reference check and deletion in one
+		// SQLite write statement. Configuration inserts use the inverse
+		// conditional INSERT, so SQLite serializes the two competing writes.
+		query = `
+			DELETE FROM credentials
+			WHERE ref = ?
+			AND NOT EXISTS (
+				SELECT 1
+				FROM ai_configurations
+				WHERE credential_ref = ?
+			);
+		`
+		args = append(args, ref)
+	}
+
+	result, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("delete credential: %w", err)
 	}
@@ -128,10 +157,33 @@ func (s *SQLiteStore) Delete(
 	}
 
 	if rows == 0 {
-		return ErrNotFound
+		if _, err := s.Get(ctx, ref); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("check credential after rejected deletion: %w", err)
+		}
+		return ErrInUse
 	}
 
 	return nil
+}
+
+func (s *SQLiteStore) tableExists(ctx context.Context, tableName string) (bool, error) {
+	const query = `
+		SELECT EXISTS(
+			SELECT 1
+			FROM sqlite_master
+			WHERE type = 'table'
+			AND name = ?
+		);
+	`
+
+	var exists bool
+	if err := s.db.QueryRowContext(ctx, query, tableName).Scan(&exists); err != nil {
+		return false, err
+	}
+	return exists, nil
 }
 
 func (s *SQLiteStore) Close() error {
@@ -139,3 +191,11 @@ func (s *SQLiteStore) Close() error {
 }
 
 var _ Store = (*SQLiteStore)(nil)
+
+func withCredentialBusyTimeout(dsn string, milliseconds int) string {
+	separator := "?"
+	if strings.Contains(dsn, "?") {
+		separator = "&"
+	}
+	return dsn + separator + fmt.Sprintf("_pragma=busy_timeout(%d)", milliseconds)
+}

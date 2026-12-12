@@ -2,11 +2,8 @@ package credential
 
 import (
 	"context"
-	"errors"
 	"sync"
 )
-
-var ErrNotFound = errors.New("credential not found")
 
 type MemoryStore struct {
 	mu          sync.RWMutex

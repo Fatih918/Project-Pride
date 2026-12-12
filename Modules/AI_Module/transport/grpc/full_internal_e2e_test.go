@@ -93,7 +93,7 @@ func TestFullInternalE2EUsesPersistentStoresResolversAndGRPC(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	configurationDB := filepath.Join(t.TempDir(), "configuration.db")
+	configurationDB := filepath.Join(t.TempDir(), "ai-module.db")
 	configurations, err := configuration.NewSQLiteStore(ctx, configurationDB)
 	if err != nil {
 		t.Fatalf("create SQLite configuration store: %v", err)
@@ -102,7 +102,7 @@ func TestFullInternalE2EUsesPersistentStoresResolversAndGRPC(t *testing.T) {
 
 	encryptedCredentials, credentialDB, err := credential.NewSQLiteEncryptedStore(
 		ctx,
-		filepath.Join(t.TempDir(), "credentials.db"),
+		configurationDB,
 		r9KeySource{},
 	)
 	if err != nil {

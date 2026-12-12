@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	"pride-ai-module/credential"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -390,23 +392,16 @@ func (s *SQLiteStore) Create(
 	}
 
 	if s == nil || s.db == nil {
-		return errors.New(
-			"configuration sqlite store must not be nil",
-		)
+		return errors.New("configuration sqlite store must not be nil")
 	}
 
 	if err := configuration.Validate(); err != nil {
 		return err
 	}
 
-	parameters, err := json.Marshal(
-		configuration.ConnectionParameters,
-	)
+	parameters, err := json.Marshal(configuration.ConnectionParameters)
 	if err != nil {
-		return fmt.Errorf(
-			"encode AI configuration connection parameters: %w",
-			err,
-		)
+		return fmt.Errorf("encode AI configuration connection parameters: %w", err)
 	}
 
 	enabled := 0
@@ -414,22 +409,38 @@ func (s *SQLiteStore) Create(
 		enabled = 1
 	}
 
-	const query = `
-	INSERT INTO ai_configurations (
-		ref,
-		name,
-		type,
-		implementation_ref,
-		connection_parameters,
-		credential_ref,
-		enabled
-	)
-	VALUES (?, ?, ?, ?, ?, ?, ?);
+	const insert = `
+		INSERT INTO ai_configurations (
+			ref,
+			name,
+			type,
+			implementation_ref,
+			connection_parameters,
+			credential_ref,
+			enabled
+		)
+		VALUES (?, ?, ?, ?, ?, ?, ?);
+	`
+	const insertWithCredential = `
+		INSERT INTO ai_configurations (
+			ref,
+			name,
+			type,
+			implementation_ref,
+			connection_parameters,
+			credential_ref,
+			enabled
+		)
+		SELECT ?, ?, ?, ?, ?, ?, ?
+		WHERE EXISTS (
+			SELECT 1
+			FROM credentials
+			WHERE ref = ?
+		);
 	`
 
-	if _, err := s.db.ExecContext(
-		ctx,
-		query,
+	query := insert
+	args := []any{
 		configuration.Ref,
 		configuration.Name,
 		configuration.Type,
@@ -437,21 +448,38 @@ func (s *SQLiteStore) Create(
 		parameters,
 		configuration.CredentialRef,
 		enabled,
-	); err != nil {
-		// Normalize duplicate-reference behavior with MemoryStore.
-		// A failed insert may be caused by a duplicate primary key.
-		if _, lookupErr := s.getByRef(
-			ctx,
-			s.db,
-			configuration.Ref,
-		); lookupErr == nil {
-			return ErrConfigurationAlreadyExists
+	}
+	if configuration.CredentialRef != "" {
+		credentialsExist, err := s.tableExists(ctx, "credentials")
+		if err != nil {
+			return fmt.Errorf("inspect credential store: %w", err)
+		}
+		if !credentialsExist {
+			return credential.ErrNotFound
 		}
 
-		return fmt.Errorf(
-			"create AI configuration: %w",
-			err,
-		)
+		query = insertWithCredential
+		args = append(args, configuration.CredentialRef)
+	}
+
+	result, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		// Normalize duplicate-reference behavior with MemoryStore.
+		if _, lookupErr := s.getByRef(ctx, s.db, configuration.Ref); lookupErr == nil {
+			return ErrConfigurationAlreadyExists
+		}
+		return fmt.Errorf("create AI configuration: %w", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check created AI configuration: %w", err)
+	}
+	if rowsAffected == 0 {
+		if _, lookupErr := s.getByRef(ctx, s.db, configuration.Ref); lookupErr == nil {
+			return ErrConfigurationAlreadyExists
+		}
+		return credential.ErrNotFound
 	}
 
 	return nil
