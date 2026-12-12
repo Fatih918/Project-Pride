@@ -7,6 +7,27 @@ import (
 	"testing"
 )
 
+func seedSQLiteCredentialReference(t *testing.T, store *SQLiteStore, ref string) {
+	t.Helper()
+
+	if _, err := store.db.ExecContext(context.Background(), `
+		CREATE TABLE IF NOT EXISTS credentials (
+			ref TEXT PRIMARY KEY,
+			value BLOB NOT NULL
+		);
+	`); err != nil {
+		t.Fatalf("create credential fixture table: %v", err)
+	}
+	if _, err := store.db.ExecContext(
+		context.Background(),
+		"INSERT INTO credentials (ref, value) VALUES (?, ?)",
+		ref,
+		[]byte("test-ciphertext"),
+	); err != nil {
+		t.Fatalf("insert credential fixture: %v", err)
+	}
+}
+
 func TestSQLiteStoreCreateSelectAndGetActive(t *testing.T) {
 	ctx := context.Background()
 
@@ -40,6 +61,8 @@ func TestSQLiteStoreCreateSelectAndGetActive(t *testing.T) {
 
 		Enabled: false,
 	}
+
+	seedSQLiteCredentialReference(t, store, expected.CredentialRef)
 
 	if err := store.Create(
 		ctx,
@@ -627,6 +650,8 @@ func TestSQLiteStorePersistsAcrossConnections(
 
 		Enabled: false,
 	}
+
+	seedSQLiteCredentialReference(t, first, configuration.CredentialRef)
 
 	if err := first.Create(
 		ctx,
