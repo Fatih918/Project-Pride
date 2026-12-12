@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"fmt"
+	"io"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -11,8 +12,14 @@ import (
 	"pride-ai-module/provider"
 )
 
+type ProviderFactory func(
+	ctx context.Context,
+	executionContext execution.AIExecutionContext,
+) (provider.Provider, error)
+
 type Adapter struct {
-	provider provider.Provider
+	provider        provider.Provider
+	providerFactory ProviderFactory
 }
 
 func NewAdapter(p provider.Provider) (*Adapter, error) {
@@ -27,14 +34,20 @@ func NewAdapter(p provider.Provider) (*Adapter, error) {
 	}, nil
 }
 
+// NewAdapterWithFactory creates an adapter that resolves a short-lived provider
+// from the effective configuration and credential for each execution.
+func NewAdapterWithFactory(factory ProviderFactory) (*Adapter, error) {
+	if factory == nil {
+		return nil, fmt.Errorf("OpenAI adapter provider factory must not be nil")
+	}
+	return &Adapter{providerFactory: factory}, nil
+}
+
 func (a *Adapter) Execute(
 	ctx context.Context,
 	request execution.AIExecutionRequest,
 	executionContext execution.AIExecutionContext,
-) (
-	execution.AIExecutionResult,
-	error,
-) {
+) (result execution.AIExecutionResult, err error) {
 	if a == nil {
 		return execution.AIExecutionResult{}, fmt.Errorf(
 			"OpenAI adapter must not be nil",
@@ -57,13 +70,32 @@ func (a *Adapter) Execute(
 		)
 	}
 
+	p := a.provider
+	if a.providerFactory != nil {
+		p, err = a.providerFactory(ctx, executionContext)
+		if err != nil {
+			return execution.AIExecutionResult{}, fmt.Errorf("OpenAI provider resolution failed: %w", err)
+		}
+		if p == nil {
+			return execution.AIExecutionResult{}, fmt.Errorf("OpenAI provider factory returned nil provider")
+		}
+		if closer, ok := p.(io.Closer); ok {
+			defer func() {
+				if closeErr := closer.Close(); closeErr != nil && err == nil {
+					result = execution.AIExecutionResult{}
+					err = fmt.Errorf("OpenAI provider cleanup failed")
+				}
+			}()
+		}
+	}
+
 	providerRequest := provider.Request{
 		Capability: request.Capability,
 		Input:      request.Input,
 		Metadata:   request.Metadata,
 	}
 
-	providerResponse, err := a.provider.Execute(
+	providerResponse, err := p.Execute(
 		ctx,
 		providerRequest,
 	)
