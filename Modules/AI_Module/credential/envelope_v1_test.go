@@ -10,27 +10,51 @@ import (
 )
 
 type envelopeTestKeyring struct {
-	activeID string
-	keys map[string][]byte
+	activeID  string
+	keys      map[string][]byte
 	wrapNonce []byte
 }
 
 func (k envelopeTestKeyring) WrapDEK(_ context.Context, credentialRef string, dek []byte) (WrappedCredentialDEK, error) {
 	key, ok := k.keys[k.activeID]
-	if !ok { return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable }
+	if !ok {
+		return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable
+	}
 	aead, err := newAES256GCM(key)
-	if err != nil { return WrappedCredentialDEK{}, err }
+	if err != nil {
+		return WrappedCredentialDEK{}, err
+	}
 	nonce := append([]byte(nil), k.wrapNonce...)
-	aad := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-KEK-WRAP", credentialEnvelopeV1Version, credentialEnvelopeV1SuiteAESGCM, k.activeID, credentialRef)
-	return WrappedCredentialDEK{KeyID:k.activeID, Nonce:nonce, Ciphertext:aead.Seal(nil, nonce, dek, aad)}, nil
+	aad := credentialEnvelopeV1AAD(
+		"PRIDE-CREDENTIAL-KEK-WRAP",
+		credentialEnvelopeV1Version,
+		credentialEnvelopeV1SuiteAESGCM,
+		k.activeID,
+		credentialRef,
+	)
+	return WrappedCredentialDEK{
+		KeyID:      k.activeID,
+		Nonce:      nonce,
+		Ciphertext: aead.Seal(nil, nonce, dek, aad),
+	}, nil
 }
 
 func (k envelopeTestKeyring) UnwrapDEK(_ context.Context, credentialRef, keyID string, nonce, wrapped []byte) ([]byte, error) {
 	key, ok := k.keys[keyID]
-	if !ok { return nil, ErrCredentialKeyUnavailable }
+	if !ok {
+		return nil, ErrCredentialKeyUnavailable
+	}
 	aead, err := newAES256GCM(key)
-	if err != nil { return nil, err }
-	aad := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-KEK-WRAP", credentialEnvelopeV1Version, credentialEnvelopeV1SuiteAESGCM, keyID, credentialRef)
+	if err != nil {
+		return nil, err
+	}
+	aad := credentialEnvelopeV1AAD(
+		"PRIDE-CREDENTIAL-KEK-WRAP",
+		credentialEnvelopeV1Version,
+		credentialEnvelopeV1SuiteAESGCM,
+		keyID,
+		credentialRef,
+	)
 	plaintext, err := aead.Open(nil, nonce, wrapped, aad)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrCredentialKeyAuthentication, err)
@@ -192,7 +216,11 @@ func TestEnvelopeV1RejectsMissingKeyAndInvalidInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	missing := envelopeTestKeyring{activeID: "test-kek-01", keys: map[string][]byte{}, wrapNonce: decodeHex("0c0d0e0f1011121314151617")}
+	missing := envelopeTestKeyring{
+		activeID:  "test-kek-01",
+		keys:      map[string][]byte{},
+		wrapNonce: decodeHex("0c0d0e0f1011121314151617"),
+	}
 	missingEncryptor, err := NewEnvelopeV1Encryptor(missing)
 	if err != nil {
 		t.Fatal(err)
