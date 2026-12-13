@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"google.golang.org/grpc/credentials"
 
 	"pride-ai-module/configuration"
 	credentiallifecycle "pride-ai-module/credentiallifecycle"
@@ -65,7 +64,7 @@ func run() error {
 	}
 
 	lifecycleAddress := strings.TrimSpace(os.Getenv("PRIDE_AI_LIFECYCLE_ADDR"))
-	var lifecycleTransportCredentials credentials.TransportCredentials
+	var lifecycleTransportCredentials *grpcsecurity.LifecycleTransportCredentials
 	if lifecycleAddress != "" {
 		if err := grpcsecurity.ValidateLifecycleAddress(lifecycleAddress); err != nil {
 			return err
