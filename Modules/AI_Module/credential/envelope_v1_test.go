@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -30,7 +31,11 @@ func (k envelopeTestKeyring) UnwrapDEK(_ context.Context, credentialRef, keyID s
 	aead, err := newAES256GCM(key)
 	if err != nil { return nil, err }
 	aad := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-KEK-WRAP", credentialEnvelopeV1Version, credentialEnvelopeV1SuiteAESGCM, keyID, credentialRef)
-	return aead.Open(nil, nonce, wrapped, aad)
+	plaintext, err := aead.Open(nil, nonce, wrapped, aad)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrCredentialKeyAuthentication, err)
+	}
+	return plaintext, nil
 }
 
 func testEnvelopeKeyring() envelopeTestKeyring {
