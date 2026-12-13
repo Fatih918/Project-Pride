@@ -9,7 +9,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 
 	"pride-host/ipc"
@@ -124,16 +127,37 @@ func (r *Registry) Revoke(registrationID string) error {
 }
 
 func validRegistration(reg Registration) bool {
-	return reg.ID != "" && reg.InstallationID != "" && reg.WorkloadID != "" &&
-		reg.PID > 0 && reg.BootID != "" && reg.ProcessGeneration != "" &&
-		reg.ExecutableIdentity != "" && digestPattern.MatchString(reg.ExecutableSHA256) &&
-		reg.CgroupPath != "" && reg.CgroupPath[0] == '/' && reg.CgroupPath[ len(reg.CgroupPath)-1 ] != '/'
+	return validRegistrationID(reg.ID) && validLogicalID(reg.InstallationID) && validLogicalID(reg.WorkloadID) &&
+		reg.PID > 0 && validLogicalID(reg.BootID) && validLogicalID(reg.ProcessGeneration) &&
+		validExecutableIdentity(reg.ExecutableIdentity, reg.ExecutableSHA256) && validCgroupPath(reg.CgroupPath)
 }
 
 func validEvidence(e ipc.PeerEvidence) bool {
-	return e.PID > 0 && e.BootID != "" && e.ProcessGeneration != "" &&
-		e.ExecutableIdentity != "" && digestPattern.MatchString(e.ExecutableSHA256) &&
-		e.CgroupPath != "" && e.CgroupPath[0] == '/' && e.CgroupPath[len(e.CgroupPath)-1] != '/'
+	return e.PID > 0 && validLogicalID(e.BootID) && validLogicalID(e.ProcessGeneration) &&
+		validExecutableIdentity(e.ExecutableIdentity, e.ExecutableSHA256) && validCgroupPath(e.CgroupPath)
+}
+
+func validRegistrationID(id string) bool {
+	if len(id) != 32 { return false }
+	decoded, err := hex.DecodeString(id)
+	return err == nil && len(decoded) == 16 && strings.ToLower(id) == id
+}
+
+func validLogicalID(value string) bool {
+	return value != "" && len(value) <= 256 && !strings.ContainsRune(value, 0)
+}
+
+func validExecutableIdentity(identity, digest string) bool {
+	if !digestPattern.MatchString(digest) { return false }
+	parts := strings.Split(identity, ":")
+	if len(parts) != 3 || parts[2] != digest { return false }
+	if _, err := strconv.ParseUint(parts[0], 10, 64); err != nil { return false }
+	if _, err := strconv.ParseUint(parts[1], 10, 64); err != nil { return false }
+	return true
+}
+
+func validCgroupPath(value string) bool {
+	return value != "" && path.IsAbs(value) && path.Clean(value) == value && value != "/"
 }
 
 func matches(reg Registration, evidence ipc.PeerEvidence) bool {
