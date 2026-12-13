@@ -29,6 +29,7 @@ const (
 	LifecycleServerCAEnv = "PRIDE_AI_LIFECYCLE_SERVER_CA_FILE"
 	LifecycleServerNameEnv = "PRIDE_AI_LIFECYCLE_SERVER_NAME"
 	LifecycleServerSPIFFEEnv = "PRIDE_AI_LIFECYCLE_SERVER_SPIFFE_ID"
+	LifecycleHostSPIFFEEnv = "PRIDE_AI_LIFECYCLE_HOST_SPIFFE_ID"
 )
 
 var (
@@ -42,6 +43,7 @@ type LifecycleClientConfig struct {
 	Address          string
 	ServerName       string
 	ServerSPIFFEID   string
+	HostSPIFFEID     string
 	ClientCertFile   string
 	ClientKeyFile    string
 	ServerCAFile     string
@@ -62,6 +64,7 @@ func LifecycleClientConfigFromEnv() (LifecycleClientConfig, error) {
 		ServerCAFile: strings.TrimSpace(os.Getenv(LifecycleServerCAEnv)),
 		ServerName: strings.TrimSpace(os.Getenv(LifecycleServerNameEnv)),
 		ServerSPIFFEID: strings.TrimSpace(os.Getenv(LifecycleServerSPIFFEEnv)),
+		HostSPIFFEID: strings.TrimSpace(os.Getenv(LifecycleHostSPIFFEEnv)),
 	}
 	if err := validateLifecycleClientConfig(cfg); err != nil { return LifecycleClientConfig{}, err }
 	return cfg, nil
@@ -87,6 +90,14 @@ func NewLifecycleClient(ctx context.Context, cfg LifecycleClientConfig) (*Lifecy
 
 	certificate, err := tls.LoadX509KeyPair(cfg.ClientCertFile, cfg.ClientKeyFile)
 	if err != nil { return nil, fmt.Errorf("%w: load Host client certificate and key", ErrLifecycleClientConfig) }
+	if len(certificate.Certificate) == 0 {
+		return nil, fmt.Errorf("%w: Host client certificate chain is empty", ErrLifecycleClientConfig)
+	}
+	hostLeaf, err := x509.ParseCertificate(certificate.Certificate[0])
+	if err != nil { return nil, fmt.Errorf("%w: parse Host client certificate", ErrLifecycleClientConfig) }
+	if !certificateHasSPIFFEIdentity(hostLeaf, cfg.HostSPIFFEID) {
+		return nil, fmt.Errorf("%w: Host client certificate does not contain the configured Host SPIFFE identity", ErrLifecycleClientConfig)
+	}
 	caPEM, err := os.ReadFile(cfg.ServerCAFile)
 	if err != nil { return nil, fmt.Errorf("%w: read AI Module server CA bundle", ErrLifecycleClientConfig) }
 	roots := x509.NewCertPool()
@@ -236,4 +247,12 @@ func validLifecycleCredentialRef(value string) bool {
 func validLifecycleIdentifier(value string, maxBytes int) bool {
 	return value != "" && len(value) <= maxBytes && utf8.ValidString(value) &&
 		strings.TrimSpace(value) == value && !strings.ContainsRune(value, 0)
+}
+
+func certificateHasSPIFFEIdentity(cert *x509.Certificate, expected string) bool {
+	if cert == nil { return false }
+	for _, uri := range cert.URIs {
+		if uri.String() == expected { return true }
+	}
+	return false
 }
