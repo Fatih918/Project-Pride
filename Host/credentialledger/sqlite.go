@@ -3,6 +3,7 @@ package credentialledger
 import (
 	"context"
 	"database/sql"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"os"
@@ -286,7 +287,10 @@ func scanRecord(row rowScanner) (Record, error) {
 // CreatePendingWithAttempt atomically reserves the ownership tuple and stores
 // only the hash of the one-time provisioning handle.
 func (s *SQLiteStore) CreatePendingWithAttempt(ctx context.Context, key Key, handleHash [32]byte, expiresAt time.Time) (Record, error) {
-	if s == nil || s.db == nil || !validKey(key) || zeroHandleHash(handleHash) {
+	if s == nil || s.db == nil || !validKey(key) {
+		return Record{}, ErrInvalidRecord
+	}
+	if zeroHandleHash(handleHash) {
 		return Record{}, ErrInvalidProvisioningAttempt
 	}
 	now := time.Now().UTC()
@@ -332,7 +336,7 @@ func (s *SQLiteStore) GetProvisioningAttempt(ctx context.Context, key Key, handl
 		if errors.Is(err, sql.ErrNoRows) { return ProvisioningAttempt{}, ErrProvisioningAttemptNotFound }
 		return ProvisioningAttempt{}, fmt.Errorf("read credential provisioning attempt: %w", err)
 	}
-	if len(storedHash) != len(handleHash) || !equalHandleHash(storedHash, handleHash[:]) {
+	if len(storedHash) != len(handleHash) || subtle.ConstantTimeCompare(storedHash, handleHash[:]) != 1 {
 		return ProvisioningAttempt{}, ErrProvisioningAttemptNotFound
 	}
 	attempt.Key = key
@@ -361,12 +365,6 @@ func zeroHandleHash(hash [32]byte) bool {
 	return hash == zero
 }
 
-func equalHandleHash(stored, presented []byte) bool {
-	if len(stored) != len(presented) { return false }
-	var diff byte
-	for i := range stored { diff |= stored[i] ^ presented[i] }
-	return diff == 0
-}
 
 
 // ListExpiredProvisioningAttempts returns keys whose still-active attempt has
