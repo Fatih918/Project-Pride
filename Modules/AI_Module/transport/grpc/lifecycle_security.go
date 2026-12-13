@@ -19,10 +19,22 @@ const (
 	lifecycleHostIdentityEnv = "PRIDE_AI_LIFECYCLE_ALLOWED_HOST_SPIFFE_ID"
 )
 
+// LifecycleTransportCredentials is an opaque marker for credentials created
+// by the exact-identity Host lifecycle TLS policy. Its inner credentials cannot
+// be supplied or replaced by callers outside this package.
+type LifecycleTransportCredentials struct {
+	inner credentials.TransportCredentials
+}
+
+func (c *LifecycleTransportCredentials) GRPCCredentials() credentials.TransportCredentials {
+	if c == nil { return nil }
+	return c.inner
+}
+
 // LifecycleServerTransportCredentialsFromEnv creates credentials exclusively
 // for the private Host control-plane listener. Unlike the SDK listener, this
 // endpoint has no insecure-local mode and accepts exactly one Host SPIFFE ID.
-func LifecycleServerTransportCredentialsFromEnv() (credentials.TransportCredentials, error) {
+func LifecycleServerTransportCredentialsFromEnv() (*LifecycleTransportCredentials, error) {
 	certFile, err := requiredLifecycleValue(lifecycleServerCertEnv)
 	if err != nil { return nil, err }
 	keyFile, err := requiredLifecycleValue(lifecycleServerKeyEnv)
@@ -40,7 +52,7 @@ func LifecycleServerTransportCredentialsFromEnv() (credentials.TransportCredenti
 	if !clientCAs.AppendCertsFromPEM(caPEM) {
 		return nil, fmt.Errorf("AI Module lifecycle client CA bundle contains no valid certificates")
 	}
-	return credentials.NewTLS(&tls.Config{
+	return &LifecycleTransportCredentials{inner: credentials.NewTLS(&tls.Config{
 		MinVersion: tls.VersionTLS13,
 		Certificates: []tls.Certificate{certificate},
 		ClientAuth: tls.RequireAndVerifyClientCert,
@@ -48,7 +60,7 @@ func LifecycleServerTransportCredentialsFromEnv() (credentials.TransportCredenti
 		VerifyConnection: func(state tls.ConnectionState) error {
 			return verifyLifecycleHostSPIFFEIdentity(state, expectedIdentity)
 		},
-	}), nil
+	})}, nil
 }
 
 func requiredLifecycleValue(name string) (string, error) {
