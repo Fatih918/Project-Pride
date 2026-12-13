@@ -80,12 +80,11 @@ func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key) er
 	default:
 		return credentialledger.ErrInvalidTransition
 	}
-	return c.publishSnapshot(ctx, nil)
+	return c.publishSnapshot(ctx)
 }
 
-// Revoke withdraws runtime authorization before it marks ownership as
-// revoking, and deletes the payload only after the revoking transition is
-// durable. A failed deletion leaves a durable revoking tombstone that can be
+// Revoke persists revocation intent, withdraws runtime authorization, and
+// deletes the payload only after both steps are complete. A failed deletion leaves a durable revoking tombstone that can be
 // retried by Revoke or Reconcile.
 func (c *Coordinator) Revoke(ctx context.Context, key credentialledger.Key) error {
 	if err := ctx.Err(); err != nil {
@@ -181,9 +180,8 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-// publishSnapshot derives the full active grant set from the ledger. When
-// exclude is non-nil, that exact key is omitted before a revocation transition.
-// The caller must hold c.mu.
+// publishSnapshot derives the full active grant set from the ledger. The
+// caller must hold c.mu.
 func (c *Coordinator) publishSnapshot(ctx context.Context) error {
 	records, err := c.ledger.List(ctx)
 	if err != nil {
