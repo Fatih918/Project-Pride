@@ -178,8 +178,7 @@ func mapHostCredentialKeyError(err error, unwrapping, provisioning bool) error {
 	case codes.PermissionDenied:
 		return ErrCredentialKeyAuthorization
 	case codes.DataLoss:
-		if unwrapping { return ErrCredentialKeyAuthentication }
-		return ErrCredentialKeyUnavailable
+		return ErrCredentialKeyAuthentication
 	case codes.FailedPrecondition:
 		if provisioning { return ErrCredentialProvisioningRejected }
 		return ErrUnsupportedCredentialEnvelope
