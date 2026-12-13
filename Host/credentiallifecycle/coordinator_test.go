@@ -277,6 +277,9 @@ func TestRecoverStartupAbortsPendingProvisioning(t *testing.T) {
 	if f.deleter.calls != 1 {
 		t.Fatalf("payload delete calls=%d, want 1", f.deleter.calls)
 	}
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, f.handle); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) {
+		t.Fatalf("startup recovery left provisioning handle valid: %v", err)
+	}
 }
 
 func TestActivateRequiresVerifiedModulePayload(t *testing.T) {
