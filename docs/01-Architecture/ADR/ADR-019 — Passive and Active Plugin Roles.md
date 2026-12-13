@@ -32,9 +32,11 @@ Examples of execution responsibilities include:
 - Video editing and other concrete transformations.
 - Other bounded actions that change or inspect external state.
 
-The current repository also uses the term **Passive Plugin** for some interface-related behavior. ADR-013 D4 permits a Passive Plugin to replace the Official Interface, and the current Plugin SDK Contract describes Passive Plugins primarily as interface extensions that are not executed by the Executor. That meaning is not identical to the preparation/optimization meaning proposed here.
+ADR-013 D4 explicitly establishes that a **Passive Plugin may provide, replace, or disable the Official Interface implementation** through a governed mechanism. The Official Interface itself is the platform's built-in interaction layer; it is not a Plugin. In the current product direction, Terminal is the built-in Official Interface, not an Official Passive Plugin. A Passive Plugin may replace that interface, subject to the trusted recovery and administration requirements.
 
-Without an explicit decision, the same label could describe unrelated responsibilities, and Plugin type metadata could be mistaken for execution policy or authorization.
+The current Plugin SDK Contract also describes Passive Plugins primarily as interface extensions not executed by the Executor. This is a valid part of the intended Passive role, but it does not cover the broader preparation, planning, optimization, and evaluation responsibilities considered here. ADR-013 D5 separately establishes Agentic Plugins as valid planning and orchestration extensions.
+
+The proposal therefore broadens and clarifies Passive Plugin responsibilities; it does not remove the interface-provider responsibility or reclassify the built-in Official Interface as a Plugin.
 
 ## 2. Decision proposal
 
@@ -51,10 +53,15 @@ The two roles are the primary workflow taxonomy, not a closed list of all possib
 
 A Passive Plugin contributes intelligence or preparation to a workflow. Its outputs may influence a plan, execution parameters, resource profile, provider choice, context selection, or evaluation recommendation.
 
+A Passive Plugin may provide an alternative user interaction interface under ADR-013 D4. The built-in Official Interface (currently Terminal) remains a platform interface, not a Plugin. A replacement Passive Plugin may receive user input, present workflow state, request confirmation through the supported contract, and display results. It does not gain authority to bypass Core or invoke Active capabilities directly.
+
+Passive interaction interfaces may remain available before, during, and after workflow execution. The Passive label describes the Plugin's responsibility, not whether its UI is currently visible or whether the Plugin is continuously running.
+
 Examples:
 
 | Example | Responsibility |
 |---|---|
+| Alternative Interface Plugin | Replace or extend the built-in Official Interface through a governed interface contract |
 | Agentic AI | Propose a task plan, decomposition, and revisions |
 | Token Optimizer | Propose context reduction, request shaping, or model-call minimization |
 | Compute Optimizer | Recommend CPU/RAM-aware execution profiles |
@@ -86,49 +93,61 @@ Examples:
 | OCR Engine | Extract text from supplied image or screen content |
 | Video Editor | Transform media according to an authorized operation |
 | File Tool | Read, write, move, or transform permitted files |
-| Terminal Tool | Execute explicitly authorized commands within its runtime boundary |
+| Command Execution Tool | Execute explicitly authorized commands within its runtime boundary |
+
+The command-execution capability is distinct from the built-in Terminal Official Interface. The fact that the Official Interface is named Terminal does not make it an Active Plugin or a Plugin at all.
 
 Active Plugin invocation is always subject to capability compatibility, caller identity, Core authorization, user confirmation policy, runtime readiness, and Host-enforced isolation.
 
 Active does not mean unrestricted, privileged, or automatically approved.
 
-### 2.3 UI and interface replacement are orthogonal
+### 2.3 Official Interface and Passive interface-provider Plugins
 
-The ability to provide, extend, replace, or disable an interface is an **interface-provider role/capability**, not the defining meaning of Passive Plugin in this proposal.
+The **Official Interface is a built-in platform interface, not a Plugin**. Terminal is the current built-in Official Interface. It must not be described as an Official Passive Plugin.
 
-ADR-013 D4 remains an architectural requirement: compliant Plugins may replace eligible non-kernel interface implementations through a governed mechanism, with a trusted recovery and administration path preserved.
+In accordance with ADR-013 D4, a **Passive Plugin may provide, extend, replace, or disable the built-in Official Interface implementation** through a governed replacement mechanism. The replacement Plugin is Passive because it provides the user interaction experience rather than directly executing workflow operations.
 
-The UI replacement role must be represented explicitly in a future contract. It must not be silently inferred from the Passive role, and it must not be lost when the Passive role is redefined around workflow preparation.
+A Passive interface-provider may:
+- Receive user requests and input through the supported interaction contract.
+- Present workflow state, progress, confirmations, and results.
+- Remain available before, during, and after workflow execution.
+- Replace the built-in Official Interface when selected and activated under platform policy.
+
+The interface implementation does not own workflow state, authorization, or execution authority. It must route requests through Core and must not invoke Active Plugin capabilities by bypassing Core. The trusted recovery and administration path required by ADR-013 D4 must remain available independently of the replaceable interface.
+
+This preserves the existing ADR-013 decision while clarifying that the Official Interface itself is not a Plugin and that Passive responsibilities also include preparation, planning, optimization, and evaluation.
 
 ## 3. Workflow relationship
 
 The proposed logical relationship is:
 
 ```text
-User Request
+Built-in Official Interface (Terminal) OR selected Passive Interface Plugin
     |
     v
 PRIDE Core — request intake and policy context
     |
     v
-Passive Plugin phase
-    |  plans, optimizes, evaluates, recommends
+Passive Plugin capabilities (optional)
+    |  plan, optimize, evaluate, recommend
+    |
     v
 PRIDE Core — validates plan, policy, permissions,
     |         capability availability and confirmation
     v
-Active Plugin phase
-    |  performs authorized operations
+Active Plugin capabilities (when required)
+    |  perform authorized operations
+    |
     v
 PRIDE Core — evaluates results and completion
     |
-    +----> Passive Plugin phase (optional reassessment)
+    +----> Passive Plugin capabilities (optional reassessment)
     |
     v
-User-facing result
+Selected user interface — progress, confirmation, result
 ```
 
-This is a conceptual flow, not a requirement that every workflow invoke both roles. Core may skip Passive Plugins when no preparation is needed. A workflow may invoke several Passive Plugins, one or more Active Plugins, or repeat a preparation/execution cycle when results require replanning.
+This is a conceptual flow, not a requirement that every workflow invoke both roles. The built-in Official Interface (Terminal) or a selected Passive interface-provider Plugin is the user interaction surface; it is not itself a workflow execution phase. Core may skip preparation-oriented Passive capabilities when no preparation is needed. A workflow may invoke several Passive capabilities, one or more Active capabilities, or repeat a preparation/execution cycle when results require replanning. The selected interface may continue presenting progress and collecting permitted user input throughout.
 
 Plugins communicate through the supported Plugin SDK and platform contracts. Passive and Active Plugins do not gain direct peer access or shared-memory access merely because they participate in the same workflow.
 
@@ -196,12 +215,12 @@ Replacing a provider must not change capability identity or weaken authorization
 
 ## 5. Terminology reconciliation
 
-This proposal changes the intended meaning of **Passive Plugin** from the older interface-centric usage to workflow preparation and optimization.
+This proposal broadens the meaning of **Passive Plugin**; it does not discard the existing interface-provider responsibility.
 
-The following existing decisions remain valid:
-- ADR-013's open-ended Plugin ecosystem and non-exhaustive categories.
-- ADR-013's ability to replace the Official Interface through a governed mechanism.
-- ADR-013's Agentic Plugin extensibility.
+The following existing decisions remain valid and must be preserved:
+- ADR-013 D4: the built-in Official Interface is replaceable by a compliant Passive Plugin through a governed mechanism. The built-in Official Interface (currently Terminal) is not itself a Plugin.
+- ADR-013 D5: Agentic Plugins may provide planning, decomposition, delegation, and orchestration.
+- ADR-013 D7: Plugin categories are descriptive and non-exhaustive, and a Plugin may provide multiple roles.
 - ADR-015's single Host, modular Core, and multi-interface architecture.
 - Core authorization and Host enforcement boundaries.
 - Plugin Module ownership of Plugin registry, discovery, installation, and lifecycle invariants.
@@ -214,7 +233,7 @@ The following documents require reconciliation after this ADR is accepted:
 5. Marketplace and registry descriptor schemas and developer documentation.
 6. Plugin Module roadmap and conformance fixtures.
 
-The reconciliation must preserve interface replacement as an independent capability/role and must not silently reinterpret existing installed Plugin records.
+The reconciliation must preserve Passive interface-provider semantics, keep the built-in Official Interface distinct from Plugins, and must not silently reinterpret existing installed Plugin records.
 
 ## 6. Security and failure considerations
 
@@ -262,7 +281,7 @@ This ADR does not:
 
 Before this proposal is marked Accepted:
 1. The project owner confirms the proposed meaning of Passive and Active.
-2. The interface-provider role is explicitly accepted as orthogonal to Passive/Active.
+2. ADR-013 D4 is preserved: the built-in Official Interface is not a Plugin, while an alternative interface provider is a Passive Plugin.
 3. The policy for a Plugin package exposing both roles is decided.
 4. The SDK and manifest migration strategy is agreed, including compatibility for existing Plugin records.
 5. The proposal is reconciled with ADR-013 and ADR-015 without changing their ownership boundaries.
