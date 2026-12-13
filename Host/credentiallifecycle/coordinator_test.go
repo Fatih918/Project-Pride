@@ -64,6 +64,7 @@ type fixture struct {
 	verifier    *testVerifier
 	coordinator *Coordinator
 	key         credentialledger.Key
+	handle      string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -98,9 +99,9 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) createPending(t *testing.T) {
 	t.Helper()
-	if _, err := f.ledger.CreatePending(context.Background(), f.key); err != nil {
-		t.Fatal(err)
-	}
+	session, err := f.coordinator.BeginProvisioning(context.Background(), f.key, time.Minute)
+	if err != nil { t.Fatal(err) }
+	f.handle = session.Handle
 }
 
 func (f *fixture) requireDenied(t *testing.T) {
@@ -131,7 +132,7 @@ func TestActivatePublishesDurableActiveOwnership(t *testing.T) {
 	f := newFixture(t)
 	f.createPending(t)
 
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 	record, err := f.ledger.Get(context.Background(), f.key)
