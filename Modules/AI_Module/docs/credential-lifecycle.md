@@ -152,3 +152,15 @@ key ID or envelope version. No production Host key service, OS keystore
 integration, envelope migration, rotation workflow, or key backup/restore
 implementation is claimed complete. These gates remain open until implemented
 and covered by migration, crash-recovery, and end-to-end tests.
+
+## Versioned credential envelope specification
+
+The normative v1 binary envelope, AES-256-GCM suite identifiers, exact AAD
+construction, parser validation rules, legacy-record detection/migration
+requirements, and deterministic test vector are defined in
+[credential-envelope-v1.md](credential-envelope-v1.md).
+
+This is a format specification only. The runtime still persists the legacy
+nonce+ciphertext blob and uses the environment-backed single-key source.
+No v1 envelope codec, keyring, migration command, or production Host key
+provider is implemented by this documentation change.
