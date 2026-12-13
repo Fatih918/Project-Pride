@@ -154,3 +154,8 @@ HostKeyProvider is a Linux-only client for the Host's authenticated Unix-domain 
 Normal WrapDEK and UnwrapDEK implement EnvelopeKeyProvider. WrapProvisioningDEK implements the separate ProvisioningEnvelopeKeyProvider. Callers must pass the Host-issued handle and stable operation ID to EncryptCredentialForProvisioning; the AI Module does not create either value or mutate Host ownership state.
 
 The client clears its transient mutable DEK copies and clears the mutable unwrapped response buffer after copying the DEK to the envelope operation. The envelope encryptor clears its DEK after payload encryption. These controls reduce exposure but do not guarantee compiler/runtime zeroization of all copies.
+
+
+HostKeyProvider configuration requires both ExpectedHostUID and ExpectedHostGID. Before any RPC is sent, the Linux client checks the connected socket peer with SO_PEERCRED and rejects a mismatched Host process identity. The expected UID/GID must come from trusted Host deployment configuration; they must not be learned from the socket itself.
+
+EncryptCredentialForProvisioning accepts a caller-owned 32-byte DEK. The caller must generate it with a CSPRNG, retain it only in mutable memory if retrying an uncertain operation, reuse the same DEK/handle/operation ID for that retry, and clear its original buffer when the operation is resolved. The method clears its internal copy. This is necessary because the Host ledger binds an operation ID to the fingerprint of the original DEK, while the Host currently re-executes an identical wrap retry with a fresh wrapping nonce rather than replaying a stored response.
