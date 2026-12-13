@@ -54,7 +54,7 @@ type ProvisioningSession struct {
 	ExpiresAt time.Time
 }
 
-const MaxProvisioningTTL = 10 * time.Minute
+const MaxProvisioningTTL = credentialledger.MaxProvisioningAttemptTTL
 
 type Coordinator struct {
 	mu         sync.Mutex
