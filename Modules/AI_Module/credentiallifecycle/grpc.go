@@ -52,5 +52,5 @@ func (s *GRPCServer) DeleteCredentialPayload(
 			return nil, status.Error(codes.Internal, "credential payload deletion failed")
 		}
 	}
-	return &emptypb.Empty{}, nil
+	return &credentiallifecyclepb.DeleteCredentialPayloadResponse{}, nil
 }
