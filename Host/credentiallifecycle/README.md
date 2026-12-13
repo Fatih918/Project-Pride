@@ -2,7 +2,7 @@
 
 The coordinator is the single serialized control-plane path between the
 Host-owned credential ownership ledger, runtime authorization, and Module
-payload cleanup.
+payload lifecycle operations.
 
 ## Ownership and concurrency boundary
 
@@ -19,21 +19,25 @@ records never appear in the authorization snapshot.
 
 ## Lifecycle operations
 
-- Activate: CAS pending to active, then publish a complete snapshot. If
-  publication fails, access remains fail-closed and startup/retry reconciliation
-  can republish the durable active record.
-- Revoke: persist active or pending to revoking first, then publish the
+- **Activate:** a pending record is activated only after the injected,
+  authenticated Module PayloadVerifier confirms that the exact Host-assigned
+  credential reference has a durably persisted payload. Module confirmation
+  is evidence of payload existence, not ownership authority. The Host performs
+  the state transition and publishes the active authorization snapshot.
+- **Revoke:** persist active or pending to revoking first, then publish the
   complete snapshot (which now excludes the record), then delete the Module
-  payload, and finally persist revoking to revoked. This ordering ensures a
-  crash before snapshot publication cannot cause startup reconciliation to
-  restore the revoked grant. Once revoking is durable, policy publication is
-  completed independently of caller cancellation. A failed delete leaves the
+  payload, and finally persist revoking to revoked. A failed delete leaves the
   durable record in revoking, with authorization withdrawn, so cleanup can be
   retried safely.
-- Reconcile: rebuild the complete runtime snapshot from durable active
-  records, then finish interrupted pending and revoking cleanup. A pending
-  record is considered an abandoned in-flight operation after Host startup and
-  is driven through revoking to revoked.
+- **Reconcile:** rebuild the complete runtime snapshot from active records and
+  retry cleanup for records already in revoking. It deliberately leaves
+  pending records untouched, so periodic reconciliation cannot abort a live
+  provisioning attempt.
+- **RecoverStartup:** call exactly once during Host startup, before credential
+  operations are accepted. It rebuilds the active authorization snapshot and
+  aborts all pending records left by the previous Host runtime by transitioning
+  them through revoking, deleting any orphan Module payload, and finalizing
+  revoked. Do not call this method from periodic workers.
 
 PayloadDeleter.DeleteCredential must be idempotent. A crash can occur after
 payload deletion but before the final ledger transition; recovery will retry
@@ -41,9 +45,10 @@ the deletion before marking the record revoked.
 
 ## Explicit limitations
 
-This package does not implement the production Module payload deletion
-adapter, Host process composition, cross-process coordinator locking, or
+This package does not yet persist provisioning-attempt handles, implement the
+provisioning-only DEK wrap capability, or provide production Host process
+composition. It also does not provide cross-process coordinator locking or
 AI Module credential migration. It must not be wired into workload-facing
-RPCs. The Host composition layer must enforce the single-coordinator
-invariant and supply a trusted, idempotent payload deleter before enabling
-credential lifecycle operations.
+grant/revoke RPCs. The Host composition layer must enforce the single-
+coordinator invariant and supply trusted Module verifier/deleter adapters
+before enabling credential lifecycle operations.
