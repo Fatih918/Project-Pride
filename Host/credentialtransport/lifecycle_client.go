@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"pride-host/credentialkeys"
 	"pride-host/credentialledger"
@@ -168,7 +169,7 @@ func (c *LifecycleClient) DeleteCredentialPayload(ctx context.Context, credentia
 	if c == nil || c.client == nil { return ErrLifecycleUnavailable }
 	if ctx == nil { return fmt.Errorf("%w: context is nil", ErrLifecycleClientConfig) }
 	if err := ctx.Err(); err != nil { return err }
-	if credentialRef == "" || strings.TrimSpace(credentialRef) != credentialRef {
+	if !validLifecycleCredentialRef(credentialRef) {
 		return credentialledger.ErrInvalidRecord
 	}
 	_, err := c.client.DeleteCredentialPayload(ctx, &credentiallifecyclepb.DeleteCredentialPayloadRequest{
@@ -195,9 +196,10 @@ func (d *PayloadDeleter) DeleteCredential(ctx context.Context, key credentialled
 	if d == nil || d.client == nil { return ErrLifecycleUnavailable }
 	if ctx == nil { return fmt.Errorf("%w: context is nil", ErrLifecycleClientConfig) }
 	if err := ctx.Err(); err != nil { return err }
-	if key.InstallationID == "" || key.WorkloadID == "" ||
+	if !validLifecycleIdentifier(key.InstallationID, 256) ||
+		!validLifecycleIdentifier(key.WorkloadID, 256) ||
 		key.Purpose != credentialkeys.PurposeAICredentialStorage ||
-		key.CredentialRef == "" || strings.TrimSpace(key.CredentialRef) != key.CredentialRef {
+		!validLifecycleCredentialRef(key.CredentialRef) {
 		return credentialledger.ErrInvalidRecord
 	}
 	_, err := d.client.DeleteCredentialPayload(ctx, &credentiallifecyclepb.DeleteCredentialPayloadRequest{
@@ -225,4 +227,13 @@ func mapLifecycleRPCError(ctx context.Context, err error) error {
 	default:
 		return fmt.Errorf("AI Module credential payload deletion failed: %s", status.Code(err))
 	}
+}
+
+func validLifecycleCredentialRef(value string) bool {
+	return validLifecycleIdentifier(value, 65535)
+}
+
+func validLifecycleIdentifier(value string, maxBytes int) bool {
+	return value != "" && len(value) <= maxBytes && utf8.ValidString(value) &&
+		strings.TrimSpace(value) == value && !strings.ContainsRune(value, 0)
 }
