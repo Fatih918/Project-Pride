@@ -27,6 +27,10 @@ func NewCredentialLifecycleGRPCServer(
 	if service == nil { return nil, fmt.Errorf("credential lifecycle service must not be nil") }
 	if address == "" { return nil, fmt.Errorf("credential lifecycle address must not be empty") }
 	if transportCredentials == nil { return nil, fmt.Errorf("credential lifecycle mTLS credentials must not be nil") }
+	host, _, splitErr := net.SplitHostPort(address)
+	if splitErr != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
+		return nil, fmt.Errorf("credential lifecycle listener must bind to an explicit loopback IP, got %q", address)
+	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil { return nil, fmt.Errorf("listen for Host credential lifecycle on %s: %w", address, err) }
 	grpcServer := grpc.NewServer(
