@@ -10,4 +10,4 @@
 - The resulting wrapped DEK uses the existing Envelope v1 AES-256-GCM encoding and AAD.
 - This service exposes no Unwrap operation. Normal Wrap and Unwrap continue to require the active authorization projection.
 
-This is a Host-side contract and cryptographic service foundation. It does not yet provide the production Module adapter, RPC transport, or production Host composition.
+This is a Host-side contract, cryptographic service, and authenticated local RPC adapter foundation. The RPC is enabled only when the Host supplies the provisioning service during credential-key server construction. The production AI Module client, credential-store factory wiring, full Host composition, and startup provisioning workflow remain unimplemented.
