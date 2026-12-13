@@ -16,8 +16,7 @@ func TestExecuteProvisioningWrapSerializesAndBindsOperation(t *testing.T) {
 	fingerprint := sha256.Sum256([]byte("request"))
 	calls := 0
 	execute := func() error { calls++; return nil }
-	args := []any{f.key.InstallationID, f.key.WorkloadID, f.key.Purpose, f.key.CredentialRef, f.handle, "operation-1", fingerprint, execute}
-	if err := f.coordinator.ExecuteProvisioningWrap(context.Background(), args[0].(string), args[1].(string), args[2].(uint32), args[3].(string), args[4].(string), args[5].(string), args[6].([32]byte), args[7].(func() error)); err != nil {
+	if err := f.coordinator.ExecuteProvisioningWrap(context.Background(), f.key.InstallationID, f.key.WorkloadID, f.key.Purpose, f.key.CredentialRef, f.handle, "operation-1", fingerprint, execute); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.coordinator.ExecuteProvisioningWrap(context.Background(), f.key.InstallationID, f.key.WorkloadID, f.key.Purpose, f.key.CredentialRef, f.handle, "operation-1", fingerprint, execute); err != nil {
