@@ -47,7 +47,7 @@ type UnixSocketListener struct {
 }
 
 // ListenCredentialSocket creates a local-only Unix-domain socket with
-// root/control-plane-managed filesystem permissions. It refuses to remove or
+// control-plane-managed filesystem permissions. It refuses to remove or
 // replace any pre-existing path, including stale sockets.
 func ListenCredentialSocket(cfg UnixSocketConfig) (*UnixSocketListener, error) {
 	if !validSocketConfig(cfg) {
@@ -79,7 +79,7 @@ func ListenCredentialSocket(cfg UnixSocketConfig) (*UnixSocketListener, error) {
 		return nil, fmt.Errorf("inspect newly created credential socket: %w", err)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode()&os.ModeSocket != 0 {
+	if !ok || info.Mode()&os.ModeSocket == 0 {
 		_ = listener.Close()
 		return nil, ErrInsecureSocketDirectory
 	}
