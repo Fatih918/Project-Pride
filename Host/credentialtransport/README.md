@@ -27,11 +27,10 @@ metadata.
 ## Protobuf generation
 
 The canonical schema is
-`contracts/pride/cryptography/v1/credential_key.proto`. From the repository
-root, run:
+`contracts/pride/cryptography/v1/credential_key.proto`. From the repository root, run:
 
 ```sh
-buf generate contracts
+cd contracts && buf generate
 ```
 
 Generated Go bindings are written under
