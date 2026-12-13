@@ -9,7 +9,7 @@ import (
 	credentiallifecyclepb "pride-ai-module/pride/credentials/v1"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
+	grpcsecurity "pride-ai-module/transport/grpc"
 )
 
 type CredentialLifecycleGRPCServer struct {
@@ -22,19 +22,21 @@ type CredentialLifecycleGRPCServer struct {
 func NewCredentialLifecycleGRPCServer(
 	service *credentiallifecycle.PayloadService,
 	address string,
-	transportCredentials credentials.TransportCredentials,
+	transportCredentials *grpcsecurity.LifecycleTransportCredentials,
 ) (*CredentialLifecycleGRPCServer, error) {
 	if service == nil { return nil, fmt.Errorf("credential lifecycle service must not be nil") }
 	if address == "" { return nil, fmt.Errorf("credential lifecycle address must not be empty") }
-	if transportCredentials == nil { return nil, fmt.Errorf("credential lifecycle mTLS credentials must not be nil") }
 	host, _, splitErr := net.SplitHostPort(address)
 	if splitErr != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() {
 		return nil, fmt.Errorf("credential lifecycle listener must bind to an explicit loopback IP, got %q", address)
 	}
+	if transportCredentials == nil || transportCredentials.GRPCCredentials() == nil {
+		return nil, fmt.Errorf("credential lifecycle mTLS credentials must come from the lifecycle security policy")
+	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil { return nil, fmt.Errorf("listen for Host credential lifecycle on %s: %w", address, err) }
 	grpcServer := grpc.NewServer(
-		grpc.Creds(transportCredentials),
+		grpc.Creds(transportCredentials.GRPCCredentials()),
 		grpc.MaxRecvMsgSize(16<<10),
 		grpc.MaxSendMsgSize(16<<10),
 		grpc.MaxHeaderListSize(4<<10),
