@@ -212,7 +212,7 @@ func TestSQLiteLedgerProvisioningAttemptExpiryAndInvalidation(t *testing.T) {
 	}
 }
 
-func TestSQLiteLedgerListsOnlyExpiredActiveAttempts(t *testing.T) {
+func TestSQLiteLedgerListsAbandonedPendingRecords(t *testing.T) {
 	ctx := context.Background()
 	store, _ := openTestStore(t)
 	defer store.Close()
@@ -224,7 +224,7 @@ func TestSQLiteLedgerListsOnlyExpiredActiveAttempts(t *testing.T) {
 	if _, err := store.db.ExecContext(ctx, "UPDATE credential_provisioning_attempts SET expires_at_ns=? WHERE credential_ref=?", time.Now().UTC().Add(-time.Second).UnixNano(), key.CredentialRef); err != nil {
 		t.Fatal(err)
 	}
-	keys, err := store.ListExpiredProvisioningAttempts(ctx, time.Now().UTC())
+	keys, err := store.ListAbandonedProvisioningRecords(ctx, time.Now().UTC())
 	if err != nil { t.Fatal(err) }
 	if len(keys) != 1 || keys[0] != key { t.Fatalf("expired keys=%+v, want %+v", keys, key) }
 }
@@ -264,4 +264,18 @@ PRAGMA user_version = 1;
 	var tableCount int
 	if err := store.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='credential_provisioning_attempts'").Scan(&tableCount); err != nil { t.Fatal(err) }
 	if tableCount != 1 { t.Fatal("provisioning attempt table missing after migration") }
+}
+
+
+func TestSQLiteLedgerListsPendingRecordWithoutAttemptAsAbandoned(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	defer store.Close()
+	key := testKey()
+	if _, err := store.CreatePending(ctx, key); err != nil { t.Fatal(err) }
+	keys, err := store.ListAbandonedProvisioningRecords(ctx, time.Now().UTC())
+	if err != nil { t.Fatal(err) }
+	if len(keys) != 1 || keys[0] != key {
+		t.Fatalf("abandoned pending keys=%+v, want %+v", keys, key)
+	}
 }
