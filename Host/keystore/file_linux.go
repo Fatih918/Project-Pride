@@ -9,9 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -22,8 +22,8 @@ const (
 )
 
 type LinuxFileStore struct {
-	dirFD     int
-	dir       string
+	mu          sync.Mutex
+	dirFD       int
 	expectedUID int
 }
 
@@ -47,13 +47,14 @@ func NewLinuxFileStore(dir string, expectedUID int) (*LinuxFileStore, error) {
 		unix.Close(fd)
 		return nil, errors.New("keystore directory ownership or permissions are unsafe")
 	}
-	return &LinuxFileStore{dirFD: fd, dir: dir, expectedUID: expectedUID}, nil
+	return &LinuxFileStore{dirFD: fd, expectedUID: expectedUID}, nil
 }
 
 func (s *LinuxFileStore) Close() error {
-	if s == nil || s.dirFD < 0 {
-		return nil
-	}
+	if s == nil { return nil }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dirFD < 0 { return nil }
 	fd := s.dirFD
 	s.dirFD = -1
 	return unix.Close(fd)
@@ -92,11 +93,16 @@ func (s *LinuxFileStore) Rotate(ctx context.Context) (Key, error) {
 }
 
 func (s *LinuxFileStore) lock(how int) error {
-	if s == nil || s.dirFD < 0 { return errors.New("keystore is closed") }
-	if err := unix.Flock(s.dirFD, how); err != nil { return fmt.Errorf("lock keystore: %w", err) }
+	if s == nil { return errors.New("keystore is closed") }
+	s.mu.Lock()
+	if s.dirFD < 0 { s.mu.Unlock(); return errors.New("keystore is closed") }
+	if err := unix.Flock(s.dirFD, how); err != nil { s.mu.Unlock(); return fmt.Errorf("lock keystore: %w", err) }
 	return nil
 }
-func (s *LinuxFileStore) unlock() { _ = unix.Flock(s.dirFD, unix.LOCK_UN) }
+func (s *LinuxFileStore) unlock() {
+	_ = unix.Flock(s.dirFD, unix.LOCK_UN)
+	s.mu.Unlock()
+}
 
 func (s *LinuxFileStore) readActiveID() (string, error) {
 	data, err := s.readFile("active", 32)
