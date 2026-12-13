@@ -63,9 +63,10 @@ AI Module lifecycle listener. It requires:
 
 TLS 1.3 or newer is required. Standard certificate-chain and DNS-name
 verification remain enabled; an additional exact URI SAN check pins the
-AI Module service identity. The Host certificate is presented for mutual TLS
-and must chain to the AI Module's configured client CA and contain the exact
-Host SPIFFE identity configured on the Module.
+AI Module service identity. The Host certificate is presented for mutual TLS. The client validates that
+its leaf certificate contains the configured exact Host SPIFFE URI SAN before
+dialing; the AI Module then validates the certificate chain against its client
+CA and independently enforces the same exact Host SPIFFE identity.
 
 Certificate files must be provisioned by the trusted Host deployment
 environment with private-key permissions restricted to the Host service
@@ -99,6 +100,7 @@ The Host-side environment contract is explicit:
 - `PRIDE_AI_LIFECYCLE_SERVER_CA_FILE`
 - `PRIDE_AI_LIFECYCLE_SERVER_NAME`
 - `PRIDE_AI_LIFECYCLE_SERVER_SPIFFE_ID`
+- `PRIDE_AI_LIFECYCLE_HOST_SPIFFE_ID`
 
 Use `LifecycleClientConfigFromEnv` to validate the complete configuration or
 `NewLifecycleClientFromEnv` to construct the client. The Host server name must
