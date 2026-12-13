@@ -2,6 +2,7 @@ package credential
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -91,10 +92,41 @@ func (s *Service) Delete(
 	if ref == "" {
 		return fmt.Errorf("credential reference must not be empty")
 	}
+	if s == nil || s.store == nil {
+		return fmt.Errorf("credential service store must not be nil")
+	}
 
 	if err := s.store.Delete(ctx, ref); err != nil {
 		return fmt.Errorf("delete credential: %w", err)
 	}
 
+	return nil
+}
+
+// DeleteIdempotent removes a credential payload if it exists. It is intended
+// for trusted lifecycle recovery paths that may retry after an uncertain
+// result (for example, a process crash after deletion but before the Host
+// ownership ledger records completion). Reference-in-use and storage errors
+// remain failures; only ErrNotFound is treated as successful completion.
+func (s *Service) DeleteIdempotent(
+	ctx context.Context,
+	ref string,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if ref == "" {
+		return fmt.Errorf("credential reference must not be empty")
+	}
+	if s == nil || s.store == nil {
+		return fmt.Errorf("credential service store must not be nil")
+	}
+
+	if err := s.store.Delete(ctx, ref); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return fmt.Errorf("delete credential idempotently: %w", err)
+	}
 	return nil
 }
