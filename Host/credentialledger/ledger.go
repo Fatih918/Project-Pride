@@ -26,6 +26,8 @@ var (
 
 type State string
 
+const MaxProvisioningAttemptTTL = 10 * time.Minute
+
 const (
 	StatePending  State = "pending"
 	StateActive   State = "active"
