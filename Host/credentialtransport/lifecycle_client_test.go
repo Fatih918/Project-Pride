@@ -25,7 +25,7 @@ func (s *lifecycleRPCStub) DeleteCredentialPayload(_ context.Context, req *crede
 func TestValidateLifecycleClientConfigRequiresLoopbackAndExactServerIdentity(t *testing.T) {
 	base := LifecycleClientConfig{
 		Address:"127.0.0.1:50053", ServerName:"localhost",
-		ServerSPIFFEID:"spiffe://pride.test/ai-module/lifecycle",
+		ServerSPIFFEID:"spiffe://pride.test/ai-module/lifecycle", HostSPIFFEID:"spiffe://pride.test/host/lifecycle",
 		ClientCertFile:"/run/pride/host-client.crt", ClientKeyFile:"/run/pride/host-client.key",
 		ServerCAFile:"/run/pride/ai-module-ca.pem",
 	}
@@ -106,7 +106,7 @@ func TestPayloadDeleterHonorsCanceledContextWithoutRPC(t *testing.T) {
 }
 
 func TestLifecycleClientConfigFromEnvRequiresAllExplicitValues(t *testing.T) {
-	names := []string{LifecycleAddressEnv,LifecycleClientCertEnv,LifecycleClientKeyEnv,LifecycleServerCAEnv,LifecycleServerNameEnv,LifecycleServerSPIFFEEnv}
+	names := []string{LifecycleAddressEnv,LifecycleClientCertEnv,LifecycleClientKeyEnv,LifecycleServerCAEnv,LifecycleServerNameEnv,LifecycleServerSPIFFEEnv,LifecycleHostSPIFFEEnv}
 	for _,name:=range names { t.Setenv(name,"") }
 	if _,err:=LifecycleClientConfigFromEnv(); !errors.Is(err,ErrLifecycleClientConfig) {
 		t.Fatalf("missing environment configuration error=%v",err)
@@ -117,9 +117,10 @@ func TestLifecycleClientConfigFromEnvRequiresAllExplicitValues(t *testing.T) {
 	t.Setenv(LifecycleServerCAEnv,"/run/pride/ai-module-ca.pem")
 	t.Setenv(LifecycleServerNameEnv,"localhost")
 	t.Setenv(LifecycleServerSPIFFEEnv,"spiffe://pride.test/ai-module/lifecycle")
+	t.Setenv(LifecycleHostSPIFFEEnv,"spiffe://pride.test/host/lifecycle")
 	cfg,err:=LifecycleClientConfigFromEnv()
 	if err!=nil { t.Fatalf("valid environment config rejected: %v",err) }
-	if cfg.Address!="127.0.0.1:50053" || cfg.ServerSPIFFEID!="spiffe://pride.test/ai-module/lifecycle" {
+	if cfg.Address!="127.0.0.1:50053" || cfg.ServerSPIFFEID!="spiffe://pride.test/ai-module/lifecycle" || cfg.HostSPIFFEID!="spiffe://pride.test/host/lifecycle" {
 		t.Fatalf("unexpected parsed config: %+v",cfg)
 	}
 }
