@@ -131,7 +131,7 @@ backup/restore artifact references them. KEK rotation changes the active key
 for new wraps and rewraps existing DEKs through the same authenticated service
 boundary. Retirement requires durable inventory and backup evidence.
 
-The Host owns provisioning validation and KEK custody. The AI Module now has a Linux Unix-socket gRPC client adapter for normal Wrap/Unwrap and the separate provisioning-wrap RPC, plus an explicit EncryptCredentialForProvisioning entry point. This adapter is not yet wired into the production credential-store factory or Module startup composition. Windows named-pipe transport, macOS local IPC, production provisioning orchestration, secure storage, rotation, backup, and recovery remain separate implementation milestones.
+The Host owns provisioning validation and KEK custody. The AI Module now has a Linux Unix-socket gRPC client adapter for normal Wrap/Unwrap and the separate provisioning-wrap RPC, plus an explicit EncryptCredentialForProvisioning entry point. The Linux adapter is wired into the AI Module credential-store factory and executable startup. Host-backed Envelope v1 is the default provider mode. Startup pins the expected Host UID/GID, connects to the configured Unix socket, and refuses databases containing legacy or malformed credential records. It never falls back to the legacy environment key. The legacy AES-GCM store remains available only when `PRIDE_AI_CREDENTIAL_KEY_PROVIDER=legacy` is explicitly selected. Windows named-pipe transport, macOS local IPC, production provisioning orchestration, secure storage, rotation, backup, recovery, and explicit legacy-record migration remain separate implementation milestones.
 
 ## 7. Compatibility and non-goals
 
