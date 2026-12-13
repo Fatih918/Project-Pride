@@ -298,3 +298,27 @@ func TestActivateRequiresVerifiedModulePayload(t *testing.T) {
 	}
 }
 
+
+func TestNewRequiresPayloadVerifier(t *testing.T) {
+	if _, err := New(nil, authorization.NewAuthorizer(), &testDeleter{}, &testVerifier{}); !errors.Is(err, ErrInvalidDependency) {
+		t.Fatalf("expected ErrInvalidDependency for missing ledger, got %v", err)
+	}
+	if _, err := New(&testLedgerStub{}, authorization.NewAuthorizer(), &testDeleter{}, nil); !errors.Is(err, ErrInvalidDependency) {
+		t.Fatalf("expected ErrInvalidDependency for missing verifier, got %v", err)
+	}
+}
+
+type testLedgerStub struct{}
+
+func (*testLedgerStub) CreatePending(context.Context, credentialledger.Key) (credentialledger.Record, error) {
+	return credentialledger.Record{}, errors.New("not implemented")
+}
+func (*testLedgerStub) Get(context.Context, credentialledger.Key) (credentialledger.Record, error) {
+	return credentialledger.Record{}, errors.New("not implemented")
+}
+func (*testLedgerStub) List(context.Context) ([]credentialledger.Record, error) {
+	return nil, errors.New("not implemented")
+}
+func (*testLedgerStub) Transition(context.Context, credentialledger.Key, credentialledger.State, int64, credentialledger.State) (credentialledger.Record, error) {
+	return credentialledger.Record{}, errors.New("not implemented")
+}
