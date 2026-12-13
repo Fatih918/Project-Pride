@@ -104,23 +104,24 @@ func (c *Coordinator) Revoke(ctx context.Context, key credentialledger.Key) erro
 	}
 	switch record.State {
 	case credentialledger.StateActive, credentialledger.StatePending:
-		// Publish a complete snapshot that excludes this key before changing
-		// durable state or touching the payload. If publication fails, deletion
-		// is not attempted.
-		if err := c.publishSnapshot(ctx, &key); err != nil {
-			return fmt.Errorf("withdraw credential authorization: %w", err)
-		}
+		// Persist revocation intent first. If the Host crashes before policy
+		// publication, startup reconciliation sees revoking and cannot restore
+		// this grant from a stale active snapshot.
 		record, err = c.ledger.Transition(ctx, key, record.State, record.Revision, credentialledger.StateRevoking)
 		if err != nil {
-			// Authorization remains withdrawn. A retry can safely continue.
 			return fmt.Errorf("mark credential ownership revoking: %w", err)
 		}
+		// Once revocation is durable, complete policy withdrawal even if the
+		// caller cancels. Payload deletion still uses the caller context.
+		if err := c.publishSnapshot(context.WithoutCancel(ctx)); err != nil {
+			return fmt.Errorf("withdraw credential authorization: %w", err)
+		}
 	case credentialledger.StateRevoking:
-		if err := c.publishSnapshot(ctx, nil); err != nil {
+		if err := c.publishSnapshot(ctx); err != nil {
 			return fmt.Errorf("publish revoking credential snapshot: %w", err)
 		}
 	case credentialledger.StateRevoked:
-		return c.publishSnapshot(ctx, nil)
+		return c.publishSnapshot(ctx)
 	default:
 		return credentialledger.ErrInvalidRecord
 	}
@@ -149,7 +150,7 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if err := c.publishSnapshot(ctx, nil); err != nil {
+	if err := c.publishSnapshot(ctx); err != nil {
 		return fmt.Errorf("publish credential authorization snapshot: %w", err)
 	}
 	records, err := c.ledger.List(ctx)
@@ -183,7 +184,7 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 // publishSnapshot derives the full active grant set from the ledger. When
 // exclude is non-nil, that exact key is omitted before a revocation transition.
 // The caller must hold c.mu.
-func (c *Coordinator) publishSnapshot(ctx context.Context, exclude *credentialledger.Key) error {
+func (c *Coordinator) publishSnapshot(ctx context.Context) error {
 	records, err := c.ledger.List(ctx)
 	if err != nil {
 		return err
@@ -191,9 +192,6 @@ func (c *Coordinator) publishSnapshot(ctx context.Context, exclude *credentialle
 	grants := make([]authorization.Grant, 0, len(records))
 	for _, record := range records {
 		if record.State != credentialledger.StateActive {
-			continue
-		}
-		if exclude != nil && record.Key == *exclude {
 			continue
 		}
 		grants = append(grants, authorization.Grant{
