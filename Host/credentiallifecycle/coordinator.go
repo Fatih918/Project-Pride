@@ -100,11 +100,15 @@ func (c *Coordinator) BeginProvisioning(ctx context.Context, key credentialledge
 func (c *Coordinator) ValidateProvisioningAttempt(ctx context.Context, key credentialledger.Key, handle string) error {
 	if err := ctx.Err(); err != nil { return err }
 	if c == nil || !credentialledgerKeyValid(key) || handle == "" { return ErrInvalidRequest }
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.validateProvisioningAttemptLocked(ctx, key, handle)
+}
+
+func (c *Coordinator) validateProvisioningAttemptLocked(ctx context.Context, key credentialledger.Key, handle string) error {
 	raw, err := base64.RawURLEncoding.DecodeString(handle)
 	if err != nil || len(raw) != 32 { return credentialledger.ErrInvalidProvisioningAttempt }
 	hash := sha256.Sum256(raw)
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	record, err := c.ledger.Get(ctx, key)
 	if err != nil { return err }
 	if record.State != credentialledger.StatePending { return credentialledger.ErrInvalidProvisioningAttempt }
@@ -120,7 +124,7 @@ func (c *Coordinator) invalidateProvisioningAttempt(ctx context.Context, key cre
 // authenticated Module adapter verifies the exact durable payload. The Module
 // cannot activate ownership itself. If policy publication fails, the durable
 // record remains active but runtime access stays fail-closed until Reconcile.
-func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key) error {
+func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key, handle string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -137,6 +141,9 @@ func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key) er
 	}
 	switch record.State {
 	case credentialledger.StatePending:
+		if err := c.validateProvisioningAttemptLocked(ctx, key, handle); err != nil {
+			return fmt.Errorf("validate credential provisioning attempt: %w", err)
+		}
 		if err := c.verifier.VerifyCredential(ctx, key); err != nil {
 			return fmt.Errorf("%w: %v", ErrPayloadUnverified, err)
 		}
