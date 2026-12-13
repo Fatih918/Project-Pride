@@ -86,17 +86,19 @@ func MigrateSQLiteCredentialsToEnvelopeV1(
 				return report, fmt.Errorf("decrypt legacy credential ciphertext: %w", err)
 			}
 			envelope, encryptErr := target.EncryptCredential(ctx, record.Ref, plaintext)
-			clear(plaintext)
 			if encryptErr != nil {
+				clear(plaintext)
 				return report, fmt.Errorf("encrypt credential for Envelope v1: %w", encryptErr)
 			}
 			verified, verifyErr := target.DecryptCredential(ctx, record.Ref, envelope)
 			if verifyErr != nil {
+				clear(plaintext)
 				clear(envelope)
 				return report, fmt.Errorf("verify migrated credential envelope: %w", verifyErr)
 			}
 			matches := bytes.Equal(verified, plaintext)
 			clear(verified)
+			clear(plaintext)
 			if !matches {
 				clear(envelope)
 				return report, errors.New("migrated credential envelope failed plaintext verification")
