@@ -1,0 +1,195 @@
+package credentialtransport
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"os"
+	"strings"
+
+	"pride-host/credentialkeys"
+	"pride-host/credentialledger"
+	credentiallifecyclepb "pride-host/credentialtransport/gen/pride/credentials/v1"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
+)
+
+var (
+	ErrLifecycleClientConfig = errors.New("invalid AI credential lifecycle client configuration")
+	ErrLifecycleRemoteAuth   = errors.New("AI Module credential lifecycle authentication failed")
+	ErrLifecycleUnavailable  = errors.New("AI Module credential lifecycle service unavailable")
+	ErrPayloadInUse          = errors.New("credential payload is still referenced by an AI configuration")
+)
+
+type LifecycleClientConfig struct {
+	Address          string
+	ServerName       string
+	ServerSPIFFEID   string
+	ClientCertFile   string
+	ClientKeyFile    string
+	ServerCAFile     string
+}
+
+type LifecycleClient struct {
+	conn   *grpc.ClientConn
+	client credentiallifecyclepb.CredentialLifecycleServiceClient
+}
+
+// NewLifecycleClient establishes a blocking mTLS connection to the private
+// AI Module control-plane listener. Both the server certificate chain and its
+// exact SPIFFE URI SAN are verified before the client is returned.
+func NewLifecycleClient(ctx context.Context, cfg LifecycleClientConfig) (*LifecycleClient, error) {
+	if ctx == nil || ctx.Err() != nil {
+		if ctx == nil { return nil, fmt.Errorf("%w: context is nil", ErrLifecycleClientConfig) }
+		return nil, ctx.Err()
+	}
+	if err := validateLifecycleClientConfig(cfg); err != nil { return nil, err }
+
+	certificate, err := tls.LoadX509KeyPair(cfg.ClientCertFile, cfg.ClientKeyFile)
+	if err != nil { return nil, fmt.Errorf("%w: load Host client certificate and key", ErrLifecycleClientConfig) }
+	caPEM, err := os.ReadFile(cfg.ServerCAFile)
+	if err != nil { return nil, fmt.Errorf("%w: read AI Module server CA bundle", ErrLifecycleClientConfig) }
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(caPEM) {
+		return nil, fmt.Errorf("%w: AI Module server CA bundle has no valid certificates", ErrLifecycleClientConfig)
+	}
+
+	tlsConfig := &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		ServerName: cfg.ServerName,
+		RootCAs: roots,
+		Certificates: []tls.Certificate{certificate},
+		VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) == 0 {
+				return errors.New("AI Module server certificate is missing")
+			}
+			for _, uri := range state.PeerCertificates[0].URIs {
+				if uri.String() == cfg.ServerSPIFFEID { return nil }
+			}
+			return errors.New("AI Module server certificate does not contain the authorized SPIFFE identity")
+		},
+	}
+	dialCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	conn, err := grpc.DialContext(
+		dialCtx,
+		cfg.Address,
+		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
+		grpc.WithBlock(),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(16<<10), grpc.MaxCallSendMsgSize(16<<10)),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("%w: establish authenticated control-plane connection", ErrLifecycleUnavailable)
+	}
+	return &LifecycleClient{
+		conn: conn,
+		client: credentiallifecyclepb.NewCredentialLifecycleServiceClient(conn),
+	}, nil
+}
+
+func validateLifecycleClientConfig(cfg LifecycleClientConfig) error {
+	host, _, err := net.SplitHostPort(cfg.Address)
+	if err != nil || host == "" {
+		return fmt.Errorf("%w: address must contain an explicit loopback IP and port", ErrLifecycleClientConfig)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("%w: address must use a loopback IP", ErrLifecycleClientConfig)
+	}
+	if strings.TrimSpace(cfg.ServerName) != cfg.ServerName || cfg.ServerName == "" || strings.ContainsAny(cfg.ServerName, " /\\\t\r\n") {
+		return fmt.Errorf("%w: server name must be an explicit DNS name", ErrLifecycleClientConfig)
+	}
+	if !validAbsoluteSPIFFEID(cfg.ServerSPIFFEID) {
+		return fmt.Errorf("%w: server SPIFFE identity must be an absolute spiffe://trust-domain/path URI", ErrLifecycleClientConfig)
+	}
+	if strings.TrimSpace(cfg.ClientCertFile) != cfg.ClientCertFile || cfg.ClientCertFile == "" ||
+		strings.TrimSpace(cfg.ClientKeyFile) != cfg.ClientKeyFile || cfg.ClientKeyFile == "" ||
+		strings.TrimSpace(cfg.ServerCAFile) != cfg.ServerCAFile || cfg.ServerCAFile == "" {
+		return fmt.Errorf("%w: client certificate, key, and server CA paths are required", ErrLifecycleClientConfig)
+	}
+	return nil
+}
+
+func validAbsoluteSPIFFEID(value string) bool {
+	identity, err := url.Parse(value)
+	return err == nil && identity.Scheme == "spiffe" && identity.Host != "" &&
+		identity.Path != "" && identity.RawQuery == "" && identity.Fragment == "" &&
+		identity.User == nil && identity.Port() == ""
+}
+
+func (c *LifecycleClient) Close() error {
+	if c == nil || c.conn == nil { return nil }
+	return c.conn.Close()
+}
+
+// DeleteCredentialPayload is safe to retry. The Module treats an already
+// absent payload as successful completion.
+func (c *LifecycleClient) DeleteCredentialPayload(ctx context.Context, credentialRef string) error {
+	if c == nil || c.client == nil { return ErrLifecycleUnavailable }
+	if ctx == nil { return fmt.Errorf("%w: context is nil", ErrLifecycleClientConfig) }
+	if err := ctx.Err(); err != nil { return err }
+	if credentialRef == "" || strings.TrimSpace(credentialRef) != credentialRef {
+		return credentialledger.ErrInvalidRecord
+	}
+	_, err := c.client.DeleteCredentialPayload(ctx, &credentiallifecyclepb.DeleteCredentialPayloadRequest{
+		CredentialRef: credentialRef,
+	})
+	return mapLifecycleRPCError(ctx, err)
+}
+
+type lifecycleRPC interface {
+	DeleteCredentialPayload(context.Context, *credentiallifecyclepb.DeleteCredentialPayloadRequest, ...grpc.CallOption) (*credentiallifecyclepb.DeleteCredentialPayloadResponse, error)
+}
+
+type PayloadDeleter struct { client lifecycleRPC }
+
+func NewPayloadDeleter(client lifecycleRPC) (*PayloadDeleter, error) {
+	if client == nil { return nil, ErrLifecycleClientConfig }
+	return &PayloadDeleter{client: client}, nil
+}
+
+// DeleteCredential adapts the authenticated Module RPC to the Host coordinator.
+// The ownership key is validated before dispatch; the Module still owns and
+// validates the actual payload and configuration-reference integrity.
+func (d *PayloadDeleter) DeleteCredential(ctx context.Context, key credentialledger.Key) error {
+	if d == nil || d.client == nil { return ErrLifecycleUnavailable }
+	if ctx == nil { return fmt.Errorf("%w: context is nil", ErrLifecycleClientConfig) }
+	if err := ctx.Err(); err != nil { return err }
+	if key.InstallationID == "" || key.WorkloadID == "" ||
+		key.Purpose != credentialkeys.PurposeAICredentialStorage ||
+		key.CredentialRef == "" || strings.TrimSpace(key.CredentialRef) != key.CredentialRef {
+		return credentialledger.ErrInvalidRecord
+	}
+	_, err := d.client.DeleteCredentialPayload(ctx, &credentiallifecyclepb.DeleteCredentialPayloadRequest{
+		CredentialRef: key.CredentialRef,
+	})
+	return mapLifecycleRPCError(ctx, err)
+}
+
+func mapLifecycleRPCError(ctx context.Context, err error) error {
+	if err == nil { return nil }
+	if ctx != nil && ctx.Err() != nil { return ctx.Err() }
+	switch status.Code(err) {
+	case codes.Canceled:
+		return context.Canceled
+	case codes.DeadlineExceeded:
+		return context.DeadlineExceeded
+	case codes.FailedPrecondition:
+		return ErrPayloadInUse
+	case codes.InvalidArgument:
+		return credentialledger.ErrInvalidRecord
+	case codes.Unauthenticated, codes.PermissionDenied:
+		return ErrLifecycleRemoteAuth
+	case codes.Unavailable, codes.ResourceExhausted:
+		return ErrLifecycleUnavailable
+	default:
+		return fmt.Errorf("AI Module credential payload deletion failed: %s", status.Code(err))
+	}
+}
