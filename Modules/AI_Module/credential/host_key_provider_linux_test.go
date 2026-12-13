@@ -6,11 +6,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
+	"time"
 	"testing"
 
 	cryptographypb "pride-ai-module/pride/cryptography/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/status"
 )
 
@@ -114,4 +117,50 @@ func TestValidateHostKeyProviderConfig(t *testing.T) {
 		}
 	}
 	if err := validateHostKeyProviderConfig(HostKeyProviderConfig{UnixSocketPath:"/run/pride/credential.sock"}); err != nil { t.Fatal(err) }
+}
+
+
+type localHostKeyRPCServer struct {
+	cryptographypb.UnimplementedCredentialKeyServiceServer
+}
+
+func (localHostKeyRPCServer) WrapCredentialDEK(_ context.Context, req *cryptographypb.WrapCredentialDEKRequest) (*cryptographypb.WrapCredentialDEKResponse, error) {
+	if len(req.GetDek()) != 32 { return nil, status.Error(codes.InvalidArgument, "bad DEK") }
+	return &cryptographypb.WrapCredentialDEKResponse{
+		KeyId: "local-host-kek", WrappingNonce: bytes.Repeat([]byte{0x19}, 12), WrappedDek: bytes.Repeat([]byte{0x29}, 48),
+	}, nil
+}
+func (localHostKeyRPCServer) UnwrapCredentialDEK(_ context.Context, _ *cryptographypb.UnwrapCredentialDEKRequest) (*cryptographypb.UnwrapCredentialDEKResponse, error) {
+	return &cryptographypb.UnwrapCredentialDEKResponse{Dek: bytes.Repeat([]byte{0x39}, 32)}, nil
+}
+func (localHostKeyRPCServer) WrapProvisioningCredentialDEK(_ context.Context, req *cryptographypb.WrapProvisioningCredentialDEKRequest) (*cryptographypb.WrapProvisioningCredentialDEKResponse, error) {
+	if req.GetProvisioningHandle() == "" || req.GetOperationId() == "" { return nil, status.Error(codes.InvalidArgument, "missing provisioning context") }
+	return &cryptographypb.WrapProvisioningCredentialDEKResponse{
+		KeyId: "local-host-kek", WrappingNonce: bytes.Repeat([]byte{0x49}, 12), WrappedDek: bytes.Repeat([]byte{0x59}, 48),
+	}, nil
+}
+
+func TestHostKeyProviderConnectsOnlyThroughConfiguredUnixSocket(t *testing.T) {
+	socketPath := t.TempDir() + "/host-credential.sock"
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil { t.Fatal(err) }
+	server := grpc.NewServer()
+	cryptographypb.RegisterCredentialKeyServiceServer(server, localHostKeyRPCServer{})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { server.Stop(); _ = listener.Close() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	provider, err := NewHostKeyProvider(ctx, HostKeyProviderConfig{UnixSocketPath: socketPath})
+	if err != nil { t.Fatal(err) }
+	defer provider.Close()
+
+	wrapped, err := provider.WrapDEK(ctx, "cred-local", bytes.Repeat([]byte{0x11}, 32))
+	if err != nil { t.Fatal(err) }
+	if wrapped.KeyID != "local-host-kek" || len(wrapped.Nonce) != 12 || len(wrapped.Ciphertext) != 48 {
+		t.Fatalf("unexpected local Host response: %#v", wrapped)
+	}
+	provisioned, err := provider.WrapProvisioningDEK(ctx, "cred-pending", bytes.Repeat([]byte{0x22}, 32), "handle-1", "operation-1")
+	if err != nil { t.Fatal(err) }
+	if provisioned.KeyID != "local-host-kek" { t.Fatalf("unexpected provisioning key ID %q", provisioned.KeyID) }
 }
