@@ -3,6 +3,7 @@ package credentialledger
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -226,4 +227,41 @@ func TestSQLiteLedgerListsOnlyExpiredActiveAttempts(t *testing.T) {
 	keys, err := store.ListExpiredProvisioningAttempts(ctx, time.Now().UTC())
 	if err != nil { t.Fatal(err) }
 	if len(keys) != 1 || keys[0] != key { t.Fatalf("expired keys=%+v, want %+v", keys, key) }
+}
+
+
+func TestSQLiteLedgerMigratesVersionOneToProvisioningAttempts(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil { t.Fatal(err) }
+	path := filepath.Join(dir, "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil { t.Fatal(err) }
+	_, err = db.Exec(`
+CREATE TABLE credential_ownership (
+    installation_id TEXT NOT NULL,
+    workload_id TEXT NOT NULL,
+    purpose INTEGER NOT NULL,
+    credential_ref TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'active', 'revoking', 'revoked')),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    created_at_ns INTEGER NOT NULL,
+    updated_at_ns INTEGER NOT NULL,
+    PRIMARY KEY (installation_id, workload_id, purpose, credential_ref)
+);
+CREATE INDEX credential_ownership_state_idx ON credential_ownership(state, updated_at_ns);
+PRAGMA user_version = 1;
+`)
+	if err != nil { t.Fatal(err) }
+	if err := db.Close(); err != nil { t.Fatal(err) }
+	if err := os.Chmod(path, 0o600); err != nil { t.Fatal(err) }
+
+	store, err := OpenSQLite(path)
+	if err != nil { t.Fatalf("migrate v1 ledger: %v", err) }
+	defer store.Close()
+	var version int
+	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil { t.Fatal(err) }
+	if version != 2 { t.Fatalf("schema version=%d, want 2", version) }
+	var tableCount int
+	if err := store.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='credential_provisioning_attempts'").Scan(&tableCount); err != nil { t.Fatal(err) }
+	if tableCount != 1 { t.Fatal("provisioning attempt table missing after migration") }
 }
