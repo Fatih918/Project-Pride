@@ -3,9 +3,28 @@ package credential
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"testing"
 )
+
+type migrationTestKeyring struct {
+	base envelopeTestKeyring
+}
+
+func (k migrationTestKeyring) WrapDEK(ctx context.Context, ref string, dek []byte) (WrappedCredentialDEK, error) {
+	nonce := make([]byte, credentialEnvelopeV1NonceSize)
+	if _, err := rand.Read(nonce); err != nil {
+		return WrappedCredentialDEK{}, err
+	}
+	base := k.base
+	base.wrapNonce = nonce
+	return base.WrapDEK(ctx, ref, dek)
+}
+
+func (k migrationTestKeyring) UnwrapDEK(ctx context.Context, ref, keyID string, nonce, wrapped []byte) ([]byte, error) {
+	return k.base.UnwrapDEK(ctx, ref, keyID, nonce, wrapped)
+}
 
 func newMigrationTestEncryptors(t *testing.T) (*AESGCMEncryptor, *EnvelopeV1Encryptor) {
 	t.Helper()
@@ -13,7 +32,7 @@ func newMigrationTestEncryptors(t *testing.T) (*AESGCMEncryptor, *EnvelopeV1Encr
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := NewEnvelopeV1Encryptor(testEnvelopeKeyring())
+	target, err := NewEnvelopeV1Encryptor(migrationTestKeyring{base: testEnvelopeKeyring()})
 	if err != nil {
 		t.Fatal(err)
 	}
