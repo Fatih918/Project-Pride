@@ -97,7 +97,7 @@ func (c *Coordinator) BeginProvisioning(ctx context.Context, key credentialledge
 
 // ValidateProvisioningAttempt validates the exact pending tuple and one-time
 // handle. Success is not normal Wrap/Unwrap authorization.
-func (c *Coordinator) ValidateProvisioningAttempt(ctx context.Context, key credentialledger.Key, handle string) error {
+func (c *Coordinator) validateProvisioningAttempt(ctx context.Context, key credentialledger.Key, handle string) error {
 	if err := ctx.Err(); err != nil { return err }
 	if c == nil || !credentialledgerKeyValid(key) || handle == "" { return ErrInvalidRequest }
 	c.mu.Lock()
