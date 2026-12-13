@@ -4,18 +4,19 @@
 package credentialledger
 
 import (
-	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"pride-host/credentialkeys"
 )
 
 var (
-	ErrNotFound       = errors.New("credential ownership record not found")
-	ErrConflict       = errors.New("credential ownership revision conflict")
-	ErrInvalidRecord  = errors.New("invalid credential ownership record")
-	ErrInvalidTransition = errors.New("invalid credential ownership state transition")
+	ErrNotFound          = errors.New("credential ownership record not found")
+	ErrConflict           = errors.New("credential ownership revision conflict")
+	ErrInvalidRecord      = errors.New("invalid credential ownership record")
+	ErrInvalidTransition  = errors.New("invalid credential ownership state transition")
 )
 
 type State string
@@ -52,10 +53,15 @@ type Store interface {
 }
 
 func validKey(key Key) bool {
-	return key.InstallationID != "" && len(key.InstallationID) <= 256 &&
-		key.WorkloadID != "" && len(key.WorkloadID) <= 256 &&
+	return validIdentifier(key.InstallationID, 256) &&
+		validIdentifier(key.WorkloadID, 256) &&
 		key.Purpose == credentialkeys.PurposeAICredentialStorage &&
-		key.CredentialRef != "" && len(key.CredentialRef) <= 65535
+		validIdentifier(key.CredentialRef, 65535)
+}
+
+func validIdentifier(value string, maxBytes int) bool {
+	return value != "" && len(value) <= maxBytes && utf8.ValidString(value) &&
+		strings.TrimSpace(value) == value && !strings.ContainsRune(value, 0)
 }
 
 func validState(state State) bool {
