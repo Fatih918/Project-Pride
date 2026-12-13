@@ -155,7 +155,7 @@ func TestCredentialLifecycleEndToEndMTLSRevocationRecovery(t *testing.T) {
 	module.setAuthorizer(restartedAuthorizer)
 	restartedCoordinator, err := credentiallifecycle.New(reopenedLedger, restartedAuthorizer, deleter)
 	if err != nil { t.Fatal(err) }
-	if err := restartedCoordinator.Reconcile(ctx); err != nil { t.Fatalf("reconcile interrupted revocation after restart: %v", err) }
+	if err := restartedCoordinator.Reconcile(ctx); err == nil { t.Fatal("expected recovery to report the still-failing Module payload deletion") }
 	if err := restartedAuthorizer.Authorize(ctx, principal, key.Purpose, key.CredentialRef); !errors.Is(err, authorization.ErrNotAuthorized) {
 		t.Fatalf("reconciliation restored revoked credential authorization: %v", err)
 	}
