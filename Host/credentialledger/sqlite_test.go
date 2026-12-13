@@ -258,10 +258,13 @@ PRAGMA user_version = 1;
 	defer store.Close()
 	var version int
 	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil { t.Fatal(err) }
-	if version != 2 { t.Fatalf("schema version=%d, want 2", version) }
+	if version != 3 { t.Fatalf("schema version=%d, want 3", version) }
 	var tableCount int
 	if err := store.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='credential_provisioning_attempts'").Scan(&tableCount); err != nil { t.Fatal(err) }
 	if tableCount != 1 { t.Fatal("provisioning attempt table missing after migration") }
+	var claimTableCount int
+	if err := store.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='credential_provisioning_wrap_claims'").Scan(&claimTableCount); err != nil { t.Fatal(err) }
+	if claimTableCount != 1 { t.Fatal("provisioning wrap claim table missing after migration") }
 }
 
 
