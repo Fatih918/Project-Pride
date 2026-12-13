@@ -101,7 +101,7 @@ func (p *HostKeyProvider) WrapDEK(ctx context.Context, credentialRef string, dek
 		CipherSuite: cryptographypb.CredentialEnvelopeCipherSuite_CREDENTIAL_ENVELOPE_CIPHER_SUITE_AES_256_GCM,
 		Dek: transient,
 	})
-	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false) }
+	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false, true) }
 	if response == nil { return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable }
 	return WrappedCredentialDEK{
 		KeyID: response.GetKeyId(),
@@ -124,7 +124,7 @@ func (p *HostKeyProvider) UnwrapDEK(ctx context.Context, credentialRef, keyID st
 		WrappingNonce: append([]byte(nil), nonce...),
 		WrappedDek: append([]byte(nil), wrapped...),
 	})
-	if err != nil { return nil, mapHostCredentialKeyError(err, true) }
+	if err != nil { return nil, mapHostCredentialKeyError(err, true, false) }
 	if response == nil { return nil, ErrCredentialKeyUnavailable }
 	dek := append([]byte(nil), response.GetDek()...)
 	clear(response.Dek)
@@ -165,7 +165,7 @@ func (p *HostKeyProvider) WrapProvisioningDEK(ctx context.Context, credentialRef
 	}, nil
 }
 
-func mapHostCredentialKeyError(err error, unwrapping bool) error {
+func mapHostCredentialKeyError(err error, unwrapping, provisioning bool) error {
 	switch status.Code(err) {
 	case codes.Canceled:
 		return context.Canceled
@@ -176,10 +176,13 @@ func mapHostCredentialKeyError(err error, unwrapping bool) error {
 	case codes.Unauthenticated:
 		return ErrCredentialKeyAuthorization
 	case codes.PermissionDenied:
-		if unwrapping { return ErrCredentialKeyAuthentication }
 		return ErrCredentialKeyAuthorization
+	case codes.DataLoss:
+		if unwrapping { return ErrCredentialKeyAuthentication }
+		return ErrCredentialKeyUnavailable
 	case codes.FailedPrecondition:
-		return ErrCredentialProvisioningRejected
+		if provisioning { return ErrCredentialProvisioningRejected }
+		return ErrUnsupportedCredentialEnvelope
 	case codes.Unavailable, codes.ResourceExhausted:
 		return ErrCredentialKeyUnavailable
 	default:
