@@ -1,8 +1,8 @@
 # Linux gRPC peer authentication and credential key service
 
-The `credentialtransport` package provides server-only gRPC transport
-credentials, per-RPC identity resolution, and the protobuf adapter for the
-Host credential key service.
+The `credentialtransport` package provides authenticated local Host gRPC
+transport, the Host credential key adapter, and an outbound mTLS client for
+the AI Module credential lifecycle control plane.
 
 ## Required server composition
 
