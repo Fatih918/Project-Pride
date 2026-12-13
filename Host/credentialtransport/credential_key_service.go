@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"pride-host/credentialkeys"
+	"pride-host/credentialledger"
 	cryptographypb "pride-host/credentialtransport/gen/pride/cryptography/v1"
 
 	"google.golang.org/grpc/codes"
@@ -164,6 +165,14 @@ func mapCredentialKeyError(err error) error {
 		return status.Error(codes.FailedPrecondition, "credential envelope is not supported")
 	case errors.Is(err, credentialkeys.ErrNotAuthorized):
 		return status.Error(codes.PermissionDenied, "workload is not authorized for this credential")
+	case errors.Is(err, credentialledger.ErrProvisioningAttemptNotFound):
+		return status.Error(codes.FailedPrecondition, "credential provisioning attempt is unavailable")
+	case errors.Is(err, credentialledger.ErrProvisioningAttemptExpired),
+		errors.Is(err, credentialledger.ErrProvisioningAttemptInvalidated),
+		errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt):
+		return status.Error(codes.FailedPrecondition, "credential provisioning attempt is no longer valid")
+	case errors.Is(err, credentialledger.ErrNotFound):
+		return status.Error(codes.NotFound, "credential ownership record was not found")
 	case errors.Is(err, credentialkeys.ErrKeyUnavailable):
 		return status.Error(codes.Unavailable, "credential key service is unavailable")
 	case errors.Is(err, credentialkeys.ErrAuthenticationFailed):
