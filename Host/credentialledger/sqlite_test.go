@@ -279,3 +279,23 @@ func TestSQLiteLedgerListsPendingRecordWithoutAttemptAsAbandoned(t *testing.T) {
 		t.Fatalf("abandoned pending keys=%+v, want %+v", keys, key)
 	}
 }
+
+
+func TestSQLiteLedgerRollsBackOwnershipWhenHandleHashCollides(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	defer store.Close()
+	firstKey := testKey()
+	hash := sha256.Sum256([]byte("globally-unique-handle"))
+	if _, err := store.CreatePendingWithAttempt(ctx, firstKey, hash, time.Now().UTC().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	secondKey := firstKey
+	secondKey.CredentialRef = "cred_test_456"
+	if _, err := store.CreatePendingWithAttempt(ctx, secondKey, hash, time.Now().UTC().Add(time.Minute)); err == nil {
+		t.Fatal("duplicate handle hash was accepted")
+	}
+	if _, err := store.Get(ctx, secondKey); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("failed reservation left an ownership row behind: %v", err)
+	}
+}
