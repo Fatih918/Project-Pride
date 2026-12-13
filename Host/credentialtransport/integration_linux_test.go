@@ -153,7 +153,7 @@ func TestCredentialKeyServiceOverAuthenticatedUnixSocket(t *testing.T) {
 	defer cancel()
 	conn, err := grpc.DialContext(
 		ctx,
-		"unix-credential",
+		"passthrough:///credential-ipc",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
 		}),
