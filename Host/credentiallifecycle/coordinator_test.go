@@ -331,7 +331,7 @@ func (*testLedgerStub) GetProvisioningAttempt(context.Context, credentialledger.
 	return credentialledger.ProvisioningAttempt{}, errors.New("not implemented")
 }
 func (*testLedgerStub) InvalidateProvisioningAttempt(context.Context, credentialledger.Key) error { return nil }
-func (*testLedgerStub) ListExpiredProvisioningAttempts(context.Context, time.Time) ([]credentialledger.Key, error) { return nil, nil }
+func (*testLedgerStub) ListAbandonedProvisioningRecords(context.Context, time.Time) ([]credentialledger.Key, error) { return nil, nil }
 
 func TestBeginProvisioningCreatesBoundedHandle(t *testing.T) {
 	f := newFixture(t)
