@@ -44,10 +44,22 @@ func (d *testDeleter) DeleteCredential(ctx context.Context, key credentialledger
 	return nil
 }
 
+type testVerifier struct {
+	err error
+	calls int
+}
+
+func (v *testVerifier) VerifyCredential(ctx context.Context, key credentialledger.Key) error {
+	v.calls++
+	if err := ctx.Err(); err != nil { return err }
+	return v.err
+}
+
 type fixture struct {
 	ledger      *credentialledger.SQLiteStore
 	authorizer  *authorization.Authorizer
 	deleter     *testDeleter
+	verifier    *testVerifier
 	coordinator *Coordinator
 	key         credentialledger.Key
 }
@@ -66,12 +78,13 @@ func newFixture(t *testing.T) *fixture {
 
 	auth := authorization.NewAuthorizer()
 	deleter := &testDeleter{ledger: ledger, authorizer: auth}
-	coordinator, err := New(ledger, auth, deleter)
+	verifier := &testVerifier{}
+	coordinator, err := New(ledger, auth, deleter, verifier)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &fixture{
-		ledger: ledger, authorizer: auth, deleter: deleter, coordinator: coordinator,
+		ledger: ledger, authorizer: auth, deleter: deleter, verifier: verifier, coordinator: coordinator,
 		key: credentialledger.Key{
 			InstallationID: "installation-1",
 			WorkloadID: "ai-module",
@@ -224,7 +237,7 @@ func TestReconcileRebuildsActiveGrantsAndRecoversInterruptedRevocation(t *testin
 	}
 }
 
-func TestReconcileTreatsPendingRecordAsAbandonedAndCleansIt(t *testing.T) {
+func TestReconcilePreservesPendingProvisioning(t *testing.T) {
 	f := newFixture(t)
 	f.createPending(t)
 
@@ -236,16 +249,76 @@ func TestReconcileTreatsPendingRecordAsAbandonedAndCleansIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if record.State != credentialledger.StatePending || record.Revision != 1 {
+		t.Fatalf("periodic reconcile changed in-flight provisioning: %+v", record)
+	}
+	if f.deleter.calls != 0 {
+		t.Fatalf("periodic reconcile deleted pending payload %d times", f.deleter.calls)
+	}
+}
+
+func TestRecoverStartupAbortsPendingProvisioning(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+
+	if err := f.coordinator.RecoverStartup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.requireDenied(t)
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if record.State != credentialledger.StateRevoked || record.Revision != 3 {
-		t.Fatalf("unexpected recovered record: %+v", record)
+		t.Fatalf("unexpected startup recovery record: %+v", record)
 	}
 	if f.deleter.calls != 1 {
 		t.Fatalf("payload delete calls=%d, want 1", f.deleter.calls)
 	}
 }
 
-func TestNewRejectsMissingDependencies(t *testing.T) {
-	if _, err := New(nil, authorization.NewAuthorizer(), &testDeleter{}); !errors.Is(err, ErrInvalidDependency) {
-		t.Fatalf("expected ErrInvalidDependency, got %v", err)
+func TestActivateRequiresVerifiedModulePayload(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	f.verifier.err = errors.New("payload not found")
+
+	if err := f.coordinator.Activate(context.Background(), f.key); !errors.Is(err, ErrPayloadUnverified) {
+		t.Fatalf("expected ErrPayloadUnverified, got %v", err)
 	}
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StatePending {
+		t.Fatalf("unverified payload changed ownership state: %+v", record)
+	}
+	f.requireDenied(t)
+	if f.verifier.calls != 1 {
+		t.Fatalf("verification calls=%d, want 1", f.verifier.calls)
+	}
+}
+
+
+func TestNewRequiresPayloadVerifier(t *testing.T) {
+	if _, err := New(nil, authorization.NewAuthorizer(), &testDeleter{}, &testVerifier{}); !errors.Is(err, ErrInvalidDependency) {
+		t.Fatalf("expected ErrInvalidDependency for missing ledger, got %v", err)
+	}
+	if _, err := New(&testLedgerStub{}, authorization.NewAuthorizer(), &testDeleter{}, nil); !errors.Is(err, ErrInvalidDependency) {
+		t.Fatalf("expected ErrInvalidDependency for missing verifier, got %v", err)
+	}
+}
+
+type testLedgerStub struct{}
+
+func (*testLedgerStub) CreatePending(context.Context, credentialledger.Key) (credentialledger.Record, error) {
+	return credentialledger.Record{}, errors.New("not implemented")
+}
+func (*testLedgerStub) Get(context.Context, credentialledger.Key) (credentialledger.Record, error) {
+	return credentialledger.Record{}, errors.New("not implemented")
+}
+func (*testLedgerStub) List(context.Context) ([]credentialledger.Record, error) {
+	return nil, errors.New("not implemented")
+}
+func (*testLedgerStub) Transition(context.Context, credentialledger.Key, credentialledger.State, int64, credentialledger.State) (credentialledger.Record, error) {
+	return credentialledger.Record{}, errors.New("not implemented")
 }

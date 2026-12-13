@@ -53,6 +53,21 @@ func (s *lifecycleE2EServer) DeleteCredentialPayload(_ context.Context, req *cre
 	return &credentiallifecyclepb.DeleteCredentialPayloadResponse{}, nil
 }
 
+// VerifyCredential implements the Host-side payload verification contract.
+// The E2E server reports only whether the exact Module payload exists; it does
+// not make or modify Host ownership decisions.
+func (s *lifecycleE2EServer) VerifyCredential(ctx context.Context, key credentialledger.Key) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.payloads[key.CredentialRef] {
+		return errors.New("credential payload not found")
+	}
+	return nil
+}
+
 func (s *lifecycleE2EServer) snapshot() (calls int, payloadPresent, authWithdrawn bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -129,7 +144,7 @@ func TestCredentialLifecycleEndToEndMTLSRevocationRecovery(t *testing.T) {
 	ledger, err := credentialledger.OpenSQLite(dbPath)
 	if err != nil { t.Fatal(err) }
 	if _, err := ledger.CreatePending(ctx, key); err != nil { t.Fatal(err) }
-	coordinator, err := credentiallifecycle.New(ledger, authorizer, deleter)
+	coordinator, err := credentiallifecycle.New(ledger, authorizer, deleter, module)
 	if err != nil { t.Fatal(err) }
 	if err := coordinator.Activate(ctx, key); err != nil { t.Fatalf("activate credential ownership: %v", err) }
 	if err := authorizer.Authorize(ctx, principal, key.Purpose, key.CredentialRef); err != nil { t.Fatalf("active credential was not authorized: %v", err) }
@@ -153,7 +168,7 @@ func TestCredentialLifecycleEndToEndMTLSRevocationRecovery(t *testing.T) {
 	defer reopenedLedger.Close()
 	restartedAuthorizer := authorization.NewAuthorizer()
 	module.setAuthorizer(restartedAuthorizer)
-	restartedCoordinator, err := credentiallifecycle.New(reopenedLedger, restartedAuthorizer, deleter)
+	restartedCoordinator, err := credentiallifecycle.New(reopenedLedger, restartedAuthorizer, deleter, module)
 	if err != nil { t.Fatal(err) }
 	if err := restartedCoordinator.Reconcile(ctx); err == nil { t.Fatal("expected recovery to report the still-failing Module payload deletion") }
 	if err := restartedAuthorizer.Authorize(ctx, principal, key.Purpose, key.CredentialRef); !errors.Is(err, authorization.ErrNotAuthorized) {
