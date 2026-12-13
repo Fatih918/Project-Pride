@@ -2,10 +2,12 @@ package credentialledger
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"pride-host/credentialkeys"
 )
@@ -164,4 +166,63 @@ func TestOpenSQLiteRejectsUnsafeDirectoryAndSymlink(t *testing.T) {
 	if _, err := OpenSQLite(link); err == nil {
 		t.Fatal("expected symlink rejection")
 	}
+}
+
+
+func TestSQLiteLedgerPersistsAndValidatesProvisioningAttempt(t *testing.T) {
+	ctx := context.Background()
+	store, path := openTestStore(t)
+	hash := sha256.Sum256([]byte("one-time-handle"))
+	expires := time.Now().UTC().Add(time.Minute)
+	if _, err := store.CreatePendingWithAttempt(ctx, testKey(), hash, expires); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.GetProvisioningAttempt(ctx, testKey(), sha256.Sum256([]byte("wrong-handle")), time.Now()); !errors.Is(err, ErrProvisioningAttemptNotFound) {
+		t.Fatalf("wrong handle error=%v, want not found", err)
+	}
+	attempt, err := store.GetProvisioningAttempt(ctx, testKey(), hash, time.Now())
+	if err != nil { t.Fatal(err) }
+	if attempt.State != ProvisioningAttemptActive || !attempt.ExpiresAt.Equal(expires.Truncate(time.Nanosecond)) {
+		t.Fatalf("unexpected provisioning attempt: %+v", attempt)
+	}
+	if err := store.Close(); err != nil { t.Fatal(err) }
+	reopened, err := OpenSQLite(path)
+	if err != nil { t.Fatal(err) }
+	defer reopened.Close()
+	if _, err := reopened.GetProvisioningAttempt(ctx, testKey(), hash, time.Now()); err != nil {
+		t.Fatalf("attempt did not survive reopen: %v", err)
+	}
+}
+
+func TestSQLiteLedgerProvisioningAttemptExpiryAndInvalidation(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	defer store.Close()
+	hash := sha256.Sum256([]byte("expiring-handle"))
+	expires := time.Now().UTC().Add(time.Minute)
+	if _, err := store.CreatePendingWithAttempt(ctx, testKey(), hash, expires); err != nil { t.Fatal(err) }
+	if _, err := store.GetProvisioningAttempt(ctx, testKey(), hash, expires); !errors.Is(err, ErrProvisioningAttemptExpired) {
+		t.Fatalf("expired handle error=%v, want expired", err)
+	}
+	if err := store.InvalidateProvisioningAttempt(ctx, testKey()); err != nil { t.Fatal(err) }
+	if err := store.InvalidateProvisioningAttempt(ctx, testKey()); err != nil { t.Fatalf("invalidation not idempotent: %v", err) }
+	if _, err := store.GetProvisioningAttempt(ctx, testKey(), hash, time.Now()); !errors.Is(err, ErrProvisioningAttemptInvalidated) {
+		t.Fatalf("invalidated handle error=%v, want invalidated", err)
+	}
+}
+
+func TestSQLiteLedgerListsOnlyExpiredActiveAttempts(t *testing.T) {
+	ctx := context.Background()
+	store, _ := openTestStore(t)
+	defer store.Close()
+	key := testKey()
+	hash := sha256.Sum256([]byte("expired-handle"))
+	if _, err := store.CreatePendingWithAttempt(ctx, key, hash, time.Now().UTC().Add(-time.Second)); err != nil {
+		// The storage boundary rejects already-expired reservations.
+		if !errors.Is(err, ErrProvisioningAttemptExpired) { t.Fatal(err) }
+		return
+	}
+	keys, err := store.ListExpiredProvisioningAttempts(ctx, time.Now().UTC())
+	if err != nil { t.Fatal(err) }
+	if len(keys) != 1 || keys[0] != key { t.Fatalf("expired keys=%+v, want %+v", keys, key) }
 }
