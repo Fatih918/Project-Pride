@@ -120,7 +120,7 @@ CREATE TABLE credential_provisioning_attempts (
     workload_id TEXT NOT NULL,
     purpose INTEGER NOT NULL,
     credential_ref TEXT NOT NULL,
-    handle_hash BLOB NOT NULL CHECK (length(handle_hash) = 32),
+    handle_hash BLOB NOT NULL UNIQUE CHECK (length(handle_hash) = 32),
     state TEXT NOT NULL CHECK (state IN ('active', 'invalidated')),
     created_at_ns INTEGER NOT NULL,
     expires_at_ns INTEGER NOT NULL,
