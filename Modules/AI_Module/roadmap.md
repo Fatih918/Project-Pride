@@ -206,6 +206,7 @@ Architecture invariants:
 - [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
 - [x] Define Host ownership and target application-data key lifecycle policy (ADR-017; PR #282 merged).
 - [x] Specify the v1 credential envelope byte layout, AES-256-GCM suite, credential-reference AAD, strict parser rules, legacy migration requirements, and deterministic test vector (`docs/credential-envelope-v1.md`). This is specification evidence only; the codec, keyring, migration, and Host key provider remain unimplemented.
+- [ ] Implement the v1 codec and credential-bound encrypted-store adapter with deterministic vector, round-trip, reference/key-ID authentication, malformed-envelope, and missing-key tests (current PR). The codec is not wired into production composition; legacy records remain the only production format until a separate migration and Host key-provider implementation is reviewed.
 - [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; AI SDK Protocol CI run #48980925295 passed).
 - [x] Enforce SQLite credential reference integrity: configuration inserts and credential deletes use complementary conditional writes against the shared database; concurrent create/delete coverage is included (PR #277 merged; AI SDK Protocol CI passed). Explicit sharing remains supported. In-memory stores and direct SQL are outside this production guarantee.
 - [ ] Complete production management integration for configuration deletion and credential-changing operations. PR #279 provides a service-level delete operation that invalidates provider caches before deleting; PR #278 provides scoped rotation with required invalidation. The standalone runtime still has no public management RPC/UI or cross-process lifecycle coordination. Credential deletion remains blocked while any configuration references it.
@@ -423,3 +424,27 @@ detector. Opaque secrets under innocuous keys or unrecognized formats cannot
 be reliably detected. Future error-metadata producers require their own
 tests and must never attach credentials or raw provider response bodies.
 Redaction for logs, crash diagnostics, and support bundles remains open.
+
+
+## 12. Versioned credential envelope v1 codec
+
+The current implementation PR adds the cryptographic codec behind an explicit
+Host-owned `EnvelopeKeyProvider` interface:
+
+- [ ] Validate the deterministic 130-byte envelope vector from
+  `docs/credential-envelope-v1.md`.
+- [ ] Validate strict binary parsing, 1 MiB maximum size, fixed nonce/tag/key
+  lengths, supported version/suite rejection, and trailing-byte rejection.
+- [ ] Verify payload and wrapped-DEK authentication bind the credential
+  reference, key ID, format version, suite, and distinct domain strings.
+- [ ] Verify per-write DEK generation and independent payload/wrapping nonces.
+- [ ] Keep the legacy `Encryptor` contract and production composition
+  unchanged until an explicit migration path is ready.
+- [ ] Add the Host-to-workload key-provider contract and authorization model.
+- [ ] Add resumable SQLite migration with compare-and-swap updates and mixed
+  legacy/v1 recovery tests.
+
+The v1 codec is an implementation foundation, not production key management.
+It does not provision or persist KEKs, select a platform keystore, migrate
+legacy records, rotate KEKs, or back up/restore key material. CI and merge
+evidence are required before the codec-specific checks are marked complete.
