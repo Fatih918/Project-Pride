@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"unicode/utf8"
 
@@ -56,10 +57,12 @@ func NewHostKeyProvider(ctx context.Context, cfg HostKeyProviderConfig) (*HostKe
 	}
 	if err := validateHostKeyProviderConfig(cfg); err != nil { return nil, err }
 
+	var peerAuthFailed atomic.Bool
 	dialer := func(ctx context.Context, _ string) (net.Conn, error) {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "unix", cfg.UnixSocketPath)
 		if err != nil { return nil, err }
 		if err := verifyHostPeerCredentials(conn, cfg); err != nil {
+			peerAuthFailed.Store(true)
 			_ = conn.Close()
 			return nil, err
 		}
@@ -74,8 +77,8 @@ func NewHostKeyProvider(ctx context.Context, cfg HostKeyProviderConfig) (*HostKe
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(16<<10), grpc.MaxCallSendMsgSize(16<<10)),
 	)
 	if err != nil {
+		if peerAuthFailed.Load() { return nil, ErrCredentialKeyPeerAuthentication }
 		if ctx.Err() != nil { return nil, ctx.Err() }
-		if errors.Is(err, ErrCredentialKeyPeerAuthentication) { return nil, err }
 		return nil, fmt.Errorf("%w: connect to Host credential key service", ErrCredentialKeyUnavailable)
 	}
 	client := cryptographypb.NewCredentialKeyServiceClient(conn)
