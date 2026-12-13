@@ -26,7 +26,7 @@ func (c *Coordinator) ExecuteProvisioningWrap(
 ) error {
 	if err := ctx.Err(); err != nil { return err }
 	key := credentialledger.Key{InstallationID: installationID, WorkloadID: workloadID, Purpose: purpose, CredentialRef: credentialRef}
-	if c == nil || !credentialledgerKeyValid(key) || handle == "" || operationID == "" ||
+	if c == nil || !credentialledgerKeyValid(key) || handle == "" || !validProvisioningOperationID(operationID) ||
 		fingerprint == ([32]byte{}) || execute == nil {
 		return ErrInvalidRequest
 	}
@@ -44,4 +44,12 @@ func (c *Coordinator) ExecuteProvisioningWrap(
 	}
 	if err := ctx.Err(); err != nil { return err }
 	return execute()
+}
+
+func validProvisioningOperationID(value string) bool {
+	if len(value) < 1 || len(value) > 128 { return false }
+	for _, r := range value {
+		if r < 0x21 || r > 0x7e { return false }
+	}
+	return true
 }
