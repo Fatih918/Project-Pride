@@ -76,7 +76,7 @@ func TestLifecycleClientEstablishesMutualTLSAndPinsBothSPIFFEIdentities(t *testi
 	ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second)
 	defer cancel()
 	client,err:=NewLifecycleClient(ctx,LifecycleClientConfig{
-		Address:listener.Addr().String(),ServerName:"localhost",ServerSPIFFEID:testModuleSPIFFE,
+		Address:listener.Addr().String(),ServerName:"localhost",ServerSPIFFEID:testModuleSPIFFE,HostSPIFFEID:testHostSPIFFE,
 		ClientCertFile:hostCertFile,ClientKeyFile:hostKeyFile,ServerCAFile:caFile,
 	})
 	if err!=nil { t.Fatalf("establish mTLS client: %v",err) }
@@ -104,7 +104,7 @@ func TestLifecycleClientRejectsWrongServerSPIFFEIdentity(t *testing.T) {
 
 	ctx,cancel:=context.WithTimeout(context.Background(),700*time.Millisecond); defer cancel()
 	_,err=NewLifecycleClient(ctx,LifecycleClientConfig{
-		Address:listener.Addr().String(),ServerName:"localhost",ServerSPIFFEID:"spiffe://pride.test/ai-module/not-authorized",
+		Address:listener.Addr().String(),ServerName:"localhost",ServerSPIFFEID:"spiffe://pride.test/ai-module/not-authorized",HostSPIFFEID:testHostSPIFFE,
 		ClientCertFile:hostCertFile,ClientKeyFile:hostKeyFile,ServerCAFile:caFile,
 	})
 	if err==nil { t.Fatal("client accepted a server with the wrong SPIFFE identity") }
@@ -141,4 +141,20 @@ func writeTestFile(t *testing.T,dir,name string,data []byte) string {
 	path:=filepath.Join(dir,name)
 	if err:=os.WriteFile(path,data,0o600); err!=nil { t.Fatal(err) }
 	return path
+}
+
+func TestLifecycleClientRejectsWrongHostCertificateSPIFFEIdentityBeforeDial(t *testing.T) {
+	caCert,caKey,caPEM:=makeTestCA(t)
+	hostCert,hostKey:=issueTestCertificate(t,caCert,caKey,"spiffe://pride.test/host/not-authorized",nil,x509.ExtKeyUsageClientAuth)
+	dir:=t.TempDir()
+	hostCertFile:=writeTestFile(t,dir,"host.crt",pem.EncodeToMemory(&pem.Block{Type:"CERTIFICATE",Bytes:hostCert}))
+	hostKeyFile:=writeTestFile(t,dir,"host.key",pem.EncodeToMemory(&pem.Block{Type:"EC PRIVATE KEY",Bytes:mustMarshalECKey(t,hostKey)}))
+	caFile:=writeTestFile(t,dir,"ca.pem",caPEM)
+	ctx,cancel:=context.WithTimeout(context.Background(),time.Second); defer cancel()
+	_,err:=NewLifecycleClient(ctx,LifecycleClientConfig{
+		Address:"127.0.0.1:1",ServerName:"localhost",ServerSPIFFEID:testModuleSPIFFE,HostSPIFFEID:testHostSPIFFE,
+		ClientCertFile:hostCertFile,ClientKeyFile:hostKeyFile,ServerCAFile:caFile,
+	})
+	if err==nil { t.Fatal("client accepted a Host certificate with the wrong SPIFFE identity") }
+	if !errors.Is(err,ErrLifecycleClientConfig) { t.Fatalf("error=%v, want ErrLifecycleClientConfig",err) }
 }
