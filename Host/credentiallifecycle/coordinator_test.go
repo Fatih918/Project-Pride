@@ -2,8 +2,7 @@ package credentiallifecycle
 
 import (
 	"context"
-	"crypto/sha256"
-	"errors"
+		"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -341,12 +340,24 @@ func TestBeginProvisioningCreatesBoundedHandle(t *testing.T) {
 	if session.Handle == "" || !session.ExpiresAt.After(time.Now()) {
 		t.Fatalf("invalid provisioning session: %+v", session)
 	}
-	if err := f.coordinator.ValidateProvisioningAttempt(context.Background(), f.key, session.Handle); err != nil {
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, session.Handle); err != nil {
 		t.Fatalf("valid handle rejected: %v", err)
 	}
 	if err := f.coordinator.ValidateProvisioningAttempt(context.Background(), f.key, session.Handle+"x"); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) && !errors.Is(err, credentialledger.ErrProvisioningAttemptNotFound) {
 		t.Fatalf("tampered handle accepted: %v", err)
 	}
+}
+
+func TestActivationRejectsInvalidProvisioningHandle(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle+"tampered"); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) {
+		t.Fatalf("invalid provisioning handle error=%v", err)
+	}
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil { t.Fatal(err) }
+	if record.State != credentialledger.StatePending { t.Fatalf("invalid handle changed state: %+v", record) }
+	if f.verifier.calls != 0 { t.Fatalf("payload verifier called %d times for invalid handle", f.verifier.calls) }
 }
 
 func TestBeginProvisioningRejectsUnboundedTTL(t *testing.T) {
