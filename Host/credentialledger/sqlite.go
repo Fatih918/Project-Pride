@@ -294,6 +294,9 @@ func (s *SQLiteStore) CreatePendingWithAttempt(ctx context.Context, key Key, han
 	if !expiresAt.After(now) {
 		return Record{}, ErrProvisioningAttemptExpired
 	}
+	if expiresAt.Sub(now) > MaxProvisioningAttemptTTL {
+		return Record{}, ErrInvalidProvisioningAttempt
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Record{}, fmt.Errorf("begin credential provisioning reservation: %w", err)
