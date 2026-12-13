@@ -218,12 +218,10 @@ func TestSQLiteLedgerListsAbandonedPendingRecords(t *testing.T) {
 	defer store.Close()
 	key := testKey()
 	hash := sha256.Sum256([]byte("expired-handle"))
-	if _, err := store.CreatePendingWithAttempt(ctx, key, hash, time.Now().UTC().Add(time.Minute)); err != nil {
+	if _, err := store.CreatePendingWithAttempt(ctx, key, hash, time.Now().UTC().Add(10*time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.db.ExecContext(ctx, "UPDATE credential_provisioning_attempts SET expires_at_ns=? WHERE credential_ref=?", time.Now().UTC().Add(-time.Second).UnixNano(), key.CredentialRef); err != nil {
-		t.Fatal(err)
-	}
+	time.Sleep(20 * time.Millisecond)
 	keys, err := store.ListAbandonedProvisioningRecords(ctx, time.Now().UTC())
 	if err != nil { t.Fatal(err) }
 	if len(keys) != 1 || keys[0] != key { t.Fatalf("expired keys=%+v, want %+v", keys, key) }
