@@ -160,15 +160,19 @@ construction, parser validation rules, legacy-record detection/migration
 requirements, and deterministic test vector are defined in
 [credential-envelope-v1.md](credential-envelope-v1.md).
 
-The v1 codec is proposed in the current implementation PR. It adds a
-strict parser/marshaller, AES-256-GCM payload encryption, per-record DEKs,
-KEK wrapping, credential-reference AAD, and an injected Host-owned key-provider
+The v1 codec is merged and implements a strict parser/marshaller,
+AES-256-GCM payload encryption, per-record DEKs, and credential-reference AAD.
+The Host key boundary is defined by
+[credential-key-service-v1.md](credential-key-service-v1.md) and the canonical
+`CredentialKeyService` protocol. The AI Module receives only wrapped DEKs
+from Host operations; raw KEK material is not exposed through the provider
 interface. Deterministic vector, round-trip, tampering, parser-boundary, and
-missing-key tests accompany the implementation.
+missing-key tests cover the codec.
 
 The production executable is deliberately unchanged: it still persists the
 legacy nonce+ciphertext blob and uses the environment-backed single-key source.
-The new codec is not yet selected by production composition. No SQLite
-migration, mixed-format reader, migration command, Host key provider, KEK
-rotation, or backup/restore workflow is implemented. Do not deploy v1
-envelopes until the migration and Host key-provider gates are complete.
+The envelope codec is not selected by production composition. The Host
+protocol is a contract only; no running Host key service, authenticated IPC
+implementation, SQLite migration, mixed-format reader, migration command,
+KEK rotation, or backup/restore workflow is implemented. Do not deploy v1
+envelopes until the Host key service and migration gates are complete.
