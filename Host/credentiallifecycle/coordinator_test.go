@@ -2,10 +2,11 @@ package credentiallifecycle
 
 import (
 	"context"
-	"errors"
+		"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"pride-host/authorization"
 	"pride-host/credentialkeys"
@@ -62,6 +63,7 @@ type fixture struct {
 	verifier    *testVerifier
 	coordinator *Coordinator
 	key         credentialledger.Key
+	handle      string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -96,9 +98,9 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) createPending(t *testing.T) {
 	t.Helper()
-	if _, err := f.ledger.CreatePending(context.Background(), f.key); err != nil {
-		t.Fatal(err)
-	}
+	session, err := f.coordinator.BeginProvisioning(context.Background(), f.key, time.Minute)
+	if err != nil { t.Fatal(err) }
+	f.handle = session.Handle
 }
 
 func (f *fixture) requireDenied(t *testing.T) {
@@ -129,7 +131,7 @@ func TestActivatePublishesDurableActiveOwnership(t *testing.T) {
 	f := newFixture(t)
 	f.createPending(t)
 
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 	record, err := f.ledger.Get(context.Background(), f.key)
@@ -141,7 +143,7 @@ func TestActivatePublishesDurableActiveOwnership(t *testing.T) {
 	}
 	f.requireAllowed(t)
 
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -149,7 +151,7 @@ func TestActivatePublishesDurableActiveOwnership(t *testing.T) {
 func TestRevokeWithdrawsAuthorizationBeforePayloadDeletion(t *testing.T) {
 	f := newFixture(t)
 	f.createPending(t)
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 
@@ -172,7 +174,7 @@ func TestRevokeWithdrawsAuthorizationBeforePayloadDeletion(t *testing.T) {
 func TestFailedPayloadDeletionRemainsRevokingAndDenied(t *testing.T) {
 	f := newFixture(t)
 	f.createPending(t)
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 	f.deleter.fail = true
@@ -275,6 +277,9 @@ func TestRecoverStartupAbortsPendingProvisioning(t *testing.T) {
 	if f.deleter.calls != 1 {
 		t.Fatalf("payload delete calls=%d, want 1", f.deleter.calls)
 	}
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, f.handle); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) {
+		t.Fatalf("startup recovery left provisioning handle valid: %v", err)
+	}
 }
 
 func TestActivateRequiresVerifiedModulePayload(t *testing.T) {
@@ -282,7 +287,7 @@ func TestActivateRequiresVerifiedModulePayload(t *testing.T) {
 	f.createPending(t)
 	f.verifier.err = errors.New("payload not found")
 
-	if err := f.coordinator.Activate(context.Background(), f.key); !errors.Is(err, ErrPayloadUnverified) {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); !errors.Is(err, ErrPayloadUnverified) {
 		t.Fatalf("expected ErrPayloadUnverified, got %v", err)
 	}
 	record, err := f.ledger.Get(context.Background(), f.key)
@@ -321,4 +326,62 @@ func (*testLedgerStub) List(context.Context) ([]credentialledger.Record, error) 
 }
 func (*testLedgerStub) Transition(context.Context, credentialledger.Key, credentialledger.State, int64, credentialledger.State) (credentialledger.Record, error) {
 	return credentialledger.Record{}, errors.New("not implemented")
+}
+func (*testLedgerStub) CreatePendingWithAttempt(context.Context, credentialledger.Key, [32]byte, time.Time) (credentialledger.Record, error) {
+	return credentialledger.Record{}, errors.New("not implemented")
+}
+func (*testLedgerStub) GetProvisioningAttempt(context.Context, credentialledger.Key, [32]byte, time.Time) (credentialledger.ProvisioningAttempt, error) {
+	return credentialledger.ProvisioningAttempt{}, errors.New("not implemented")
+}
+func (*testLedgerStub) InvalidateProvisioningAttempt(context.Context, credentialledger.Key) error { return nil }
+func (*testLedgerStub) ListAbandonedProvisioningRecords(context.Context, time.Time) ([]credentialledger.Key, error) { return nil, nil }
+
+func TestBeginProvisioningCreatesBoundedHandle(t *testing.T) {
+	f := newFixture(t)
+	session, err := f.coordinator.BeginProvisioning(context.Background(), f.key, time.Minute)
+	if err != nil { t.Fatal(err) }
+	if session.Handle == "" || !session.ExpiresAt.After(time.Now()) {
+		t.Fatalf("invalid provisioning session: %+v", session)
+	}
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, session.Handle); err != nil {
+		t.Fatalf("valid handle rejected: %v", err)
+	}
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, session.Handle+"x"); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) && !errors.Is(err, credentialledger.ErrProvisioningAttemptNotFound) {
+		t.Fatalf("tampered handle accepted: %v", err)
+	}
+}
+
+func TestActivationRejectsInvalidProvisioningHandle(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle+"tampered"); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) {
+		t.Fatalf("invalid provisioning handle error=%v", err)
+	}
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil { t.Fatal(err) }
+	if record.State != credentialledger.StatePending { t.Fatalf("invalid handle changed state: %+v", record) }
+	if f.verifier.calls != 0 { t.Fatalf("payload verifier called %d times for invalid handle", f.verifier.calls) }
+}
+
+func TestBeginProvisioningRejectsUnboundedTTL(t *testing.T) {
+	f := newFixture(t)
+	if _, err := f.coordinator.BeginProvisioning(context.Background(), f.key, MaxProvisioningTTL+time.Second); !errors.Is(err, ErrInvalidProvisioningTTL) {
+		t.Fatalf("expected invalid ttl, got %v", err)
+	}
+}
+
+func TestReconcileExpiresAndCleansPendingProvisioning(t *testing.T) {
+	f := newFixture(t)
+	session, err := f.coordinator.BeginProvisioning(context.Background(), f.key, time.Millisecond)
+	if err != nil { t.Fatal(err) }
+	time.Sleep(5 * time.Millisecond)
+	if err := f.coordinator.Reconcile(context.Background()); err != nil { t.Fatal(err) }
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil { t.Fatal(err) }
+	if record.State != credentialledger.StateRevoked {
+		t.Fatalf("expired provisioning state=%q, want revoked", record.State)
+	}
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, session.Handle); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) && !errors.Is(err, credentialledger.ErrProvisioningAttemptInvalidated) {
+		t.Fatalf("expired handle remained valid: %v", err)
+	}
 }

@@ -143,10 +143,11 @@ func TestCredentialLifecycleEndToEndMTLSRevocationRecovery(t *testing.T) {
 	dbPath := filepath.Join(dbDir, "credential-ownership.db")
 	ledger, err := credentialledger.OpenSQLite(dbPath)
 	if err != nil { t.Fatal(err) }
-	if _, err := ledger.CreatePending(ctx, key); err != nil { t.Fatal(err) }
 	coordinator, err := credentiallifecycle.New(ledger, authorizer, deleter, module)
 	if err != nil { t.Fatal(err) }
-	if err := coordinator.Activate(ctx, key); err != nil { t.Fatalf("activate credential ownership: %v", err) }
+	session, err := coordinator.BeginProvisioning(ctx, key, time.Minute)
+	if err != nil { t.Fatalf("begin credential provisioning: %v", err) }
+	if err := coordinator.Activate(ctx, key, session.Handle); err != nil { t.Fatalf("activate credential ownership: %v", err) }
 	if err := authorizer.Authorize(ctx, principal, key.Purpose, key.CredentialRef); err != nil { t.Fatalf("active credential was not authorized: %v", err) }
 
 	// The failed remote deletion must leave a durable revoking tombstone while

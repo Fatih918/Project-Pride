@@ -18,9 +18,15 @@ var (
 	ErrConflict           = errors.New("credential ownership revision conflict")
 	ErrInvalidRecord      = errors.New("invalid credential ownership record")
 	ErrInvalidTransition  = errors.New("invalid credential ownership state transition")
+	ErrProvisioningAttemptNotFound = errors.New("credential provisioning attempt not found")
+	ErrProvisioningAttemptExpired = errors.New("credential provisioning attempt expired")
+	ErrProvisioningAttemptInvalidated = errors.New("credential provisioning attempt invalidated")
+	ErrInvalidProvisioningAttempt = errors.New("invalid credential provisioning attempt")
 )
 
 type State string
+
+const MaxProvisioningAttemptTTL = 10 * time.Minute
 
 const (
 	StatePending  State = "pending"
@@ -85,4 +91,35 @@ func validTransition(from, to State) bool {
 	default:
 		return false
 	}
+}
+
+
+// ProvisioningAttemptState describes whether the short-lived Host-issued
+// provisioning capability may still be used.
+type ProvisioningAttemptState string
+
+const (
+	ProvisioningAttemptActive ProvisioningAttemptState = "active"
+	ProvisioningAttemptInvalidated ProvisioningAttemptState = "invalidated"
+)
+
+// ProvisioningAttempt contains no bearer secret. HandleHash is SHA-256 of a
+// cryptographically random handle returned once to the trusted caller.
+type ProvisioningAttempt struct {
+	Key Key
+	HandleHash [32]byte
+	State ProvisioningAttemptState
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	UpdatedAt time.Time
+}
+
+// ProvisioningStore persists the bounded authority used only during initial
+// credential payload creation. Implementations must atomically create the
+// pending ownership record and its attempt.
+type ProvisioningStore interface {
+	CreatePendingWithAttempt(context.Context, Key, [32]byte, time.Time) (Record, error)
+	GetProvisioningAttempt(context.Context, Key, [32]byte, time.Time) (ProvisioningAttempt, error)
+	InvalidateProvisioningAttempt(context.Context, Key) error
+	ListAbandonedProvisioningRecords(context.Context, time.Time) ([]Key, error)
 }
