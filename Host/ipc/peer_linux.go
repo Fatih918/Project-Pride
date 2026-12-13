@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -150,14 +151,14 @@ func inspectExecutable(procRoot string, pid int) (string, string, error) {
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxExecutableBytes {
 		return "", "", ErrPeerEvidence
 	}
-	stat, ok := info.Sys().(*unix.Stat_t)
+	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok { return "", "", ErrPeerEvidence }
 	file, err := os.Open(path)
 	if err != nil { return "", "", err }
 	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil { return "", "", err }
-	openedStat, ok := opened.Sys().(*unix.Stat_t)
+	openedStat, ok := opened.Sys().(*syscall.Stat_t)
 	if !ok || openedStat.Dev != stat.Dev || openedStat.Ino != stat.Ino {
 		return "", "", ErrPeerEvidence
 	}
