@@ -30,22 +30,24 @@ var (
 	ErrInvalidCredentialEnvelope = errors.New("invalid credential envelope")
 	ErrUnsupportedCredentialEnvelope = errors.New("unsupported credential envelope")
 	ErrCredentialKeyUnavailable = errors.New("credential encryption key unavailable")
+	ErrCredentialKeyAuthentication = errors.New("credential DEK wrapping authentication failed")
 )
 
 var _ = bytes.Equal
 
-// KeyEncryptionKey is a versioned KEK supplied by the Host-owned key provider.
-// Material is sensitive key material and must never be logged or serialized.
-type KeyEncryptionKey struct {
-	ID       string
-	Material []byte
+// WrappedCredentialDEK is the Host-produced envelope for one transient DEK.
+// The key ID is a non-secret selector; nonce and ciphertext are persisted.
+type WrappedCredentialDEK struct {
+	KeyID      string
+	Nonce      []byte
+	Ciphertext []byte
 }
 
-// EnvelopeKeyProvider supplies the active KEK for writes and historical KEKs
-// by identifier for reads. Implementations own key custody and authorization.
+// EnvelopeKeyProvider delegates KEK custody and all wrapping operations to the
+// Host. Raw KEK material MUST NOT cross this interface or the process boundary.
 type EnvelopeKeyProvider interface {
-	ActiveKEK(ctx context.Context) (KeyEncryptionKey, error)
-	KEK(ctx context.Context, keyID string) ([]byte, error)
+	WrapDEK(ctx context.Context, credentialRef string, dek []byte) (WrappedCredentialDEK, error)
+	UnwrapDEK(ctx context.Context, credentialRef, keyID string, nonce, wrapped []byte) ([]byte, error)
 }
 
 // CredentialBoundEncryptor binds encryption and authentication to a credential
@@ -101,17 +103,6 @@ func (e *EnvelopeV1Encryptor) EncryptCredential(ctx context.Context, credentialR
 		return nil, fmt.Errorf("%w: plaintext exceeds maximum envelope size", ErrInvalidCredentialEnvelope)
 	}
 
-	active, err := e.keys.ActiveKEK(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("%w: resolve active KEK: %v", ErrCredentialKeyUnavailable, err)
-	}
-	if err := validateKeyID(active.ID); err != nil {
-		return nil, err
-	}
-	if len(active.Material) != credentialEnvelopeV1DEKSize {
-		return nil, fmt.Errorf("%w: KEK must be exactly 32 bytes", ErrInvalidCredentialEnvelope)
-	}
-
 	dek := make([]byte, credentialEnvelopeV1DEKSize)
 	defer clear(dek)
 	if _, err := io.ReadFull(e.random, dek); err != nil {
@@ -119,33 +110,37 @@ func (e *EnvelopeV1Encryptor) EncryptCredential(ctx context.Context, credentialR
 	}
 
 	payloadNonce := make([]byte, credentialEnvelopeV1NonceSize)
-	wrapNonce := make([]byte, credentialEnvelopeV1NonceSize)
 	if _, err := io.ReadFull(e.random, payloadNonce); err != nil {
 		return nil, fmt.Errorf("generate payload nonce: %w", err)
 	}
-	if _, err := io.ReadFull(e.random, wrapNonce); err != nil {
-		return nil, fmt.Errorf("generate DEK wrapping nonce: %w", err)
+
+	wrapped, err := e.keys.WrapDEK(ctx, credentialRef, dek)
+	if err != nil {
+		return nil, fmt.Errorf("%w: wrap credential DEK: %v", ErrCredentialKeyUnavailable, err)
+	}
+	if err := validateKeyID(wrapped.KeyID); err != nil {
+		return nil, err
+	}
+	if len(wrapped.Nonce) != credentialEnvelopeV1NonceSize ||
+		len(wrapped.Ciphertext) != credentialEnvelopeV1WrappedDEKSize {
+		return nil, fmt.Errorf(
+			"%w: Host returned invalid wrapped DEK fields",
+			ErrInvalidCredentialEnvelope,
+		)
 	}
 
 	version := credentialEnvelopeV1Version
 	suite := credentialEnvelopeV1SuiteAESGCM
-	payloadAAD := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-PAYLOAD", version, suite, active.ID, credentialRef)
-	wrapAAD := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-KEK-WRAP", version, suite, active.ID, credentialRef)
-
+	payloadAAD := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-PAYLOAD", version, suite, wrapped.KeyID, credentialRef)
 	payloadAEAD, err := newAES256GCM(dek)
 	if err != nil {
 		return nil, err
 	}
-	wrapAEAD, err := newAES256GCM(active.Material)
-	if err != nil {
-		return nil, err
-	}
 	payloadCiphertext := payloadAEAD.Seal(nil, payloadNonce, plaintext, payloadAAD)
-	wrappedDEK := wrapAEAD.Seal(nil, wrapNonce, dek, wrapAAD)
 
 	return marshalCredentialEnvelopeV1(CredentialEnvelopeV1{
-		KeyID: active.ID, PayloadNonce: payloadNonce, WrappedDEKNonce: wrapNonce,
-		WrappedDEK: wrappedDEK, PayloadCiphertext: payloadCiphertext,
+		KeyID: wrapped.KeyID, PayloadNonce: payloadNonce, WrappedDEKNonce: wrapped.Nonce,
+		WrappedDEK: wrapped.Ciphertext, PayloadCiphertext: payloadCiphertext,
 	})
 }
 
@@ -160,30 +155,27 @@ func (e *EnvelopeV1Encryptor) DecryptCredential(ctx context.Context, credentialR
 	if err != nil {
 		return nil, err
 	}
-	kek, err := e.keys.KEK(ctx, parsed.KeyID)
+	dek, err := e.keys.UnwrapDEK(
+		ctx,
+		credentialRef,
+		parsed.KeyID,
+		parsed.WrappedDEKNonce,
+		parsed.WrappedDEK,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("%w: key ID %q: %v", ErrCredentialKeyUnavailable, parsed.KeyID, err)
+		if errors.Is(err, ErrCredentialKeyAuthentication) {
+			return nil, fmt.Errorf("%w: wrapped DEK authentication failed", ErrInvalidCredentialEnvelope)
+		}
+		return nil, fmt.Errorf("%w: unwrap credential DEK: %v", ErrCredentialKeyUnavailable, err)
 	}
-	if len(kek) != credentialEnvelopeV1DEKSize {
-		return nil, fmt.Errorf("%w: KEK for key ID %q must be exactly 32 bytes", ErrCredentialKeyUnavailable, parsed.KeyID)
+	defer clear(dek)
+	if len(dek) != credentialEnvelopeV1DEKSize {
+		return nil, fmt.Errorf("%w: Host returned invalid unwrapped DEK length", ErrInvalidCredentialEnvelope)
 	}
 
 	version := credentialEnvelopeV1Version
 	suite := credentialEnvelopeV1SuiteAESGCM
-	wrapAAD := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-KEK-WRAP", version, suite, parsed.KeyID, credentialRef)
 	payloadAAD := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-PAYLOAD", version, suite, parsed.KeyID, credentialRef)
-	wrapAEAD, err := newAES256GCM(kek)
-	if err != nil {
-		return nil, err
-	}
-	dek, err := wrapAEAD.Open(nil, parsed.WrappedDEKNonce, parsed.WrappedDEK, wrapAAD)
-	if err != nil {
-		return nil, fmt.Errorf("%w: wrapped DEK authentication failed", ErrInvalidCredentialEnvelope)
-	}
-	defer clear(dek)
-	if len(dek) != credentialEnvelopeV1DEKSize {
-		return nil, fmt.Errorf("%w: invalid unwrapped DEK length", ErrInvalidCredentialEnvelope)
-	}
 	payloadAEAD, err := newAES256GCM(dek)
 	if err != nil {
 		return nil, err

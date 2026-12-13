@@ -137,7 +137,7 @@ Deferred. Host must provide consistent semantics across deployment profiles; the
 ## 10. Implementation gates
 
 - [x] Define the versioned envelope encoding, AAD rules, legacy migration rules, and deterministic test vector ([AI credential envelope format v1](../../../Modules/AI_Module/docs/credential-envelope-v1.md)).
-- [ ] Define the Host-to-workload key-provider contract and authorization model.
+- [x] Define the Host-to-workload credential key service contract and authorization model (PR under review; protocol contract only, no runtime service).
 - [ ] Implement a development-only environment provider with explicit mode selection and safe diagnostics.
 - [ ] Implement envelope encryption with per-record DEKs and KEK identifiers.
 - [ ] Define and implement SQLite schema/storage migration from the legacy nonce+ciphertext format.
@@ -160,3 +160,26 @@ This ADR does not authorize:
 - Treating TLS workload private keys from ADR-016 as interchangeable with application-data encryption keys.
 
 The implementation MUST preserve ADR-015's single canonical Host ownership and must not create a second platform authority.
+
+
+## 12. Host Credential Key Service contract
+
+The canonical protocol is
+`contracts/pride/cryptography/v1/credential_key.proto`, documented in
+[Host Credential Key Service Contract v1](../../../Modules/AI_Module/docs/credential-key-service-v1.md).
+
+The service exposes only DEK wrapping and unwrapping operations. Host selects
+the active KEK and retains KEK custody; raw KEK bytes are never returned to the
+AI Module. The AI Module's envelope provider interface delegates wrap/unwrap
+operations rather than retrieving KEK material. A transient DEK crosses the
+authenticated local IPC boundary because payload AEAD remains owned by the AI
+Module.
+
+Host MUST authenticate the actual OS peer, map it to a Host-owned workload
+registration, and authorize the AI credential purpose and credential-reference
+namespace. Caller-supplied workload identities are not authoritative. The
+service is local IPC only and is not a public TCP API.
+
+This protocol is a contract, not runtime evidence. Host process registration,
+cross-platform IPC, key custody, authorization enforcement, audit, rotation,
+backup, and recovery remain unimplemented.
