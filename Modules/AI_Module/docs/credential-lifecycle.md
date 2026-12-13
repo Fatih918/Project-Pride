@@ -118,3 +118,37 @@ The gRPC sanitizer remains mandatory defense in depth.
 
 The audit does not cover application logs, crash diagnostics, or support
 bundles; their redaction policy and tests remain open.
+
+## Application-data encryption key lifecycle
+
+The current standalone composition still uses `EnvironmentKeySource` and
+`PRIDE_AI_CREDENTIAL_ENCRYPTION_KEY` (base64-encoded 32-byte AES-256 key).
+This is a transitional development/bootstrap mechanism, not a production
+provisioning or recovery system. The application-data key is distinct from
+TLS workload private keys and certificates governed by ADR-016.
+
+ADR-017 establishes the target ownership and lifecycle policy:
+
+- The canonical Host (or a narrowly scoped Host-owned key subsystem) owns key
+  generation, custody, authorization, active-key selection, rotation,
+  backup/restore, and recovery.
+- The AI Module remains a credential consumer. It must not silently generate
+  a replacement key when the key is absent or decryption fails.
+- The target storage format uses envelope encryption: a random per-credential
+  DEK encrypts the secret, and a versioned Host-managed KEK wraps the DEK.
+  The persisted envelope carries a format version and non-secret KEK ID.
+- KEK rotation rewraps DEKs; it does not re-encrypt credential plaintext.
+  Rotation must be durable, idempotent, concurrency-safe, and resumable.
+- Database backups and protected key backups are separate assets. A database
+  snapshot without the KEK versions required by its envelopes is not a
+  recoverable credential backup.
+- Irretrievable KEK loss means affected ciphertext cannot be decrypted.
+  Re-entering provider credentials is re-provisioning, not cryptographic
+  recovery.
+
+ADR-017 is a policy decision, not implementation evidence. The current
+AES-GCM format remains the legacy nonce+ciphertext representation and has no
+key ID or envelope version. No production Host key service, OS keystore
+integration, envelope migration, rotation workflow, or key backup/restore
+implementation is claimed complete. These gates remain open until implemented
+and covered by migration, crash-recovery, and end-to-end tests.
