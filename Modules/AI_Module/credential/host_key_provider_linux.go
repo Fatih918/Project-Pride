@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	cryptographypb "pride-ai-module/pride/cryptography/v1"
@@ -23,10 +24,13 @@ var (
 	ErrCredentialKeyAuthorization = errors.New("Host rejected credential key authorization")
 	ErrCredentialProvisioningRejected = errors.New("Host rejected credential provisioning attempt")
 	ErrCredentialKeyClientConfig = errors.New("invalid Host credential key client configuration")
+	ErrCredentialKeyPeerAuthentication = errors.New("Host credential key server peer authentication failed")
 )
 
 type HostKeyProviderConfig struct {
 	UnixSocketPath string
+	ExpectedHostUID *uint32
+	ExpectedHostGID *uint32
 }
 
 type credentialKeyRPC interface {
@@ -53,7 +57,13 @@ func NewHostKeyProvider(ctx context.Context, cfg HostKeyProviderConfig) (*HostKe
 	if err := validateHostKeyProviderConfig(cfg); err != nil { return nil, err }
 
 	dialer := func(ctx context.Context, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", cfg.UnixSocketPath)
+		conn, err := (&net.Dialer{}).DialContext(ctx, "unix", cfg.UnixSocketPath)
+		if err != nil { return nil, err }
+		if err := verifyHostPeerCredentials(conn, cfg); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+		return conn, nil
 	}
 	conn, err := grpc.DialContext(
 		ctx,
@@ -65,6 +75,7 @@ func NewHostKeyProvider(ctx context.Context, cfg HostKeyProviderConfig) (*HostKe
 	)
 	if err != nil {
 		if ctx.Err() != nil { return nil, ctx.Err() }
+		if errors.Is(err, ErrCredentialKeyPeerAuthentication) { return nil, err }
 		return nil, fmt.Errorf("%w: connect to Host credential key service", ErrCredentialKeyUnavailable)
 	}
 	client := cryptographypb.NewCredentialKeyServiceClient(conn)
@@ -76,6 +87,25 @@ func validateHostKeyProviderConfig(cfg HostKeyProviderConfig) error {
 	if path == "" || !strings.HasPrefix(path, "/") || strings.TrimSpace(path) != path ||
 		!utf8.ValidString(path) || len([]byte(path)) > 107 || strings.ContainsRune(path, 0) {
 		return fmt.Errorf("%w: Unix socket path must be an absolute Linux socket path of at most 107 bytes", ErrCredentialKeyClientConfig)
+	}
+	if cfg.ExpectedHostUID == nil || cfg.ExpectedHostGID == nil {
+		return fmt.Errorf("%w: expected Host UID and GID are required for SO_PEERCRED verification", ErrCredentialKeyClientConfig)
+	}
+	return nil
+}
+
+func verifyHostPeerCredentials(conn net.Conn, cfg HostKeyProviderConfig) error {
+	unixConn, ok := conn.(*net.UnixConn)
+	if !ok { return ErrCredentialKeyPeerAuthentication }
+	raw, err := unixConn.SyscallConn()
+	if err != nil { return fmt.Errorf("%w: access Unix socket descriptor", ErrCredentialKeyPeerAuthentication) }
+	var peer *syscall.Ucred
+	var socketErr error
+	if err := raw.Control(func(fd uintptr) {
+		peer, socketErr = syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	}); err != nil { return fmt.Errorf("%w: inspect connected Host peer", ErrCredentialKeyPeerAuthentication) }
+	if socketErr != nil || peer == nil || peer.Uid != *cfg.ExpectedHostUID || peer.Gid != *cfg.ExpectedHostGID {
+		return ErrCredentialKeyPeerAuthentication
 	}
 	return nil
 }
