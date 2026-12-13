@@ -88,7 +88,15 @@ func captureProcessEvidence(procRoot string, pid int) (PeerEvidence, error) {
 	if err != nil { return PeerEvidence{}, err }
 	generationAfter, bootAfter, err := readProcessGeneration(procRoot, pid)
 	if err != nil { return PeerEvidence{}, err }
-	if generationBefore != generationAfter || bootID != bootAfter {
+	uidAfter, gidAfter, err := readEffectiveIDs(procRoot, pid)
+	if err != nil { return PeerEvidence{}, err }
+	executableAfter, _, err := inspectExecutable(procRoot, pid)
+	if err != nil { return PeerEvidence{}, err }
+	cgroupAfter, err := readUnifiedCgroup(procRoot, pid)
+	if err != nil { return PeerEvidence{}, err }
+	if generationBefore != generationAfter || bootID != bootAfter ||
+		uid != uidAfter || gid != gidAfter ||
+		executable != executableAfter || cgroup != cgroupAfter {
 		return PeerEvidence{}, ErrPeerEvidence
 	}
 	return PeerEvidence{
