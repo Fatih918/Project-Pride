@@ -3,6 +3,7 @@ package credential
 import (
 	"context"
 	"fmt"
+	"io"
 )
 
 // ProvisioningEnvelopeKeyProvider is a deliberately narrow extension to the
@@ -40,7 +41,7 @@ func (e *EnvelopeV1Encryptor) EncryptCredentialForProvisioning(
 	if _, err := io.ReadFull(e.random, payloadNonce); err != nil { return nil, fmt.Errorf("generate payload nonce: %w", err) }
 
 	wrapped, err := provider.WrapProvisioningDEK(ctx, credentialRef, transientDEK, handle, operationID)
-	if err != nil { return nil, fmt.Errorf("%w: provisioning wrap credential DEK: %v", ErrCredentialKeyUnavailable, err) }
+	if err != nil { return nil, fmt.Errorf("provisioning wrap credential DEK: %w", err) }
 	if err := validateKeyID(wrapped.KeyID); err != nil { return nil, err }
 	if len(wrapped.Nonce) != credentialEnvelopeV1NonceSize || len(wrapped.Ciphertext) != credentialEnvelopeV1WrappedDEKSize {
 		return nil, fmt.Errorf("%w: Host returned invalid wrapped DEK fields", ErrInvalidCredentialEnvelope)
