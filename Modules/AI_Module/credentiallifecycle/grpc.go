@@ -8,7 +8,6 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/emptypb"
 	"pride-ai-module/credential"
 )
 
@@ -29,7 +28,7 @@ func NewGRPCServer(service *PayloadService) (*GRPCServer, error) {
 func (s *GRPCServer) DeleteCredentialPayload(
 	ctx context.Context,
 	req *credentiallifecyclepb.DeleteCredentialPayloadRequest,
-) (*emptypb.Empty, error) {
+) (*credentiallifecyclepb.DeleteCredentialPayloadResponse, error) {
 	if s == nil || s.service == nil {
 		return nil, status.Error(codes.Unavailable, "credential lifecycle service is unavailable")
 	}
@@ -48,7 +47,7 @@ func (s *GRPCServer) DeleteCredentialPayload(
 			return nil, status.Error(codes.FailedPrecondition, "credential is still referenced by an AI configuration")
 		case errors.Is(err, credential.ErrNotFound):
 			// Defensive: DeleteIdempotent already treats ErrNotFound as success.
-			return &emptypb.Empty{}, nil
+			return &credentiallifecyclepb.DeleteCredentialPayloadResponse{}, nil
 		default:
 			return nil, status.Error(codes.Internal, "credential payload deletion failed")
 		}
