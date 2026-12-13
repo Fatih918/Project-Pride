@@ -122,4 +122,5 @@ type ProvisioningStore interface {
 	GetProvisioningAttempt(context.Context, Key, [32]byte, time.Time) (ProvisioningAttempt, error)
 	InvalidateProvisioningAttempt(context.Context, Key) error
 	ListAbandonedProvisioningRecords(context.Context, time.Time) ([]Key, error)
+	ClaimProvisioningWrap(context.Context, Key, [32]byte, time.Time, string, [32]byte) error
 }

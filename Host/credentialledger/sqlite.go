@@ -89,7 +89,7 @@ func migrate(db *sql.DB) error {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("read credential ledger schema version: %w", err)
 	}
-	if version > 2 {
+	if version > 3 {
 		return fmt.Errorf("unsupported credential ledger schema version %d", version)
 	}
 	if version == 0 {
@@ -137,6 +137,27 @@ PRAGMA user_version = 2;
 `
 		if _, err := db.Exec(provisioningSchema); err != nil {
 			return fmt.Errorf("migrate credential provisioning attempts: %w", err)
+		}
+		version = 2
+	}
+	if version == 2 {
+		const wrapClaimSchema = `
+CREATE TABLE credential_provisioning_wrap_claims (
+    installation_id TEXT NOT NULL,
+    workload_id TEXT NOT NULL,
+    purpose INTEGER NOT NULL,
+    credential_ref TEXT NOT NULL,
+    operation_id TEXT NOT NULL CHECK (length(operation_id) BETWEEN 1 AND 128),
+    request_fingerprint BLOB NOT NULL CHECK (length(request_fingerprint) = 32),
+    created_at_ns INTEGER NOT NULL,
+    PRIMARY KEY (installation_id, workload_id, purpose, credential_ref),
+    FOREIGN KEY (installation_id, workload_id, purpose, credential_ref)
+      REFERENCES credential_provisioning_attempts(installation_id, workload_id, purpose, credential_ref)
+);
+PRAGMA user_version = 3;
+`
+		if _, err := db.Exec(wrapClaimSchema); err != nil {
+			return fmt.Errorf("migrate credential provisioning wrap claims: %w", err)
 		}
 	}
 	return nil
@@ -394,4 +415,51 @@ func (s *SQLiteStore) ListAbandonedProvisioningRecords(ctx context.Context, now 
 		return nil, fmt.Errorf("iterate abandoned pending credential provisioning records: %w", err)
 	}
 	return keys, nil
+}
+
+
+// ClaimProvisioningWrap durably binds one provisioning attempt to one logical
+// wrap operation. Replays with the same operation ID and fingerprint are
+// accepted; changing either value is rejected. The raw handle is never stored.
+func (s *SQLiteStore) ClaimProvisioningWrap(ctx context.Context, key Key, handleHash [32]byte, now time.Time, operationID string, fingerprint [32]byte) error {
+	if s == nil || s.db == nil || !validKey(key) || zeroHandleHash(handleHash) ||
+		!validIdentifier(operationID, 128) || fingerprint == ([32]byte{}) {
+		return ErrInvalidProvisioningAttempt
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil { return fmt.Errorf("begin provisioning wrap claim: %w", err) }
+	defer func() { _ = tx.Rollback() }()
+	var state string
+	var storedHash []byte
+	var expires int64
+	err = tx.QueryRowContext(ctx, `SELECT handle_hash, state, expires_at_ns FROM credential_provisioning_attempts
+WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
+		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef).Scan(&storedHash, &state, &expires)
+	if errors.Is(err, sql.ErrNoRows) { return ErrProvisioningAttemptNotFound }
+	if err != nil { return fmt.Errorf("read provisioning attempt for wrap claim: %w", err) }
+	if len(storedHash) != len(handleHash) || subtle.ConstantTimeCompare(storedHash, handleHash[:]) != 1 {
+		return ErrProvisioningAttemptNotFound
+	}
+	if state != string(ProvisioningAttemptActive) { return ErrProvisioningAttemptInvalidated }
+	if !now.Before(time.Unix(0, expires)) { return ErrProvisioningAttemptExpired }
+	var existingOperation string
+	var existingFingerprint []byte
+	err = tx.QueryRowContext(ctx, `SELECT operation_id, request_fingerprint FROM credential_provisioning_wrap_claims
+WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
+		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef).Scan(&existingOperation, &existingFingerprint)
+	if err == nil {
+		if existingOperation != operationID || len(existingFingerprint) != len(fingerprint) ||
+			subtle.ConstantTimeCompare(existingFingerprint, fingerprint[:]) != 1 {
+			return ErrInvalidProvisioningAttempt
+		}
+		return tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) { return fmt.Errorf("read existing provisioning wrap claim: %w", err) }
+	_, err = tx.ExecContext(ctx, `INSERT INTO credential_provisioning_wrap_claims
+(installation_id, workload_id, purpose, credential_ref, operation_id, request_fingerprint, created_at_ns)
+VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef, operationID, fingerprint[:], now.UTC().UnixNano())
+	if err != nil { return fmt.Errorf("persist provisioning wrap claim: %w", err) }
+	if err := tx.Commit(); err != nil { return fmt.Errorf("commit provisioning wrap claim: %w", err) }
+	return nil
 }
