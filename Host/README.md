@@ -22,7 +22,7 @@ The `Principal` value is populated only by the authenticated Host IPC adapter af
 
 ## Authorization behavior
 
-The Host authorization registry requires an explicit grant for the exact installation, workload, purpose, and credential reference. It does not infer ownership from the opaque `cred_<UUID>` identifier. Grant/revoke are Host-internal control-plane operations and must never be exposed to workload RPC callers. Grants are currently in-memory and fail closed after restart until rehydrated from a trusted ownership source.
+The Host authorization registry currently remains in-memory and requires an explicit grant for the exact installation, workload, purpose, and credential reference. It does not infer ownership from the opaque `cred_<UUID>` identifier. Grant/revoke are Host-internal control-plane operations and must never be exposed to workload RPC callers. The new `credentialledger` package persists Host-owned ownership metadata separately from AI Module payload storage, but it is not yet wired into runtime authorization. Do not treat the ledger as active authorization until projection and reconciliation are implemented.
 
 ## Remaining acceptance gates
 
