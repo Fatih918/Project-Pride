@@ -123,6 +123,7 @@ func (r *Registry) Revoke(registrationID string) error {
 	if !exists { return ErrRegistrationNotFound }
 	if entry.revoked { return nil }
 	entry.revoked = true
+	r.byID[registrationID] = entry
 	return nil
 }
 
