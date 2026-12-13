@@ -17,13 +17,62 @@ import (
 type CredentialKeyServiceServer struct {
 	cryptographypb.UnimplementedCredentialKeyServiceServer
 	service *credentialkeys.Service
+	provisioning *credentialkeys.ProvisioningService
 }
 
-func NewCredentialKeyServiceServer(service *credentialkeys.Service) (*CredentialKeyServiceServer, error) {
+func NewCredentialKeyServiceServer(service *credentialkeys.Service, provisioning ...*credentialkeys.ProvisioningService) (*CredentialKeyServiceServer, error) {
 	if service == nil {
 		return nil, errors.New("credential key service must not be nil")
 	}
-	return &CredentialKeyServiceServer{service: service}, nil
+	if len(provisioning) > 1 {
+		return nil, errors.New("at most one provisioning service may be supplied")
+	}
+	server := &CredentialKeyServiceServer{service: service}
+	if len(provisioning) == 1 {
+		if provisioning[0] == nil {
+			return nil, errors.New("provisioning service must not be nil when supplied")
+		}
+		server.provisioning = provisioning[0]
+	}
+	return server, nil
+}
+
+func (s *CredentialKeyServiceServer) WrapProvisioningCredentialDEK(ctx context.Context, req *cryptographypb.WrapProvisioningCredentialDEKRequest) (*cryptographypb.WrapCredentialDEKResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "credential provisioning request is invalid")
+	}
+	if s == nil || s.provisioning == nil {
+		return nil, status.Error(codes.Unavailable, "credential provisioning service is unavailable")
+	}
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok || !validTransportPrincipal(principal) {
+		return nil, status.Error(codes.Unauthenticated, "Host workload authentication failed")
+	}
+	purpose, err := mapPurpose(req.GetPurpose())
+	if err != nil { return nil, err }
+	suite, err := mapCipherSuite(req.GetCipherSuite())
+	if err != nil { return nil, err }
+	if len(req.GetDek()) != 32 || req.GetProvisioningHandle() == "" || req.GetOperationId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "credential provisioning request is invalid")
+	}
+	dek := append([]byte(nil), req.GetDek()...)
+	defer clear(dek)
+	result, err := s.provisioning.WrapForProvisioning(ctx, credentialkeys.ProvisioningWrapRequest{
+		Principal: principal,
+		Purpose: purpose,
+		CredentialRef: req.GetCredentialRef(),
+		EnvelopeVersion: req.GetEnvelopeVersion(),
+		CipherSuite: suite,
+		ProvisioningHandle: req.GetProvisioningHandle(),
+		OperationID: req.GetOperationId(),
+		DEK: dek,
+	})
+	if err != nil { return nil, mapCredentialKeyError(err) }
+	return &cryptographypb.WrapCredentialDEKResponse{
+		KeyId: result.KeyID,
+		WrappingNonce: append([]byte(nil), result.Nonce...),
+		WrappedDek: append([]byte(nil), result.WrappedDEK...),
+	}, nil
 }
 
 func (s *CredentialKeyServiceServer) WrapCredentialDEK(ctx context.Context, req *cryptographypb.WrapCredentialDEKRequest) (*cryptographypb.WrapCredentialDEKResponse, error) {
