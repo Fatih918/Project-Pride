@@ -47,10 +47,11 @@ func (s *integrationKeyStore) Rotate(ctx context.Context) (keystore.Key, error) 
 }
 
 func TestCredentialKeyServiceOverAuthenticatedUnixSocket(t *testing.T) {
-	socketDir := filepath.Join(t.TempDir(), "credential-ipc")
-	if err := os.Mkdir(socketDir, 0700); err != nil {
+	socketDir, err := os.MkdirTemp("", "pride-ipc-")
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer os.RemoveAll(socketDir)
 	if err := os.Chmod(socketDir, 0710); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +94,9 @@ func TestCredentialKeyServiceOverAuthenticatedUnixSocket(t *testing.T) {
 	probe.Close()
 	if err != nil {
 		t.Fatalf("capture real Unix peer evidence: %v", err)
+	}
+	if evidence.CgroupPath == "/" {
+		t.Skip("test process is not in a dedicated cgroup; Host workload registration correctly rejects the root cgroup")
 	}
 
 	registrationID, err := identity.NewRegistrationID()
