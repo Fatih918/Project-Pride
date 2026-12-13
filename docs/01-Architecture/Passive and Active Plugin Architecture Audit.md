@@ -16,11 +16,11 @@ However, the repository does **not** currently implement the proposed distinctio
 - Passive Plugins as workflow preparation, planning, optimization, and advisory components; and
 - Active Plugins as operational capabilities that perform authorized work.
 
-The current code and documents use "Passive" with a different, partly interface-centric meaning. The current SDK contract describes Passive Plugins as UI extensions not executed by the Executor. ADR-013 also uses Passive Plugin in the context of Official Interface replacement. This conflicts semantically with the proposed new meaning, where Agentic AI, Token Optimizer, and Compute Optimizer are Passive examples.
+The existing interface-related meaning of "Passive Plugin" is valid and must be preserved: ADR-013 D4 permits a Passive Plugin to replace the built-in Official Interface. The built-in Official Interface itself (currently Terminal) is not a Plugin. The gap is that the SDK's interface-centric description does not yet cover the broader Passive responsibilities proposed here, including Agentic planning, optimization, and evaluation.
 
 The correct conclusion is not that the Plugin Module is missing all necessary foundations. Rather:
 - Plugin identity, capability metadata, discovery, lifecycle, and runtime boundaries provide reusable foundations.
-- The new role semantics, preparation contract, Core plan acceptance flow, role-aware SDK behavior, and compatibility migration are not yet established.
+- The broader Passive responsibilities, preparation contract, Core plan acceptance flow, role-aware SDK behavior, and compatibility migration are not yet established. The existing Passive interface-provider responsibility remains part of the intended model.
 - The current roadmap remains authoritative. This audit does not justify starting implementation early.
 
 **Overall assessment:** Architecture foundations are reusable; Passive/Active role semantics and their workflow contracts are not implemented. Documentation reconciliation and explicit decisions must precede any future implementation.
@@ -75,12 +75,13 @@ This is a repository architecture audit, not a runtime penetration test, full so
 - The SDK Contract describes Active Plugins as executable functionality such as filesystem, browser, Git, calculator, Python runtime, and terminal.
 
 **Assessment**
-- This is a direct terminology conflict with the new proposal.
-- The old SDK description is not merely incomplete; it assigns a different responsibility to the Passive label.
-- ADR-013's ability to replace the interface remains valid, but interface replacement should be modeled independently from workflow preparation.
-- Agentic Plugin is already recognized as a valid extension role by ADR-013, but it has not been formally classified as the new Passive workflow role.
+- ADR-013 D4 and the SDK's interface-oriented description establish a valid Passive responsibility: a Plugin may provide, extend, or replace the built-in Official Interface.
+- The built-in Official Interface (currently Terminal) is a platform interface, not a Plugin. It must not be classified as a Passive Plugin.
+- The SDK description is incomplete relative to the broader proposed Passive responsibilities: planning, optimization, evaluation, and advisory behavior.
+- ADR-013 D5 already recognizes Agentic Plugins for planning and orchestration; ADR-019 proposes classifying those responsibilities as Passive.
+- The two meanings are compatible when Passive is defined broadly to include both interaction/interface provision and workflow preparation.
 
-**Gap:** The term Passive must be redefined consistently, while preserving interface replacement as an orthogonal role/capability.
+**Gap:** Unify and broaden Passive semantics while explicitly distinguishing the built-in Official Interface from a Passive interface-provider Plugin.
 
 ### 3.3 Capability declaration and dependency evaluation
 
@@ -167,14 +168,14 @@ This is a repository architecture audit, not a runtime penetration test, full so
 
 | Existing concept | Existing meaning | Proposed treatment |
 |---|---|---|
-| Passive Plugin in ADR-013 D4 | May replace Official Interface | Preserve as an independent interface-provider role/capability |
-| Passive Plugin in SDK Contract | UI extensions not executed by Executor | Reconcile; do not carry this definition forward unchanged |
+| Official Interface in ADR-013 D4 | Built-in interaction interface; Terminal is the current implementation | It is a platform interface, not a Plugin |
+| Passive Plugin in ADR-013 D4 / SDK Contract | May provide, extend, or replace the Official Interface; UI extensions are not executed by Executor | Preserve as a core Passive responsibility and clarify its interaction contract |
 | Agentic Plugin in ADR-013 D5 | Planning and orchestration extension | Candidate Passive workflow role |
 | Active Plugin in SDK Contract | Executable tools and integrations | Align with Active operational role, subject to Core authorization |
 | Singular PluginType field | One Active/Passive value | Insufficient for mixed-role capability packages; migration decision required |
 | Capability declaration | Versioned capability metadata and dependencies | Reusable foundation; role and side-effect semantics still missing |
 
-The terminology change must not silently change the behavior of already installed Plugins. A migration plan must define how old type values are interpreted, whether records are reclassified, and how older SDK consumers behave.
+The semantic clarification must not silently change the behavior of already installed Plugins. A migration plan must define how existing type values are interpreted and how older SDK consumers behave. In particular, no migration may classify the built-in Terminal Official Interface as a Plugin.
 
 ## 5. Reusable foundations
 
@@ -198,8 +199,8 @@ These foundations are reusable, but their existence does not mean the Passive/Ac
 
 | ID | Gap | Severity | Required planning outcome |
 |---|---|---|---|
-| PA-01 | Conflicting meaning of Passive Plugin | Critical | Approve new definition and reconcile ADR-013/SDK docs |
-| PA-02 | Interface replacement conflated with Passive role | High | Define orthogonal interface-provider role/capability |
+| PA-01 | Passive semantics are underspecified across interface provision and workflow preparation | High | Preserve ADR-013 D4 and broaden/reconcile ADR-019 and SDK definitions |
+| PA-02 | Built-in Official Interface is not explicitly distinguished from a Passive interface-provider Plugin in the proposed model | High | State that Terminal is the built-in Official Interface, not a Plugin; alternative interface providers are Passive Plugins |
 | PA-03 | Singular PluginType cannot express mixed-role capabilities | High | Decide package-level vs capability-level roles and migration |
 | PA-04 | No preparation request/result contract | Critical | Define Core-owned plan input, output, validation, and acceptance |
 | PA-05 | No explicit side-effect/data-access semantics per capability | High | Define contract metadata; do not treat role as permission |
@@ -238,7 +239,7 @@ Severity indicates architectural impact, not a claim that the existing Plugin Mo
 
 The proposed Passive/Active model is compatible with PRIDE's existing Core/Host ownership principles, but it is not a feature that can be added safely by changing the existing enum alone.
 
-The most important design issue is semantic: the repository currently uses Passive to describe interface-oriented behavior, while the new proposal uses it for workflow preparation and optimization. The interface replacement decision must survive as an independent extension point.
+The most important design issue is semantic precision: Passive must cover both interface provision (including governed replacement of the built-in Official Interface) and workflow preparation/optimization. The built-in Official Interface—currently Terminal—is not a Plugin. A third-party or separately installed interface replacement is a Passive Plugin. This distinction preserves ADR-013 D4 rather than treating interface provision as orthogonal to Passive.
 
 The strongest existing foundation is the capability-oriented architecture: Plugin Module validates and discovers declarations; Core selects and authorizes; Host enforces runtime boundaries; Plugin SDK carries communication. The new model should be layered onto that foundation rather than moving planning or authorization into Plugin Module.
 
