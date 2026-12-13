@@ -426,25 +426,32 @@ tests and must never attach credentials or raw provider response bodies.
 Redaction for logs, crash diagnostics, and support bundles remains open.
 
 
-## 12. Versioned credential envelope v1 codec
+## 12. Versioned credential envelope v1 and Host key service
 
-The current implementation PR adds the cryptographic codec behind an explicit
-Host-owned `EnvelopeKeyProvider` interface:
+PR #284 merged the v1 envelope codec and deterministic cryptographic tests.
+The codec remains opt-in and is not wired into production composition.
 
-- [ ] Validate the deterministic 130-byte envelope vector from
-  `docs/credential-envelope-v1.md`.
-- [ ] Validate strict binary parsing, 1 MiB maximum size, fixed nonce/tag/key
+- [x] Validate the deterministic 130-byte envelope vector.
+- [x] Validate strict binary parsing, 1 MiB maximum size, fixed nonce/tag/key
   lengths, supported version/suite rejection, and trailing-byte rejection.
-- [ ] Verify payload and wrapped-DEK authentication bind the credential
+- [x] Verify payload and wrapped-DEK authentication bind the credential
   reference, key ID, format version, suite, and distinct domain strings.
-- [ ] Verify per-write DEK generation and independent payload/wrapping nonces.
-- [ ] Keep the legacy `Encryptor` contract and production composition
+- [x] Verify per-write DEK generation and independent payload/wrapping nonces.
+- [x] Keep the legacy `Encryptor` contract and production composition
   unchanged until an explicit migration path is ready.
-- [ ] Add the Host-to-workload key-provider contract and authorization model.
+- [x] Define the Host Credential Key Service protocol and authorization
+  contract; this PR also removes raw KEK material from the AI Module provider
+  interface. The protocol is not a running Host service.
+- [ ] Implement Host-authenticated local IPC, OS peer authentication, workload
+  registration lookup, and purpose/resource-scope authorization.
+- [ ] Implement Host KEK custody, active-key selection, key retention, audit,
+  and non-secret error mapping.
 - [ ] Add resumable SQLite migration with compare-and-swap updates and mixed
   legacy/v1 recovery tests.
+- [ ] Add crash-safe DEK rewrapping, backup/restore validation, and retirement
+  evidence.
 
-The v1 codec is an implementation foundation, not production key management.
-It does not provision or persist KEKs, select a platform keystore, migrate
-legacy records, rotate KEKs, or back up/restore key material. CI and merge
-evidence are required before the codec-specific checks are marked complete.
+The v1 codec and protocol are implementation foundations, not production key
+management. They do not provision or persist KEKs, select a platform keystore,
+migrate legacy records, rotate KEKs, or back up/restore key material. CI and
+merge evidence are required before the protocol/codec gates are marked complete.
