@@ -64,6 +64,9 @@ func TestPayloadDeleterRejectsInvalidOwnershipKeyWithoutRPC(t *testing.T) {
 		{}, {InstallationID:"installation-1",WorkloadID:"ai-module",Purpose:credentialkeys.PurposeAICredentialStorage},
 		{InstallationID:"installation-1",WorkloadID:"ai-module",Purpose:99,CredentialRef:"cred_123"},
 		{InstallationID:"installation-1",WorkloadID:"ai-module",Purpose:credentialkeys.PurposeAICredentialStorage,CredentialRef:" cred_123"},
+		{InstallationID:"installation-1",WorkloadID:"ai-module",Purpose:credentialkeys.PurposeAICredentialStorage,CredentialRef:"cred\x00bad"},
+		{InstallationID:"installation-1",WorkloadID:"ai-module",Purpose:credentialkeys.PurposeAICredentialStorage,CredentialRef:string([]byte{0xff})},
+		{InstallationID:string(make([]byte,257)),WorkloadID:"ai-module",Purpose:credentialkeys.PurposeAICredentialStorage,CredentialRef:"cred_123"},
 	}
 	for i,key:=range cases {
 		if err:=deleter.DeleteCredential(context.Background(),key); !errors.Is(err,credentialledger.ErrInvalidRecord) {
