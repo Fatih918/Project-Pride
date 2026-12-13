@@ -1,14 +1,14 @@
 # Host Credential Key Service Runtime
 
-The `credentialkeys` package implements the Host-owned CredentialKeyService v1 cryptographic application logic. It is deliberately not a network or IPC server.
+The `credentialkeys` package implements Host-owned CredentialKeyService v1 cryptographic operations. The `credentialtransport` package adapts the canonical protobuf contract to those operations and binds each RPC to a principal inserted by the authenticated Linux gRPC interceptors.
 
 ## Security boundary
 
-The service requires both a KEK store and an authorization implementation at construction. Every Wrap and Unwrap operation authorizes the authenticated workload principal, purpose, and credential reference before accessing key material.
+The Linux gRPC adapter is implemented and covered by an end-to-end test using a restricted Unix socket, kernel peer evidence, the Host identity registry, authorization, and DEK wrap/unwrap. It is not yet part of a production Host composition or enabled as a deployed endpoint.
 
-The `Principal` value must be populated only by a trusted Host IPC adapter after authenticating the actual operating-system peer and resolving it to an active Host-owned registration. It must never be populated from caller-supplied RPC identity fields.
+A credential RPC server must use the restricted listener, server-only Unix peer credentials, and both unary and stream identity interceptors documented in `Host/credentialtransport/README.md`. Never expose this service on public TCP or register it on an unauthenticated gRPC server.
 
-The Linux `ipc` package provides restricted Unix-domain socket creation and kernel/procfs peer-evidence capture. These are transport and identity primitives, not yet a connected gRPC service: no RPC is exposed until an adapter resolves peer evidence to an active registration and binds that principal to each request.
+The `Principal` value is populated only by the authenticated Host IPC adapter after resolving the actual OS peer to an active Host-owned registration. Caller-supplied protobuf fields and metadata are never authoritative.
 
 ## Cryptographic behavior
 
@@ -24,13 +24,13 @@ The Linux `ipc` package provides restricted Unix-domain socket creation and kern
 
 The Host authorization registry requires an explicit grant for the exact installation, workload, purpose, and credential reference. It does not infer ownership from the opaque `cred_<UUID>` identifier. Grant/revoke are Host-internal control-plane operations and must never be exposed to workload RPC callers. Grants are currently in-memory and fail closed after restart until rehydrated from a trusted ownership source.
 
-## Not implemented by this package
+## Remaining acceptance gates
 
 - Trusted process launcher and live systemd/cgroup placement verification.
-- Unix socket gRPC service adapter and per-RPC authenticated principal binding.
-- Rate limiting, audit persistence, operational metrics.
-- Durable authorization grant persistence/reconciliation.
-- KEK provisioning, backup, recovery, or retirement.
+- Durable authorization grant persistence/reconciliation from an authoritative Host-owned resource lifecycle.
+- Rate limiting, durable audit persistence, and operational metrics.
+- KEK provisioning, backup, recovery, and retirement.
 - Credential envelope migration or production AI Module integration.
+- Production Host composition and lifecycle wiring.
 
-These are separate acceptance gates. Unit tests for these packages do not prove end-to-end deployment security.
+The Linux IPC and gRPC integration test proves the implemented local security path in the tested environment. It does not establish production deployment readiness or cross-platform support.
