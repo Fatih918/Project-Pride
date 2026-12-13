@@ -2,6 +2,7 @@ package credentiallifecycle
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"pride-ai-module/credential"
@@ -42,7 +43,8 @@ func TestGRPCDeleteCredentialPayloadMapsInUseToFailedPrecondition(t *testing.T) 
 func TestGRPCDeleteCredentialPayloadRejectsInvalidRequest(t *testing.T) {
 	service, _ := NewPayloadService(credential.NewService(credential.NewMemoryStore()))
 	handler, _ := NewGRPCServer(service)
-	for _, req := range []*credentiallifecyclepb.DeleteCredentialPayloadRequest{nil, {CredentialRef:""}} {
+	requests := []*credentiallifecyclepb.DeleteCredentialPayloadRequest{nil, {CredentialRef:""}}
+	for _, req := range requests {
 		_, err := handler.DeleteCredentialPayload(context.Background(), req)
 		if status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("status = %v, want InvalidArgument", status.Code(err))
@@ -60,4 +62,4 @@ func TestGRPCDeleteCredentialPayloadDoesNotLeakStorageError(t *testing.T) {
 }
 
 type failingDeleteStore struct{ credential.Store }
-func (failingDeleteStore) Delete(context.Context, string) error { return context.DeadlineExceeded }
+func (failingDeleteStore) Delete(context.Context, string) error { return errors.New("private storage detail") }
