@@ -89,3 +89,11 @@ func parseRequiredUint32Env(name string) (uint32, error) {
 	}
 	return uint32(parsed), nil
 }
+
+func selectedCredentialKeyProviderMode() string {
+	mode := strings.TrimSpace(os.Getenv(credentialKeyProviderEnv))
+	if mode == "" {
+		return "host"
+	}
+	return mode
+}
