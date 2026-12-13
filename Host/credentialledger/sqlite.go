@@ -84,8 +84,18 @@ func OpenSQLite(path string) (*SQLiteStore, error) {
 }
 
 func migrate(db *sql.DB) error {
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return fmt.Errorf("read credential ledger schema version: %w", err)
+	}
+	if version > 1 {
+		return fmt.Errorf("unsupported credential ledger schema version %d", version)
+	}
+	if version == 1 {
+		return nil
+	}
 	const schema = `
-CREATE TABLE IF NOT EXISTS credential_ownership (
+CREATE TABLE credential_ownership (
     installation_id TEXT NOT NULL,
     workload_id TEXT NOT NULL,
     purpose INTEGER NOT NULL,
@@ -96,19 +106,12 @@ CREATE TABLE IF NOT EXISTS credential_ownership (
     updated_at_ns INTEGER NOT NULL,
     PRIMARY KEY (installation_id, workload_id, purpose, credential_ref)
 );
-CREATE INDEX IF NOT EXISTS credential_ownership_state_idx
+CREATE INDEX credential_ownership_state_idx
     ON credential_ownership(state, updated_at_ns);
 PRAGMA user_version = 1;
 `
 	if _, err := db.Exec(schema); err != nil {
 		return fmt.Errorf("migrate credential ownership ledger: %w", err)
-	}
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		return fmt.Errorf("read credential ledger schema version: %w", err)
-	}
-	if version != 1 {
-		return fmt.Errorf("unsupported credential ledger schema version %d", version)
 	}
 	return nil
 }
@@ -125,17 +128,22 @@ func (s *SQLiteStore) CreatePending(ctx context.Context, key Key) (Record, error
 		return Record{}, ErrInvalidRecord
 	}
 	now := time.Now().UTC()
-	_, err := s.db.ExecContext(ctx, `
+	result, err := s.db.ExecContext(ctx, `
 INSERT INTO credential_ownership
 (installation_id, workload_id, purpose, credential_ref, state, revision, created_at_ns, updated_at_ns)
-VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+ON CONFLICT (installation_id, workload_id, purpose, credential_ref) DO NOTHING`,
 		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef,
 		string(StatePending), now.UnixNano(), now.UnixNano())
 	if err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "unique") || strings.Contains(strings.ToLower(err.Error()), "constraint") {
-			return Record{}, ErrConflict
-		}
 		return Record{}, fmt.Errorf("create pending credential ownership: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return Record{}, fmt.Errorf("read credential ownership insert result: %w", err)
+	}
+	if affected != 1 {
+		return Record{}, ErrConflict
 	}
 	return Record{Key: key, State: StatePending, Revision: 1, CreatedAt: now, UpdatedAt: now}, nil
 }
@@ -144,7 +152,7 @@ func (s *SQLiteStore) Get(ctx context.Context, key Key) (Record, error) {
 	if s == nil || s.db == nil || !validKey(key) {
 		return Record{}, ErrInvalidRecord
 	}
-	return scanRecord(s.db.QueryRowContext(ctx, selectRecord+ `
+	return scanRecord(s.db.QueryRowContext(ctx, selectRecord+`
 WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
 		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef))
 }
@@ -225,7 +233,7 @@ func scanRecord(row rowScanner) (Record, error) {
 	record.State = State(state)
 	record.CreatedAt = time.Unix(0, created).UTC()
 	record.UpdatedAt = time.Unix(0, updated).UTC()
-	if !validKey(record.Key) || !validState(record.State) || record.Revision < 1 || record.UpdatedAt.Before(record.CreatedAt) {
+	if !validKey(record.Key) || !validState(record.State) || record.Revision < 1 {
 		return Record{}, ErrInvalidRecord
 	}
 	return record, nil
