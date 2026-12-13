@@ -1,53 +1,34 @@
-# Canonical Host Credential Lifecycle Boundary
+# Host Credential Key Service Runtime
 
-**Status:** Initial implementation boundary  
-**Scope:** Host-owned AI credential encryption key lifecycle only  
-**Related:** ADR-015, ADR-016, ADR-017, Host Credential Key Service Contract v1
+The `credentialkeys` package implements the cryptographic application logic for CredentialKeyService v1. It is deliberately not a network or IPC server.
 
-## Purpose
+## Security boundary
 
-The repository-level `Host/` directory is the reserved root for the canonical PRIDE Host Go module. The first implementation lane is the AI credential encryption key lifecycle, not the complete Host application, Core, or Plugin runtime.
+The service requires both a KEK store and an authorization implementation at construction. Every Wrap and Unwrap operation authorizes the authenticated workload principal, purpose, and credential reference before accessing key material.
 
-## Ownership
+The `Principal` value must be populated only by a trusted Host IPC adapter after authenticating the actual operating-system peer and resolving it to an active Host-owned registration. It must never be populated from caller-supplied RPC identity fields. Until that IPC adapter exists, this package is not a remotely or locally exposed production service.
 
-The Host credential lifecycle subsystem owns KEK generation and custody, active KEK selection, historical key retention, DEK wrapping/unwrapping, authenticated-workload authorization, and key lifecycle operations.
+## Cryptographic behavior
 
-The AI Module continues to own credential payload encryption/decryption, envelope parsing, credential persistence, and payload DEK handling. Raw KEKs never cross the Host boundary. A transient DEK may cross authenticated local IPC only as defined by CredentialKeyService v1.
+- Wrap accepts only purpose `AI_CREDENTIAL_STORAGE`, envelope version 1, AES-256-GCM suite 1, and an exactly 32-byte DEK.
+- Host selects the active 32-byte KEK from `keystore.Store`; callers cannot choose a wrapping key.
+- Host generates a fresh 12-byte nonce using `crypto/rand`.
+- Wrapped output is exactly 48 bytes (32-byte DEK plus 16-byte GCM tag).
+- Unwrap accepts a retained key ID, validates nonce and ciphertext lengths, and returns exactly 32 bytes only after AEAD authentication succeeds.
+- AAD is byte-for-byte compatible with the v1 contract: domain separator, NUL, version, suite, uint16 big-endian key ID length and bytes, then uint16 big-endian credential reference length and UTF-8 bytes.
+- Credential reference and key ID are authenticated. Substitution causes authentication failure.
+- KEK buffers returned by the store are cleared after each operation. The returned DEK is transient and its caller must clear it after payload encryption/decryption.
 
-## Initial package boundaries
+## Error behavior
 
-| Package | Responsibility |
-|---|---|
-| `Host/credentialkeys` | CredentialKeyService application logic and authorization orchestration |
-| `Host/keystore` | KEK lifecycle interfaces and protected key storage adapters |
-| `Host/identity` | Resolve authenticated OS process evidence to Host-owned workload registration |
-| `Host/ipc` | Local authenticated transport and peer-evidence handoff |
+Invalid request shapes and unsupported purpose/version/suite fail closed. Authorization failure is distinct from missing/unavailable key material and AEAD authentication failure. No fallback key or alternate algorithm is selected.
 
-The existing `Modules/Plugin_Module/host` tree is Plugin-specific infrastructure and is not the canonical platform Host.
+## Not implemented by this package
 
-## Linux file keystore (initial backend)
+- OS peer authentication or workload registration resolution.
+- Unix-domain socket/gRPC transport and protobuf server adapter.
+- Rate limiting, audit persistence, operational metrics.
+- KEK provisioning, backup, recovery, or retirement.
+- Credential envelope migration or production AI Module integration.
 
-The first backend stores 32-byte KEKs as individual files beneath a pre-provisioned absolute directory. The directory must be owned by the configured UID and have no group/other permissions. Each key and active-key pointer must be a regular file owned by that UID with mode `0600`. Files are opened relative to a directory file descriptor with `O_NOFOLLOW`; writes use temporary files, fsync, and atomic rename. A directory flock serializes readers and writers across processes.
-
-For a root systemd Host deployment, provision the directory as root-owned mode `0700` and construct the store with expected UID `0`. The backend rejects insecure ownership, permissions, file types, sizes, and symlinks.
-
-**Threat model limitation:** this backend protects KEK files from unprivileged local users under the stated ownership and permission model. It does not encrypt keys at rest against disk theft, offline image access, root compromise, or a compromised Host process. It is not TPM-backed or hardware-isolated. Production deployment must explicitly accept this threat model or replace the backend with a stronger platform key custody adapter before claiming those protections.
-
-Rotation creates a fresh KEK and atomically changes the active pointer. Previous keys are retained for decryption; this package does not retire keys.
-
-## Security invariants
-
-1. Production transport is local authenticated IPC; public TCP and unauthenticated loopback are prohibited.
-2. Every operation authenticates the actual OS peer and resolves it to a Host-created active workload registration.
-3. Caller-provided identity or ownership claims are not authorization evidence.
-4. Purpose and credential-reference authorization are checked on every operation.
-5. KEKs remain inside Host-controlled key custody and are never logged or serialized to callers.
-6. DEKs are transient, bounded to 32 bytes, and cleared from mutable buffers as soon as practical.
-7. Unknown keys, unsupported formats, authentication failures, and unavailable dependencies fail closed.
-8. Key retirement requires evidence that no active envelope or supported backup references the key.
-
-## Out of scope
-
-This boundary does not implement the complete Host executable, Core, Plugin lifecycle, workload certificate issuance, Windows/macOS backends, production credential migration, or a general platform startup lifecycle.
-
-The production AI Module composition remains on its current legacy key source until Host IPC, authorization, migration, and acceptance gates are complete.
+These are separate acceptance gates. Unit tests for this package do not prove IPC identity or deployment security.
