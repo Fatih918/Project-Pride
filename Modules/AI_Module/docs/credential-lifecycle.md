@@ -160,7 +160,15 @@ construction, parser validation rules, legacy-record detection/migration
 requirements, and deterministic test vector are defined in
 [credential-envelope-v1.md](credential-envelope-v1.md).
 
-This is a format specification only. The runtime still persists the legacy
-nonce+ciphertext blob and uses the environment-backed single-key source.
-No v1 envelope codec, keyring, migration command, or production Host key
-provider is implemented by this documentation change.
+The v1 codec is proposed in the current implementation PR. It adds a
+strict parser/marshaller, AES-256-GCM payload encryption, per-record DEKs,
+KEK wrapping, credential-reference AAD, and an injected Host-owned key-provider
+interface. Deterministic vector, round-trip, tampering, parser-boundary, and
+missing-key tests accompany the implementation.
+
+The production executable is deliberately unchanged: it still persists the
+legacy nonce+ciphertext blob and uses the environment-backed single-key source.
+The new codec is not yet selected by production composition. No SQLite
+migration, mixed-format reader, migration command, Host key provider, KEK
+rotation, or backup/restore workflow is implemented. Do not deploy v1
+envelopes until the migration and Host key-provider gates are complete.
