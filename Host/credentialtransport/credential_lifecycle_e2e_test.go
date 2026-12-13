@@ -113,7 +113,7 @@ func TestCredentialLifecycleEndToEndMTLSRevocationRecovery(t *testing.T) {
 	})
 	if err != nil { t.Fatalf("establish Host-to-Module mTLS client: %v", err) }
 	defer client.Close()
-	deleter, err := NewPayloadDeleter(client)
+	deleter, err := NewPayloadDeleter(client.client)
 	if err != nil { t.Fatal(err) }
 
 	dbDir := t.TempDir()
