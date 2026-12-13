@@ -282,7 +282,7 @@ func TestEnvelopeV1ProvisioningEncryptionProducesDecryptableEnvelope(t *testing.
 	if err != nil { t.Fatal(err) }
 
 	envelope, err := encryptor.EncryptCredentialForProvisioning(
-		context.Background(), "cred-pending-01", []byte("pending-secret"), "host-one-time-handle", "op-stable-001",
+		context.Background(), "cred-pending-01", []byte("pending-secret"), bytes.Repeat([]byte{0x72}, 32), "host-one-time-handle", "op-stable-001",
 	)
 	if err != nil { t.Fatal(err) }
 	if keyring.handle != "host-one-time-handle" || keyring.operationID != "op-stable-001" {
@@ -296,6 +296,6 @@ func TestEnvelopeV1ProvisioningEncryptionProducesDecryptableEnvelope(t *testing.
 func TestEnvelopeV1ProvisioningEncryptionFailsWithoutProvisioningProvider(t *testing.T) {
 	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), bytes.NewReader(bytes.Repeat([]byte{0x62}, 44)))
 	if err != nil { t.Fatal(err) }
-	_, err = encryptor.EncryptCredentialForProvisioning(context.Background(), "cred", []byte("secret"), "handle", "op")
+	_, err = encryptor.EncryptCredentialForProvisioning(context.Background(), "cred", []byte("secret"), bytes.Repeat([]byte{0x73}, 32), "handle", "op")
 	if !errors.Is(err, ErrCredentialKeyUnavailable) { t.Fatalf("error = %v, want unavailable", err) }
 }
