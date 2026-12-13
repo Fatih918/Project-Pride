@@ -88,13 +88,11 @@ func migrate(db *sql.DB) error {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("read credential ledger schema version: %w", err)
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported credential ledger schema version %d", version)
 	}
-	if version == 1 {
-		return nil
-	}
-	const schema = `
+	if version == 0 {
+		const schema = `
 CREATE TABLE credential_ownership (
     installation_id TEXT NOT NULL,
     workload_id TEXT NOT NULL,
@@ -110,8 +108,35 @@ CREATE INDEX credential_ownership_state_idx
     ON credential_ownership(state, updated_at_ns);
 PRAGMA user_version = 1;
 `
-	if _, err := db.Exec(schema); err != nil {
-		return fmt.Errorf("migrate credential ownership ledger: %w", err)
+		if _, err := db.Exec(schema); err != nil {
+			return fmt.Errorf("migrate credential ownership ledger: %w", err)
+		}
+		version = 1
+	}
+	if version == 1 {
+		const provisioningSchema = `
+CREATE TABLE credential_provisioning_attempts (
+    installation_id TEXT NOT NULL,
+    workload_id TEXT NOT NULL,
+    purpose INTEGER NOT NULL,
+    credential_ref TEXT NOT NULL,
+    handle_hash BLOB NOT NULL CHECK (length(handle_hash) = 32),
+    state TEXT NOT NULL CHECK (state IN ('active', 'invalidated')),
+    created_at_ns INTEGER NOT NULL,
+    expires_at_ns INTEGER NOT NULL,
+    updated_at_ns INTEGER NOT NULL,
+    CHECK (expires_at_ns > created_at_ns),
+    PRIMARY KEY (installation_id, workload_id, purpose, credential_ref),
+    FOREIGN KEY (installation_id, workload_id, purpose, credential_ref)
+      REFERENCES credential_ownership(installation_id, workload_id, purpose, credential_ref)
+);
+CREATE INDEX credential_provisioning_attempts_expiry_idx
+    ON credential_provisioning_attempts(state, expires_at_ns);
+PRAGMA user_version = 2;
+`
+		if _, err := db.Exec(provisioningSchema); err != nil {
+			return fmt.Errorf("migrate credential provisioning attempts: %w", err)
+		}
 	}
 	return nil
 }
@@ -255,4 +280,87 @@ func scanRecord(row rowScanner) (Record, error) {
 		return Record{}, ErrInvalidRecord
 	}
 	return record, nil
+}
+
+
+// CreatePendingWithAttempt atomically reserves the ownership tuple and stores
+// only the hash of the one-time provisioning handle.
+func (s *SQLiteStore) CreatePendingWithAttempt(ctx context.Context, key Key, handleHash [32]byte, expiresAt time.Time) (Record, error) {
+	if s == nil || s.db == nil || !validKey(key) || zeroHandleHash(handleHash) {
+		return Record{}, ErrInvalidProvisioningAttempt
+	}
+	now := time.Now().UTC()
+	expiresAt = expiresAt.UTC()
+	if !expiresAt.After(now) {
+		return Record{}, ErrProvisioningAttemptExpired
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, fmt.Errorf("begin credential provisioning reservation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, "INSERT INTO credential_ownership (installation_id, workload_id, purpose, credential_ref, state, revision, created_at_ns, updated_at_ns) VALUES (?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT (installation_id, workload_id, purpose, credential_ref) DO NOTHING",
+		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef, string(StatePending), now.UnixNano(), now.UnixNano())
+	if err != nil { return Record{}, fmt.Errorf("create pending credential ownership: %w", err) }
+	affected, err := result.RowsAffected()
+	if err != nil { return Record{}, fmt.Errorf("read pending credential ownership result: %w", err) }
+	if affected != 1 { return Record{}, ErrConflict }
+	_, err = tx.ExecContext(ctx, "INSERT INTO credential_provisioning_attempts (installation_id, workload_id, purpose, credential_ref, handle_hash, state, created_at_ns, expires_at_ns, updated_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef, handleHash[:], string(ProvisioningAttemptActive), now.UnixNano(), expiresAt.UnixNano(), now.UnixNano())
+	if err != nil { return Record{}, fmt.Errorf("persist credential provisioning attempt: %w", err) }
+	if err := tx.Commit(); err != nil { return Record{}, fmt.Errorf("commit credential provisioning reservation: %w", err) }
+	return Record{Key: key, State: StatePending, Revision: 1, CreatedAt: now, UpdatedAt: now}, nil
+}
+
+// GetProvisioningAttempt validates the presented handle hash and expiry. The
+// raw bearer handle is never persisted in the ledger.
+func (s *SQLiteStore) GetProvisioningAttempt(ctx context.Context, key Key, handleHash [32]byte, now time.Time) (ProvisioningAttempt, error) {
+	if s == nil || s.db == nil || !validKey(key) || zeroHandleHash(handleHash) {
+		return ProvisioningAttempt{}, ErrInvalidProvisioningAttempt
+	}
+	var attempt ProvisioningAttempt
+	var state string
+	var storedHash []byte
+	var created, expires, updated int64
+	err := s.db.QueryRowContext(ctx, "SELECT handle_hash, state, created_at_ns, expires_at_ns, updated_at_ns FROM credential_provisioning_attempts WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?",
+		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef).
+		Scan(&storedHash, &state, &created, &expires, &updated)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) { return ProvisioningAttempt{}, ErrProvisioningAttemptNotFound }
+		return ProvisioningAttempt{}, fmt.Errorf("read credential provisioning attempt: %w", err)
+	}
+	if len(storedHash) != len(handleHash) || !equalHandleHash(storedHash, handleHash[:]) {
+		return ProvisioningAttempt{}, ErrProvisioningAttemptNotFound
+	}
+	attempt.Key = key
+	copy(attempt.HandleHash[:], storedHash)
+	attempt.State = ProvisioningAttemptState(state)
+	attempt.CreatedAt = time.Unix(0, created).UTC()
+	attempt.ExpiresAt = time.Unix(0, expires).UTC()
+	attempt.UpdatedAt = time.Unix(0, updated).UTC()
+	if attempt.State != ProvisioningAttemptActive { return ProvisioningAttempt{}, ErrProvisioningAttemptInvalidated }
+	if !now.Before(attempt.ExpiresAt) { return ProvisioningAttempt{}, ErrProvisioningAttemptExpired }
+	return attempt, nil
+}
+
+// InvalidateProvisioningAttempt is idempotent and is used before activation,
+// abort, or revocation. An absent/already-invalidated attempt is a no-op.
+func (s *SQLiteStore) InvalidateProvisioningAttempt(ctx context.Context, key Key) error {
+	if s == nil || s.db == nil || !validKey(key) { return ErrInvalidRecord }
+	_, err := s.db.ExecContext(ctx, "UPDATE credential_provisioning_attempts SET state=?, updated_at_ns=? WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=? AND state=?",
+		string(ProvisioningAttemptInvalidated), time.Now().UTC().UnixNano(), key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef, string(ProvisioningAttemptActive))
+	if err != nil { return fmt.Errorf("invalidate credential provisioning attempt: %w", err) }
+	return nil
+}
+
+func zeroHandleHash(hash [32]byte) bool {
+	var zero [32]byte
+	return hash == zero
+}
+
+func equalHandleHash(stored, presented []byte) bool {
+	if len(stored) != len(presented) { return false }
+	var diff byte
+	for i := range stored { diff |= stored[i] ^ presented[i] }
+	return diff == 0
 }
