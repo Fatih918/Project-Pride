@@ -13,7 +13,7 @@ Configure these environment variables:
 
 The AI Module connects during startup. The client verifies the connected peer with Linux `SO_PEERCRED` before issuing RPCs. Missing configuration, an unavailable socket, or a mismatched Host identity fails startup. The AI Module does not receive a KEK and does not fall back to an environment-supplied key.
 
-The Host-backed factory uses Envelope v1. Before serving requests, it scans existing credential records and rejects any record that is not a valid Envelope v1 encoding. This is a format preflight, not a decryption or key-availability check. Existing legacy AES-GCM records therefore require a separately reviewed, explicit migration before switching that database to Host-backed mode. No automatic migration is performed.
+The Host-backed factory uses Envelope v1. Before serving requests, it scans existing credential records and rejects any record that is not a valid Envelope v1 encoding. This is a format preflight, not a decryption or key-availability check. Existing legacy AES-GCM records therefore require a separately reviewed, explicit migration before switching that database to Host-backed mode. The credential package now contains a resumable, compare-and-swap migration engine, but there is not yet a trusted operator command or Host ownership-adoption workflow. Do not run it against production data until the Host has established active authorization for every credential reference. No automatic migration is performed.
 
 ## Explicit legacy compatibility mode
 
