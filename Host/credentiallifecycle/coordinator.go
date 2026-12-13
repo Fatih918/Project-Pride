@@ -212,9 +212,9 @@ func (c *Coordinator) Revoke(ctx context.Context, key credentialledger.Key) erro
 	return nil
 }
 
-// Reconcile republishes the complete active authorization snapshot and retries
-// only already-revoking payload cleanup. It is safe to call periodically while
-// provisioning is in flight: pending records are deliberately left untouched.
+// Reconcile republishes the complete active authorization snapshot, aborts
+// pending records without a live unexpired attempt, and retries revoking cleanup.
+// A valid in-flight provisioning attempt is deliberately left untouched.
 func (c *Coordinator) Reconcile(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -234,12 +234,12 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 	for _, key := range expiredKeys {
 		record, err := c.ledger.Get(ctx, key)
 		if errors.Is(err, credentialledger.ErrNotFound) { continue }
-		if err != nil { return fmt.Errorf("load expired credential ownership: %w", err) }
+		if err != nil { return fmt.Errorf("load abandoned pending credential ownership: %w", err) }
 		if record.State != credentialledger.StatePending {
 			if err := c.invalidateProvisioningAttempt(ctx, key); err != nil { return fmt.Errorf("invalidate stale provisioning attempt: %w", err) }
 			continue
 		}
-		if err := c.invalidateProvisioningAttempt(ctx, key); err != nil { return fmt.Errorf("invalidate expired provisioning attempt: %w", err) }
+		if err := c.invalidateProvisioningAttempt(ctx, key); err != nil { return fmt.Errorf("invalidate abandoned provisioning attempt: %w", err) }
 		record, err = c.ledger.Transition(ctx, key, credentialledger.StatePending, record.Revision, credentialledger.StateRevoking)
 		if err != nil { return fmt.Errorf("abort abandoned credential provisioning: %w", err) }
 		if err := c.deleter.DeleteCredential(ctx, key); err != nil { return fmt.Errorf("delete abandoned provisioning payload: %w", err) }
