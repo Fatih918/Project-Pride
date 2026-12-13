@@ -176,7 +176,7 @@ func mapCredentialKeyError(err error) error {
 	case errors.Is(err, credentialkeys.ErrKeyUnavailable):
 		return status.Error(codes.Unavailable, "credential key service is unavailable")
 	case errors.Is(err, credentialkeys.ErrAuthenticationFailed):
-		return status.Error(codes.PermissionDenied, "credential envelope authentication failed")
+		return status.Error(codes.DataLoss, "credential envelope authentication failed")
 	default:
 		return status.Error(codes.Internal, "credential key operation failed")
 	}
