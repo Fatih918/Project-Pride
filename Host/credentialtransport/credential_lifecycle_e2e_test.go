@@ -65,6 +65,13 @@ func (s *lifecycleE2EServer) setDeletionFailure(fail bool) {
 	s.failDeletion = fail
 }
 
+func (s *lifecycleE2EServer) setAuthorizer(authorizer *authorization.Authorizer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.authorizer = authorizer
+	s.authWithdrawnAtRPC = false
+}
+
 func TestCredentialLifecycleEndToEndMTLSRevocationRecovery(t *testing.T) {
 	const (
 		hostSPIFFE   = "spiffe://pride.test/host/credential-lifecycle"
@@ -145,6 +152,7 @@ func TestCredentialLifecycleEndToEndMTLSRevocationRecovery(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	defer reopenedLedger.Close()
 	restartedAuthorizer := authorization.NewAuthorizer()
+	module.setAuthorizer(restartedAuthorizer)
 	restartedCoordinator, err := credentiallifecycle.New(reopenedLedger, restartedAuthorizer, deleter)
 	if err != nil { t.Fatal(err) }
 	if err := restartedCoordinator.Reconcile(ctx); err != nil { t.Fatalf("reconcile interrupted revocation after restart: %v", err) }
