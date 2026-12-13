@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"strings"
@@ -45,13 +46,7 @@ func LifecycleServerTransportCredentialsFromEnv() (credentials.TransportCredenti
 		ClientAuth: tls.RequireAndVerifyClientCert,
 		ClientCAs: clientCAs,
 		VerifyConnection: func(state tls.ConnectionState) error {
-			if len(state.PeerCertificates) == 0 {
-				return fmt.Errorf("AI Module lifecycle client certificate is missing")
-			}
-			for _, uri := range state.PeerCertificates[0].URIs {
-				if uri.String() == expectedIdentity { return nil }
-			}
-			return fmt.Errorf("AI Module lifecycle client certificate does not contain the authorized Host SPIFFE identity")
+			return verifyLifecycleHostSPIFFEIdentity(state, expectedIdentity)
 		},
 	}), nil
 }
@@ -71,4 +66,30 @@ func requiredLifecycleSPIFFEIdentity(name string) (string, error) {
 		return "", fmt.Errorf("%s must be an absolute SPIFFE ID (spiffe://trust-domain/path)", name)
 	}
 	return identity.String(), nil
+}
+
+func verifyLifecycleHostSPIFFEIdentity(state tls.ConnectionState, expected string) error {
+	if len(state.PeerCertificates) == 0 {
+		return fmt.Errorf("AI Module lifecycle client certificate is missing")
+	}
+	for _, uri := range state.PeerCertificates[0].URIs {
+		if uri.String() == expected {
+			return nil
+		}
+	}
+	return fmt.Errorf("AI Module lifecycle client certificate does not contain the authorized Host SPIFFE identity")
+}
+
+// ValidateLifecycleAddress restricts the private control-plane listener to a
+// loopback IP. The Host and AI Module are local peers; TLS is still mandatory.
+func ValidateLifecycleAddress(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil || host == "" {
+		return fmt.Errorf("Host credential lifecycle listener requires an explicit loopback IP, got %q", address)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("Host credential lifecycle listener must bind to loopback, got %q", address)
+	}
+	return nil
 }
