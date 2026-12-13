@@ -59,14 +59,18 @@ jobs:
       - name: Lint canonical AI schema
         run: buf lint
 
-      - name: Lint Host identity protocol
+      - name: Lint canonical Host and Module contracts
         working-directory: contracts
         run: buf lint
 
-      - name: Generate SDK and Module bindings from canonical schema
+      - name: Generate AI SDK and Module contract bindings
+        working-directory: contracts
+        run: buf generate
+
+      - name: Generate AI SDK bindings
         run: bash ./scripts/generate-proto.sh
 
-      - name: Verify generated bindings are up to date
+      - name: Verify generated AI SDK bindings are up to date
         working-directory: .
         run: git diff --exit-code -- sdks/ai/proto Modules/AI_Module/proto
 

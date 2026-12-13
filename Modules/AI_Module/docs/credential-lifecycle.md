@@ -177,3 +177,37 @@ protocol is a contract only; no running Host key service, authenticated IPC
 implementation, SQLite migration, mixed-format reader, migration command,
 KEK rotation, or backup/restore workflow is implemented. Do not deploy v1
 envelopes until the Host key service and migration gates are complete.
+
+
+## Host-to-Module payload deletion control RPC
+
+The AI Module now has a dedicated CredentialLifecycleService control-plane
+listener. It is enabled only when PRIDE_AI_LIFECYCLE_ADDR is configured and
+binds only to an explicit loopback IP. It is separate from the workload-facing
+AIService listener and cannot be started without non-nil mTLS transport
+credentials.
+
+Required settings:
+- PRIDE_AI_LIFECYCLE_TLS_CERT_FILE
+- PRIDE_AI_LIFECYCLE_TLS_KEY_FILE
+- PRIDE_AI_LIFECYCLE_TLS_CLIENT_CA_FILE
+- PRIDE_AI_LIFECYCLE_ALLOWED_HOST_SPIFFE_ID
+
+The server requires a client certificate chaining to the configured CA and
+containing the exact configured Host SPIFFE URI SAN. No wildcard, prefix, or
+trust-domain-only matching is accepted. There is no plaintext or insecure-local
+mode for this listener. If enabled, transport settings are validated before
+database opening or initial configuration bootstrap.
+
+DeleteCredentialPayload delegates to credential.Service.DeleteIdempotent.
+The Module remains the sole owner of encrypted payload storage; the Host is
+not given a database path or direct storage access. Repeated deletion is safe
+when the payload is already absent. If any AI configuration still references
+the credential, the RPC returns gRPC FailedPrecondition and does not bypass
+the SQLite reference check.
+
+This endpoint is a control-plane API, not part of pride.ai.v1.AIService, and
+must never be registered on the workload-facing listener. The Host outbound
+mTLS client, certificate provisioning/rotation, and Host PayloadDeleter
+adapter are not implemented by this change. This listener alone does not
+complete end-to-end Host credential revocation.

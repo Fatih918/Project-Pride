@@ -7,10 +7,13 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+
 	"pride-ai-module/configuration"
+	credentiallifecycle "pride-ai-module/credentiallifecycle"
 	"pride-ai-module/credential"
 	"pride-ai-module/execution"
 	"pride-ai-module/implementation"
@@ -57,6 +60,18 @@ func run() error {
 	if transportCredentials == nil {
 		if err := grpcsecurity.ValidateInsecureLocalAddress(address); err != nil {
 			return err
+		}
+	}
+
+	lifecycleAddress := strings.TrimSpace(os.Getenv("PRIDE_AI_LIFECYCLE_ADDR"))
+	var lifecycleTransportCredentials *grpcsecurity.LifecycleTransportCredentials
+	if lifecycleAddress != "" {
+		if err := grpcsecurity.ValidateLifecycleAddress(lifecycleAddress); err != nil {
+			return err
+		}
+		lifecycleTransportCredentials, err = grpcsecurity.LifecycleServerTransportCredentialsFromEnv()
+		if err != nil {
+			return fmt.Errorf("configure Host credential lifecycle transport: %w", err)
 		}
 	}
 
@@ -140,10 +155,28 @@ func run() error {
 		return fmt.Errorf("create AI Module gRPC server: %w", err)
 	}
 
-	serveErr := make(chan error, 1)
-	go func() {
-		serveErr <- grpcServer.Serve()
-	}()
+	// The Host control plane is optional, but when enabled it is always a
+	// separate mTLS-only listener with an exact Host SPIFFE identity.
+	var lifecycleServer *server.CredentialLifecycleGRPCServer
+	if lifecycleAddress != "" {
+		payloadService, err := credentiallifecycle.NewPayloadService(credentialService)
+		if err != nil {
+			return fmt.Errorf("create Host credential lifecycle payload service: %w", err)
+		}
+		lifecycleServer, err = server.NewCredentialLifecycleGRPCServer(
+			payloadService, lifecycleAddress, lifecycleTransportCredentials,
+		)
+		if err != nil {
+			return fmt.Errorf("create Host credential lifecycle gRPC server: %w", err)
+		}
+	}
+
+	serveErr := make(chan error, 2)
+	go func() { serveErr <- grpcServer.Serve() }()
+	if lifecycleServer != nil {
+		go func() { serveErr <- lifecycleServer.Serve() }()
+		log.Printf("PRIDE AI Module Host credential lifecycle listener on %s", lifecycleServer.Address())
+	}
 
 	log.Printf("PRIDE AI Module listening on %s", grpcServer.Address())
 	log.Printf("active AI configuration: %s", activeConfiguration.Ref)
@@ -154,7 +187,9 @@ func run() error {
 		log.Printf("shutdown signal received")
 	case err := <-serveErr:
 		if err != nil {
-			return fmt.Errorf("AI Module gRPC server stopped: %w", err)
+			grpcServer.Stop()
+			if lifecycleServer != nil { lifecycleServer.Stop() }
+			return fmt.Errorf("AI Module gRPC listener stopped: %w", err)
 		}
 		return nil
 	}
@@ -162,9 +197,19 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
+	var shutdownErrors []error
 	if err := grpcServer.Shutdown(shutdownCtx); err != nil {
 		grpcServer.Stop()
-		return fmt.Errorf("gracefully stop AI Module gRPC server: %w", err)
+		shutdownErrors = append(shutdownErrors, fmt.Errorf("stop AI SDK gRPC server: %w", err))
+	}
+	if lifecycleServer != nil {
+		if err := lifecycleServer.Shutdown(shutdownCtx); err != nil {
+			lifecycleServer.Stop()
+			shutdownErrors = append(shutdownErrors, fmt.Errorf("stop Host credential lifecycle gRPC server: %w", err))
+		}
+	}
+	if len(shutdownErrors) != 0 {
+		return errors.Join(shutdownErrors...)
 	}
 
 	log.Printf("PRIDE AI Module stopped")
