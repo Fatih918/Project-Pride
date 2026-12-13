@@ -44,10 +44,22 @@ func (d *testDeleter) DeleteCredential(ctx context.Context, key credentialledger
 	return nil
 }
 
-type testVerifier struct {\n\terr error\n\tcalls int\n}\n\nfunc (v *testVerifier) VerifyCredential(ctx context.Context, key credentialledger.Key) error {\n\tv.calls++\n\tif err := ctx.Err(); err != nil { return err }\n\treturn v.err\n}\n\ntype fixture struct {
+type testVerifier struct {
+\terr error
+\tcalls int
+}
+
+func (v *testVerifier) VerifyCredential(ctx context.Context, key credentialledger.Key) error {
+\tv.calls++
+\tif err := ctx.Err(); err != nil { return err }
+\treturn v.err
+}
+
+type fixture struct {
 	ledger      *credentialledger.SQLiteStore
 	authorizer  *authorization.Authorizer
 	deleter     *testDeleter
+	verifier    *testVerifier
 	coordinator *Coordinator
 	key         credentialledger.Key
 }
@@ -66,7 +78,8 @@ func newFixture(t *testing.T) *fixture {
 
 	auth := authorization.NewAuthorizer()
 	deleter := &testDeleter{ledger: ledger, authorizer: auth}
-	verifier := &testVerifier{}\n\tcoordinator, err := New(ledger, auth, deleter, verifier)
+	verifier := &testVerifier{}
+\tcoordinator, err := New(ledger, auth, deleter, verifier)
 	if err != nil {
 		t.Fatal(err)
 	}
