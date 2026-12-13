@@ -187,8 +187,15 @@ func (s *SQLiteStore) Transition(ctx context.Context, key Key, expected State, e
 	if !validTransition(expected, next) {
 		return Record{}, ErrInvalidTransition
 	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, fmt.Errorf("begin credential ownership transition: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	now := time.Now().UTC()
-	result, err := s.db.ExecContext(ctx, `
+	result, err := tx.ExecContext(ctx, `
 UPDATE credential_ownership
 SET state=?, revision=revision+1, updated_at_ns=?
 WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?
@@ -203,13 +210,24 @@ WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?
 		return Record{}, fmt.Errorf("read credential ownership transition result: %w", err)
 	}
 	if affected != 1 {
-		_, getErr := s.Get(ctx, key)
+		_, getErr := scanRecord(tx.QueryRowContext(ctx, selectRecord+`
+WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
+			key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef))
 		if errors.Is(getErr, ErrNotFound) {
 			return Record{}, ErrNotFound
 		}
 		return Record{}, ErrConflict
 	}
-	return s.Get(ctx, key)
+	record, err := scanRecord(tx.QueryRowContext(ctx, selectRecord+`
+WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
+		key.InstallationID, key.WorkloadID, key.Purpose, key.CredentialRef))
+	if err != nil {
+		return Record{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Record{}, fmt.Errorf("commit credential ownership transition: %w", err)
+	}
+	return record, nil
 }
 
 const selectRecord = `SELECT installation_id, workload_id, purpose, credential_ref, state, revision, created_at_ns, updated_at_ns
