@@ -81,13 +81,12 @@ func run() error {
 	}
 	defer closeWithLog("AI configuration database", configurationStore.Close)
 
-	encryptedCredentialStore, credentialDatabase, err := credential.NewSQLiteEncryptedStore(
-		ctx,
-		dsn,
-		credential.NewEnvironmentKeySource("PRIDE_AI_CREDENTIAL_ENCRYPTION_KEY"),
-	)
+	encryptedCredentialStore, credentialDatabase, credentialKeyProvider, err := newEncryptedCredentialStore(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("initialize encrypted credential storage: %w", err)
+	}
+	if credentialKeyProvider != nil {
+		defer closeWithLog("Host credential key provider", credentialKeyProvider.Close)
 	}
 	defer closeWithLog("credential database", credentialDatabase.Close)
 
