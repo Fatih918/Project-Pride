@@ -22,11 +22,14 @@ records never appear in the authorization snapshot.
 - Activate: CAS pending to active, then publish a complete snapshot. If
   publication fails, access remains fail-closed and startup/retry reconciliation
   can republish the durable active record.
-- Revoke: first publish a snapshot excluding the exact credential, then
-  persist active or pending to revoking, then delete the Module payload, and
-  finally persist revoking to revoked. A failed snapshot publication blocks
-  deletion. A failed delete leaves the durable record in revoking, with
-  authorization already withdrawn, so cleanup can be retried safely.
+- Revoke: persist active or pending to revoking first, then publish the
+  complete snapshot (which now excludes the record), then delete the Module
+  payload, and finally persist revoking to revoked. This ordering ensures a
+  crash before snapshot publication cannot cause startup reconciliation to
+  restore the revoked grant. Once revoking is durable, policy publication is
+  completed independently of caller cancellation. A failed delete leaves the
+  durable record in revoking, with authorization withdrawn, so cleanup can be
+  retried safely.
 - Reconcile: rebuild the complete runtime snapshot from durable active
   records, then finish interrupted pending and revoking cleanup. A pending
   record is considered an abandoned in-flight operation after Host startup and
