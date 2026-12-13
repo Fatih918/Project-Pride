@@ -16,7 +16,11 @@ func TestCredentialLifecycleGRPCServerRequiresMTLSCredentials(t *testing.T) {
 	if _, err := NewCredentialLifecycleGRPCServer(service, "127.0.0.1:0", nil); err == nil {
 		t.Fatal("server unexpectedly accepted nil transport credentials")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, "", credentials.NewTLS(&tls.Config{MinVersion:tls.VersionTLS13})); err == nil {
+	tlsCredentials := credentials.NewTLS(&tls.Config{MinVersion:tls.VersionTLS13})
+	if _, err := NewCredentialLifecycleGRPCServer(service, "", tlsCredentials); err == nil {
 		t.Fatal("server unexpectedly accepted empty address")
+	}
+	if _, err := NewCredentialLifecycleGRPCServer(service, "0.0.0.0:50053", tlsCredentials); err == nil {
+		t.Fatal("server unexpectedly accepted a non-loopback address")
 	}
 }
