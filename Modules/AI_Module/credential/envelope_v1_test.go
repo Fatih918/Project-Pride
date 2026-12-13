@@ -261,3 +261,52 @@ func TestEnvelopeEncryptedStoreBindsStoredCredentialReference(t *testing.T) {
 		t.Fatalf("Get() = %#v, want ref %q and original secret", got, want.Ref)
 	}
 }
+
+
+type provisioningTestKeyring struct {
+	envelopeTestKeyring
+	handle string
+	operationID string
+	deks [][]byte
+}
+
+func (k *provisioningTestKeyring) WrapProvisioningDEK(ctx context.Context, ref string, dek []byte, handle, operationID string) (WrappedCredentialDEK, error) {
+	k.handle = handle
+	k.operationID = operationID
+	k.deks = append(k.deks, append([]byte(nil), dek...))
+	return k.envelopeTestKeyring.WrapDEK(ctx, ref, dek)
+}
+
+func TestEnvelopeV1ProvisioningEncryptionProducesDecryptableEnvelope(t *testing.T) {
+	keyring := &provisioningTestKeyring{envelopeTestKeyring: testEnvelopeKeyring()}
+	random := bytes.NewReader(bytes.Repeat([]byte{0x61}, 32+12))
+	encryptor, err := newEnvelopeV1EncryptorWithRandom(keyring, random)
+	if err != nil { t.Fatal(err) }
+
+	dek := bytes.Repeat([]byte{0x72}, 32)
+	envelope, err := encryptor.EncryptCredentialForProvisioning(
+		context.Background(), "cred-pending-01", []byte("pending-secret"), dek, "host-one-time-handle", "op-stable-001",
+	)
+	if err != nil { t.Fatal(err) }
+	// A retry after an uncertain RPC outcome must reuse the same transient DEK,
+	// handle, and operation ID so the Host ledger sees the identical fingerprint.
+	if _, err := encryptor.EncryptCredentialForProvisioning(
+		context.Background(), "cred-pending-01", []byte("pending-secret"), dek, "host-one-time-handle", "op-stable-001",
+	); err != nil { t.Fatal(err) }
+	if len(keyring.deks) != 2 || !bytes.Equal(keyring.deks[0], keyring.deks[1]) || !bytes.Equal(dek, bytes.Repeat([]byte{0x72}, 32)) {
+		t.Fatal("provisioning retry did not preserve the same caller-owned transient DEK")
+	}
+	if keyring.handle != "host-one-time-handle" || keyring.operationID != "op-stable-001" {
+		t.Fatalf("provisioning identity not forwarded: handle=%q operation=%q", keyring.handle, keyring.operationID)
+	}
+	plaintext, err := encryptor.DecryptCredential(context.Background(), "cred-pending-01", envelope)
+	if err != nil { t.Fatal(err) }
+	if !bytes.Equal(plaintext, []byte("pending-secret")) { t.Fatal("provisioned envelope did not decrypt") }
+}
+
+func TestEnvelopeV1ProvisioningEncryptionFailsWithoutProvisioningProvider(t *testing.T) {
+	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), bytes.NewReader(bytes.Repeat([]byte{0x62}, 44)))
+	if err != nil { t.Fatal(err) }
+	_, err = encryptor.EncryptCredentialForProvisioning(context.Background(), "cred", []byte("secret"), bytes.Repeat([]byte{0x73}, 32), "handle", "op")
+	if !errors.Is(err, ErrCredentialKeyUnavailable) { t.Fatalf("error = %v, want unavailable", err) }
+}

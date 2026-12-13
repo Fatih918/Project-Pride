@@ -12,13 +12,17 @@ backup, and recovery. The AI Module owns credential payload encryption and
 persistence. The AI Module MUST NOT receive, cache, persist, or log raw KEK
 material.
 
-The local `CredentialKeyService` exposes only two operations:
+The local `CredentialKeyService` exposes normal wrapping and unwrapping plus a narrowly scoped initial provisioning operation:
 
 - `WrapCredentialDEK`: Host selects the active KEK, wraps a caller-generated
   32-byte DEK, and returns the opaque key ID, 12-byte nonce, and 48-byte
   AES-256-GCM ciphertext+tag.
 - `UnwrapCredentialDEK`: Host selects a retained KEK by the envelope's key ID,
   authenticates and unwraps the DEK, and returns exactly 32 transient bytes.
+- `WrapProvisioningCredentialDEK`: Host wraps an initial DEK only for the exact
+  pending ownership attempt identified by its one-time provisioning handle and
+  stable operation ID. This operation does not grant normal credential access
+  and has no corresponding provisioning unwrap operation.
 
 The DEK necessarily crosses the authenticated local IPC boundary because the
 AI Module performs payload AEAD. It is short-lived, never persisted in
@@ -127,9 +131,7 @@ backup/restore artifact references them. KEK rotation changes the active key
 for new wraps and rewraps existing DEKs through the same authenticated service
 boundary. Retirement requires durable inventory and backup evidence.
 
-The contract does not itself implement provisioning, secure storage, rotation,
-backup, recovery, or cross-platform IPC. Those remain Host implementation
-milestones.
+The Host owns provisioning validation and KEK custody. The AI Module now has a Linux Unix-socket gRPC client adapter for normal Wrap/Unwrap and the separate provisioning-wrap RPC, plus an explicit EncryptCredentialForProvisioning entry point. This adapter is not yet wired into the production credential-store factory or Module startup composition. Windows named-pipe transport, macOS local IPC, production provisioning orchestration, secure storage, rotation, backup, and recovery remain separate implementation milestones.
 
 ## 7. Compatibility and non-goals
 
@@ -143,3 +145,17 @@ milestones.
 - The protocol contract is not evidence of a running Host service. Runtime
   authentication, authorization, keystore integration, and fault behavior
   require implementation and E2E tests.
+
+
+## 8. Current AI Module client boundary
+
+HostKeyProvider is a Linux-only client for the Host's authenticated Unix-domain socket. It uses the canonical generated protobuf client and does not send workload identity in request fields; the Host derives the principal from kernel-authenticated peer credentials. The socket path must be absolute and fit Linux sockaddr_un limits. Non-Linux builds fail closed rather than falling back to TCP.
+
+Normal WrapDEK and UnwrapDEK implement EnvelopeKeyProvider. WrapProvisioningDEK implements the separate ProvisioningEnvelopeKeyProvider. Callers must pass the Host-issued handle and stable operation ID to EncryptCredentialForProvisioning; the AI Module does not create either value or mutate Host ownership state.
+
+The client clears its transient mutable DEK copies and clears the mutable unwrapped response buffer after copying the DEK to the envelope operation. The envelope encryptor clears its DEK after payload encryption. These controls reduce exposure but do not guarantee compiler/runtime zeroization of all copies.
+
+
+HostKeyProvider configuration requires both ExpectedHostUID and ExpectedHostGID. Before any RPC is sent, the Linux client checks the connected socket peer with SO_PEERCRED and rejects a mismatched Host process identity. The expected UID/GID must come from trusted Host deployment configuration; they must not be learned from the socket itself.
+
+EncryptCredentialForProvisioning accepts a caller-owned 32-byte DEK. The caller must generate it with a CSPRNG, retain it only in mutable memory if retrying an uncertain operation, reuse the same DEK/handle/operation ID for that retry, and clear its original buffer when the operation is resolved. The method clears its internal copy. This is necessary because the Host ledger binds an operation ID to the fingerprint of the original DEK, while the Host currently re-executes an identical wrap retry with a fresh wrapping nonce rather than replaying a stored response.
