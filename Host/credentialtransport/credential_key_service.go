@@ -1,0 +1,115 @@
+package credentialtransport
+
+import (
+	"context"
+	"errors"
+
+	"pride-host/credentialkeys"
+	cryptographypb "pride-host/credentialtransport/gen/pride/cryptography/v1"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// CredentialKeyServiceServer adapts the canonical protobuf contract to the
+// Host-owned cryptographic service. Register it only on the authenticated
+// Unix-socket gRPC server.
+type CredentialKeyServiceServer struct {
+	cryptographypb.UnimplementedCredentialKeyServiceServer
+	service *credentialkeys.Service
+}
+
+func NewCredentialKeyServiceServer(service *credentialkeys.Service) (*CredentialKeyServiceServer, error) {
+	if service == nil {
+		return nil, errors.New("credential key service must not be nil")
+	}
+	return &CredentialKeyServiceServer{service: service}, nil
+}
+
+func (s *CredentialKeyServiceServer) WrapCredentialDEK(ctx context.Context, req *cryptographypb.WrapCredentialDEKRequest) (*cryptographypb.WrapCredentialDEKResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "credential key request is invalid")
+	}
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok || !validTransportPrincipal(principal) {
+		return nil, status.Error(codes.Unauthenticated, "Host workload authentication failed")
+	}
+	purpose, err := mapPurpose(req.GetPurpose())
+	if err != nil { return nil, err }
+	suite, err := mapCipherSuite(req.GetCipherSuite())
+	if err != nil { return nil, err }
+
+	dek := append([]byte(nil), req.GetDek()...)
+	defer clear(dek)
+	result, err := s.service.Wrap(ctx, credentialkeys.WrapRequest{
+		Principal: principal, Purpose: purpose, CredentialRef: req.GetCredentialRef(),
+		EnvelopeVersion: req.GetEnvelopeVersion(), CipherSuite: suite, DEK: dek,
+	})
+	if err != nil { return nil, mapCredentialKeyError(err) }
+	return &cryptographypb.WrapCredentialDEKResponse{
+		KeyId: result.KeyID, WrappingNonce: append([]byte(nil), result.Nonce...),
+		WrappedDek: append([]byte(nil), result.WrappedDEK...),
+	}, nil
+}
+
+func (s *CredentialKeyServiceServer) UnwrapCredentialDEK(ctx context.Context, req *cryptographypb.UnwrapCredentialDEKRequest) (*cryptographypb.UnwrapCredentialDEKResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "credential key request is invalid")
+	}
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok || !validTransportPrincipal(principal) {
+		return nil, status.Error(codes.Unauthenticated, "Host workload authentication failed")
+	}
+	purpose, err := mapPurpose(req.GetPurpose())
+	if err != nil { return nil, err }
+	suite, err := mapCipherSuite(req.GetCipherSuite())
+	if err != nil { return nil, err }
+
+	result, err := s.service.Unwrap(ctx, credentialkeys.UnwrapRequest{
+		Principal: principal, Purpose: purpose, CredentialRef: req.GetCredentialRef(),
+		EnvelopeVersion: req.GetEnvelopeVersion(), CipherSuite: suite, KeyID: req.GetKeyId(),
+		Nonce: append([]byte(nil), req.GetWrappingNonce()...), WrappedDEK: append([]byte(nil), req.GetWrappedDek()...),
+	})
+	if err != nil { return nil, mapCredentialKeyError(err) }
+	defer clear(result)
+	return &cryptographypb.UnwrapCredentialDEKResponse{Dek: append([]byte(nil), result...)}, nil
+}
+
+func validTransportPrincipal(p credentialkeys.Principal) bool {
+	return p.RegistrationID != "" && p.InstallationID != "" && p.WorkloadID != ""
+}
+
+func mapPurpose(value cryptographypb.CredentialKeyPurpose) (uint32, error) {
+	switch value {
+	case cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE:
+		return credentialkeys.PurposeAICredentialStorage, nil
+	default:
+		return 0, status.Error(codes.InvalidArgument, "credential key purpose is invalid")
+	}
+}
+
+func mapCipherSuite(value cryptographypb.CredentialEnvelopeCipherSuite) (uint32, error) {
+	switch value {
+	case cryptographypb.CredentialEnvelopeCipherSuite_CREDENTIAL_ENVELOPE_CIPHER_SUITE_AES_256_GCM:
+		return credentialkeys.CipherSuiteAES256GCM, nil
+	default:
+		return 0, status.Error(codes.InvalidArgument, "credential envelope cipher suite is invalid")
+	}
+}
+
+func mapCredentialKeyError(err error) error {
+	switch {
+	case errors.Is(err, credentialkeys.ErrInvalidRequest):
+		return status.Error(codes.InvalidArgument, "credential key request is invalid")
+	case errors.Is(err, credentialkeys.ErrUnsupportedEnvelope):
+		return status.Error(codes.FailedPrecondition, "credential envelope is not supported")
+	case errors.Is(err, credentialkeys.ErrNotAuthorized):
+		return status.Error(codes.PermissionDenied, "workload is not authorized for this credential")
+	case errors.Is(err, credentialkeys.ErrKeyUnavailable):
+		return status.Error(codes.Unavailable, "credential key service is unavailable")
+	case errors.Is(err, credentialkeys.ErrAuthenticationFailed):
+		return status.Error(codes.PermissionDenied, "credential envelope authentication failed")
+	default:
+		return status.Error(codes.Internal, "credential key operation failed")
+	}
+}

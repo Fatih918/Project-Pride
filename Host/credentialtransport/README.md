@@ -1,8 +1,8 @@
-# Linux gRPC peer authentication for Host credential IPC
+# Linux gRPC peer authentication and credential key service
 
 The `credentialtransport` package provides server-only gRPC transport
-credentials and unary/stream interceptors for the Linux Host credential
-lifecycle.
+credentials, per-RPC identity resolution, and the protobuf adapter for the
+Host credential key service.
 
 ## Required server composition
 
@@ -13,29 +13,39 @@ A credential RPC server must use all of the following together:
 - `grpc.StreamInterceptor(credentialtransport.StreamServerInterceptor(registry))`;
 - a listener returned by `ipc.ListenCredentialSocket`.
 
-Transport credentials reject non-Unix connections and capture peer identity
-from kernel `SO_PEERCRED` plus stable procfs evidence during the server
-handshake. gRPC peer AuthInfo contains this evidence, not caller-supplied data.
+Register `CredentialKeyServiceServer` only on this server. Never register it
+on a public TCP listener or a gRPC server without both authentication
+interceptors.
 
-Every unary or streaming RPC re-resolves the evidence against the Host-owned
-identity registry. Revocation therefore takes effect on an already-open
-connection. The interceptor places the resolved `credentialkeys.Principal`
-in the RPC context. Service adapters must retrieve it with
-`PrincipalFromContext` and reject a missing principal.
+The transport captures kernel `SO_PEERCRED` and stable procfs evidence during
+the server handshake. Every RPC re-resolves that evidence against the
+Host-owned identity registry, then the interceptor inserts the resulting
+principal into the request context. The adapter accepts no principal,
+installation ID, workload ID, or registration ID from protobuf fields or
+metadata.
 
-## Constraints
+## Protobuf generation
 
-- Credentials are server-only. Workload clients connect through the Unix
-  socket; the server authenticates the actual peer with `SO_PEERCRED`.
-- No alternate listener, TLS downgrade, public TCP endpoint, or
-  unauthenticated loopback fallback is permitted.
-- Never derive a principal from RPC fields or gRPC metadata.
-- Do not register credential RPC handlers without both interceptors.
-- The identity registry is process-local; after Host restart, registrations
-  must be re-established from fresh trusted launcher evidence.
-- This package does not register CredentialKeyService handlers, map protobuf
-  requests, authorize credential refs, persist grants, or expose a production
-  endpoint. It is an authentication transport layer only.
+The canonical schema is
+`contracts/pride/cryptography/v1/credential_key.proto`. From the repository root, run:
 
-The deployment target remains the Linux systemd Host profile. No Windows,
-macOS, or desktop profile readiness is implied.
+```sh
+cd contracts && buf generate
+```
+
+Generated Go bindings are written under
+`Host/credentialtransport/gen/pride/cryptography/v1`. The Host workflow
+generates these bindings before compiling and testing the Host module.
+
+## Adapter behavior
+
+The adapter maps only the explicitly supported AI credential storage purpose
+and AES-256-GCM suite. It copies transient DEK buffers before dispatch and
+clears its mutable copies after use. KEK material is never part of the RPC
+contract. gRPC errors expose stable generic messages, not internal errors or
+key material.
+
+Authorization remains mandatory in `credentialkeys.Service`. The adapter
+does not create grants, infer ownership, persist grants, or expose grant and
+revoke operations to workloads. Those remain trusted Host control-plane
+responsibilities.
