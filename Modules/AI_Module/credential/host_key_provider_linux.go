@@ -101,7 +101,7 @@ func (p *HostKeyProvider) WrapDEK(ctx context.Context, credentialRef string, dek
 		CipherSuite: cryptographypb.CredentialEnvelopeCipherSuite_CREDENTIAL_ENVELOPE_CIPHER_SUITE_AES_256_GCM,
 		Dek: transient,
 	})
-	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false, false) }
+	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false) }
 	if response == nil { return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable }
 	return WrappedCredentialDEK{
 		KeyID: response.GetKeyId(),
@@ -124,7 +124,7 @@ func (p *HostKeyProvider) UnwrapDEK(ctx context.Context, credentialRef, keyID st
 		WrappingNonce: append([]byte(nil), nonce...),
 		WrappedDek: append([]byte(nil), wrapped...),
 	})
-	if err != nil { return nil, mapHostCredentialKeyError(err, true, false) }
+	if err != nil { return nil, mapHostCredentialKeyError(err, false) }
 	if response == nil { return nil, ErrCredentialKeyUnavailable }
 	dek := append([]byte(nil), response.GetDek()...)
 	clear(response.Dek)
@@ -156,7 +156,7 @@ func (p *HostKeyProvider) WrapProvisioningDEK(ctx context.Context, credentialRef
 		CipherSuite: cryptographypb.CredentialEnvelopeCipherSuite_CREDENTIAL_ENVELOPE_CIPHER_SUITE_AES_256_GCM,
 		Dek: transient,
 	})
-	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false, true) }
+	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, true) }
 	if response == nil { return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable }
 	return WrappedCredentialDEK{
 		KeyID: response.GetKeyId(),
@@ -165,7 +165,7 @@ func (p *HostKeyProvider) WrapProvisioningDEK(ctx context.Context, credentialRef
 	}, nil
 }
 
-func mapHostCredentialKeyError(err error, unwrapping, provisioning bool) error {
+func mapHostCredentialKeyError(err error, provisioning bool) error {
 	switch status.Code(err) {
 	case codes.Canceled:
 		return context.Canceled
