@@ -121,5 +121,5 @@ type ProvisioningStore interface {
 	CreatePendingWithAttempt(context.Context, Key, [32]byte, time.Time) (Record, error)
 	GetProvisioningAttempt(context.Context, Key, [32]byte, time.Time) (ProvisioningAttempt, error)
 	InvalidateProvisioningAttempt(context.Context, Key) error
-	ListExpiredProvisioningAttempts(context.Context, time.Time) ([]Key, error)
+	ListAbandonedProvisioningRecords(context.Context, time.Time) ([]Key, error)
 }
