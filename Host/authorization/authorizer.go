@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	ErrInvalidGrant = errors.New("invalid credential authorization grant")
+	ErrInvalidGrant  = errors.New("invalid credential authorization grant")
 	ErrNotAuthorized = errors.New("workload is not authorized for credential reference")
 )
 
@@ -22,6 +22,16 @@ type grantKey struct {
 	workloadID     string
 	purpose        uint32
 	credentialRef  string
+}
+
+// Grant is one exact, durable ownership projection into runtime authorization.
+// RegistrationID is intentionally absent: grants belong to logical workloads,
+// not ephemeral process registrations.
+type Grant struct {
+	InstallationID string
+	WorkloadID     string
+	Purpose        uint32
+	CredentialRef  string
 }
 
 // Authorizer is an in-memory, fail-closed authorization registry. Grants are
@@ -83,6 +93,47 @@ func (a *Authorizer) RevokeCredentialRef(ctx context.Context, principal credenti
 	return nil
 }
 
+// ReplaceGrants atomically replaces the complete runtime authorization
+// snapshot. Callers must pass a complete, trusted projection of ledger records;
+// an empty slice intentionally clears every grant. Validation happens before
+// the lock is acquired, so an invalid snapshot never partially changes policy.
+func (a *Authorizer) ReplaceGrants(ctx context.Context, grants []Grant) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if a == nil {
+		return ErrInvalidGrant
+	}
+
+	next := make(map[grantKey]struct{}, len(grants))
+	for _, grant := range grants {
+		if !validText(grant.InstallationID) ||
+			!validText(grant.WorkloadID) ||
+			grant.Purpose != credentialkeys.PurposeAICredentialStorage ||
+			!validCredentialRef(grant.CredentialRef) {
+			return ErrInvalidGrant
+		}
+		key := grantKey{
+			installationID: grant.InstallationID,
+			workloadID:     grant.WorkloadID,
+			purpose:        grant.Purpose,
+			credentialRef:  grant.CredentialRef,
+		}
+		if _, exists := next[key]; exists {
+			return ErrInvalidGrant
+		}
+		next[key] = struct{}{}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	a.mu.Lock()
+	a.grants = next
+	a.mu.Unlock()
+	return nil
+}
+
 // Authorize implements credentialkeys.Authorizer. RegistrationID is required
 // as evidence that the caller came through Host identity resolution, but the
 // durable grant is bound to installation/workload rather than a transient
@@ -118,5 +169,5 @@ func validCredentialRef(ref string) bool {
 }
 
 func validText(value string) bool {
-	return value != "" && len(value) <= 256 && utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+	return value != "" && len(value) <= 256 && utf8.ValidString(value) && strings.TrimSpace(value) == value && !strings.ContainsRune(value, 0)
 }
