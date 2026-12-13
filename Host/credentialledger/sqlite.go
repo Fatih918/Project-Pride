@@ -138,6 +138,7 @@ PRAGMA user_version = 2;
 		if _, err := db.Exec(provisioningSchema); err != nil {
 			return fmt.Errorf("migrate credential provisioning attempts: %w", err)
 		}
+		version = 2
 	}
 	if version == 2 {
 		const wrapClaimSchema = `
