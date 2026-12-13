@@ -55,6 +55,9 @@ func (a *Authorizer) GrantCredentialRef(ctx context.Context, principal credentia
 		credentialRef:  credentialRef,
 	}
 	a.mu.Lock()
+	if a.grants == nil {
+		a.grants = make(map[grantKey]struct{})
+	}
 	a.grants[key] = struct{}{}
 	a.mu.Unlock()
 	return nil
@@ -111,7 +114,7 @@ func validPrincipal(p credentialkeys.Principal) bool {
 }
 
 func validCredentialRef(ref string) bool {
-	return len(ref) <= 65535 && utf8.ValidString(ref) && strings.TrimSpace(ref) == ref && ref != ""
+	return len(ref) <= 65535 && utf8.ValidString(ref) && strings.TrimSpace(ref) == ref && ref != "" && !strings.ContainsRune(ref, 0)
 }
 
 func validText(value string) bool {
