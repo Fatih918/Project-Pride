@@ -119,7 +119,8 @@ func provisioningFingerprint(req ProvisioningWrapRequest) [32]byte {
 	writeFingerprintField(&b, req.CredentialRef)
 	_ = binary.Write(&b, binary.BigEndian, req.EnvelopeVersion)
 	_ = binary.Write(&b, binary.BigEndian, req.CipherSuite)
-	writeFingerprintField(&b, req.DEK)
+	dekDigest := sha256.Sum256(req.DEK)
+	writeFingerprintField(&b, dekDigest[:])
 	return sha256.Sum256(b.Bytes())
 }
 
