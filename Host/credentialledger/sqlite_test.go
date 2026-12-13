@@ -217,10 +217,11 @@ func TestSQLiteLedgerListsOnlyExpiredActiveAttempts(t *testing.T) {
 	defer store.Close()
 	key := testKey()
 	hash := sha256.Sum256([]byte("expired-handle"))
-	if _, err := store.CreatePendingWithAttempt(ctx, key, hash, time.Now().UTC().Add(-time.Second)); err != nil {
-		// The storage boundary rejects already-expired reservations.
-		if !errors.Is(err, ErrProvisioningAttemptExpired) { t.Fatal(err) }
-		return
+	if _, err := store.CreatePendingWithAttempt(ctx, key, hash, time.Now().UTC().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE credential_provisioning_attempts SET expires_at_ns=? WHERE credential_ref=?", time.Now().UTC().Add(-time.Second).UnixNano(), key.CredentialRef); err != nil {
+		t.Fatal(err)
 	}
 	keys, err := store.ListExpiredProvisioningAttempts(ctx, time.Now().UTC())
 	if err != nil { t.Fatal(err) }
