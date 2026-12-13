@@ -37,6 +37,21 @@ authoritative ownership source. It does not persist grants, discover ownership
 from the AI Module SQLite database, or support cross-workload sharing unless
 the Host explicitly grants the same reference to each workload.
 
+## Atomic snapshot replacement
+
+`ReplaceGrants` validates a complete snapshot before changing policy, then
+swaps the in-memory grant map under one write lock. Readers therefore observe
+either the previous complete snapshot or the next complete snapshot, never a
+partially applied set. Invalid or canceled replacements leave the previous
+snapshot unchanged. An empty snapshot intentionally revokes every grant.
+
+This is a projection primitive only. It does not read the ownership ledger,
+perform reconciliation, serialize ledger mutations, or make stale snapshots
+safe. The future lifecycle coordinator must be the exclusive writer of ledger
+state and must coordinate snapshot publication with state transitions. Until
+that coordinator exists, do not use `ReplaceGrants` as an independent
+reconciliation mechanism.
+
 ## Limitations and next gates
 
 - No grant persistence or reconciliation is implemented.
