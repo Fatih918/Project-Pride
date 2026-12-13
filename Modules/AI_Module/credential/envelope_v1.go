@@ -38,8 +38,8 @@ var _ = bytes.Equal
 // WrappedCredentialDEK is the Host-produced envelope for one transient DEK.
 // The key ID is a non-secret selector; nonce and ciphertext are persisted.
 type WrappedCredentialDEK struct {
-	KeyID string
-	Nonce []byte
+	KeyID      string
+	Nonce      []byte
 	Ciphertext []byte
 }
 
@@ -123,7 +123,10 @@ func (e *EnvelopeV1Encryptor) EncryptCredential(ctx context.Context, credentialR
 	}
 	if len(wrapped.Nonce) != credentialEnvelopeV1NonceSize ||
 		len(wrapped.Ciphertext) != credentialEnvelopeV1WrappedDEKSize {
-		return nil, fmt.Errorf("%w: Host returned invalid wrapped DEK fields", ErrInvalidCredentialEnvelope)
+		return nil, fmt.Errorf(
+			"%w: Host returned invalid wrapped DEK fields",
+			ErrInvalidCredentialEnvelope,
+		)
 	}
 
 	version := credentialEnvelopeV1Version
@@ -152,7 +155,13 @@ func (e *EnvelopeV1Encryptor) DecryptCredential(ctx context.Context, credentialR
 	if err != nil {
 		return nil, err
 	}
-	dek, err := e.keys.UnwrapDEK(ctx, credentialRef, parsed.KeyID, parsed.WrappedDEKNonce, parsed.WrappedDEK)
+	dek, err := e.keys.UnwrapDEK(
+		ctx,
+		credentialRef,
+		parsed.KeyID,
+		parsed.WrappedDEKNonce,
+		parsed.WrappedDEK,
+	)
 	if err != nil {
 		if errors.Is(err, ErrCredentialKeyAuthentication) {
 			return nil, fmt.Errorf("%w: wrapped DEK authentication failed", ErrInvalidCredentialEnvelope)
