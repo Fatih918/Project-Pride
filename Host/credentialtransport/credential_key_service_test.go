@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"pride-host/credentialkeys"
 	"pride-host/keystore"
@@ -95,4 +96,32 @@ func TestCredentialKeyServiceDoesNotTrustPeerMetadataAsPrincipal(t *testing.T) {
 	server:=newTestCredentialKeyServer(t,allowAllAuthorizer{})
 	_,err:=server.WrapCredentialDEK(ctx,validWrapRequest())
 	if status.Code(err)!=codes.Unauthenticated { t.Fatalf("expected Unauthenticated without interceptor principal, got %v",err) }
+}
+
+func TestCredentialKeyServiceMapsCancellationAndDeadline(t *testing.T) {
+	server := newTestCredentialKeyServer(t, allowAllAuthorizer{})
+
+	cancelled, cancel := context.WithCancel(testPrincipalContext())
+	cancel()
+	_, err := server.WrapCredentialDEK(cancelled, validWrapRequest())
+	if status.Code(err) != codes.Canceled {
+		t.Fatalf("expected Canceled for canceled context, got %v", err)
+	}
+
+	deadline, expire := context.WithDeadline(testPrincipalContext(), time.Now().Add(-time.Second))
+	defer expire()
+	_, err = server.WrapCredentialDEK(deadline, validWrapRequest())
+	if status.Code(err) != codes.DeadlineExceeded {
+		t.Fatalf("expected DeadlineExceeded for expired context, got %v", err)
+	}
+}
+
+func TestCredentialKeyServiceRejectsOversizedDEKBeforeCopy(t *testing.T) {
+	server := newTestCredentialKeyServer(t, allowAllAuthorizer{})
+	req := validWrapRequest()
+	req.Dek = bytes.Repeat([]byte{0x7f}, 33)
+	_, err := server.WrapCredentialDEK(testPrincipalContext(), req)
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for non-32-byte DEK, got %v", err)
+	}
 }
