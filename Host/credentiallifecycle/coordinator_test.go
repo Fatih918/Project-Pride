@@ -13,9 +13,10 @@ import (
 )
 
 type testDeleter struct {
-	ledger credentialledger.Store
-	fail   bool
-	calls  int
+	ledger     credentialledger.Store
+	authorizer *authorization.Authorizer
+	fail       bool
+	calls      int
 }
 
 func (d *testDeleter) DeleteCredential(ctx context.Context, key credentialledger.Key) error {
@@ -26,6 +27,16 @@ func (d *testDeleter) DeleteCredential(ctx context.Context, key credentialledger
 	}
 	if record.State != credentialledger.StateRevoking {
 		return errors.New("payload deletion attempted before durable revoking state")
+	}
+	if d.authorizer != nil {
+		err := d.authorizer.Authorize(ctx, credentialkeys.Principal{
+			RegistrationID: "registration-1",
+			InstallationID: key.InstallationID,
+			WorkloadID: key.WorkloadID,
+		}, key.Purpose, key.CredentialRef)
+		if !errors.Is(err, authorization.ErrNotAuthorized) {
+			return errors.New("payload deletion attempted before authorization withdrawal")
+		}
 	}
 	if d.fail {
 		return errors.New("simulated payload deletion failure")
@@ -54,7 +65,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { _ = ledger.Close() })
 
 	auth := authorization.NewAuthorizer()
-	deleter := &testDeleter{ledger: ledger}
+	deleter := &testDeleter{ledger: ledger, authorizer: auth}
 	coordinator, err := New(ledger, auth, deleter)
 	if err != nil {
 		t.Fatal(err)
