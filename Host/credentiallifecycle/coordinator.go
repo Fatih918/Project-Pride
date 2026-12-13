@@ -229,8 +229,8 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 	if err := c.publishSnapshot(ctx); err != nil {
 		return fmt.Errorf("publish credential authorization snapshot: %w", err)
 	}
-	expiredKeys, err := c.provisioningStore.ListExpiredProvisioningAttempts(ctx, time.Now().UTC())
-	if err != nil { return fmt.Errorf("list expired credential provisioning attempts: %w", err) }
+	expiredKeys, err := c.provisioningStore.ListAbandonedProvisioningRecords(ctx, time.Now().UTC())
+	if err != nil { return fmt.Errorf("list abandoned pending credential provisioning records: %w", err) }
 	for _, key := range expiredKeys {
 		record, err := c.ledger.Get(ctx, key)
 		if errors.Is(err, credentialledger.ErrNotFound) { continue }
@@ -241,9 +241,9 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 		}
 		if err := c.invalidateProvisioningAttempt(ctx, key); err != nil { return fmt.Errorf("invalidate expired provisioning attempt: %w", err) }
 		record, err = c.ledger.Transition(ctx, key, credentialledger.StatePending, record.Revision, credentialledger.StateRevoking)
-		if err != nil { return fmt.Errorf("abort expired credential provisioning: %w", err) }
-		if err := c.deleter.DeleteCredential(ctx, key); err != nil { return fmt.Errorf("delete expired provisioning payload: %w", err) }
-		if _, err := c.ledger.Transition(ctx, key, credentialledger.StateRevoking, record.Revision, credentialledger.StateRevoked); err != nil { return fmt.Errorf("finalize expired provisioning cleanup: %w", err) }
+		if err != nil { return fmt.Errorf("abort abandoned credential provisioning: %w", err) }
+		if err := c.deleter.DeleteCredential(ctx, key); err != nil { return fmt.Errorf("delete abandoned provisioning payload: %w", err) }
+		if _, err := c.ledger.Transition(ctx, key, credentialledger.StateRevoking, record.Revision, credentialledger.StateRevoked); err != nil { return fmt.Errorf("finalize abandoned provisioning cleanup: %w", err) }
 	}
 	records, err := c.ledger.List(ctx)
 	if err != nil {
