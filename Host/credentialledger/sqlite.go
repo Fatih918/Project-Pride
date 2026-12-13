@@ -364,3 +364,33 @@ func equalHandleHash(stored, presented []byte) bool {
 	for i := range stored { diff |= stored[i] ^ presented[i] }
 	return diff == 0
 }
+
+
+// ListExpiredProvisioningAttempts returns keys whose still-active attempt has
+// passed its expiry. The caller must re-check lifecycle state before aborting.
+func (s *SQLiteStore) ListExpiredProvisioningAttempts(ctx context.Context, now time.Time) ([]Key, error) {
+	if s == nil || s.db == nil {
+		return nil, ErrInvalidRecord
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT installation_id, workload_id, purpose, credential_ref FROM credential_provisioning_attempts WHERE state=? AND expires_at_ns<=? ORDER BY expires_at_ns",
+		string(ProvisioningAttemptActive), now.UTC().UnixNano())
+	if err != nil {
+		return nil, fmt.Errorf("list expired credential provisioning attempts: %w", err)
+	}
+	defer rows.Close()
+	var keys []Key
+	for rows.Next() {
+		var key Key
+		if err := rows.Scan(&key.InstallationID, &key.WorkloadID, &key.Purpose, &key.CredentialRef); err != nil {
+			return nil, fmt.Errorf("scan expired credential provisioning attempt: %w", err)
+		}
+		if !validKey(key) {
+			return nil, ErrInvalidRecord
+		}
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate expired credential provisioning attempts: %w", err)
+	}
+	return keys, nil
+}
