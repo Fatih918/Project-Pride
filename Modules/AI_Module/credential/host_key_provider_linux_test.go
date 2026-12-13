@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"time"
 	"testing"
 
@@ -115,7 +116,8 @@ func TestValidateHostKeyProviderConfig(t *testing.T) {
 			t.Fatalf("path %q error = %v, want config error", path, err)
 		}
 	}
-	if err := validateHostKeyProviderConfig(HostKeyProviderConfig{UnixSocketPath:"/run/pride/credential.sock"}); err != nil { t.Fatal(err) }
+	uid, gid := uint32(os.Getuid()), uint32(os.Getgid())
+	if err := validateHostKeyProviderConfig(HostKeyProviderConfig{UnixSocketPath:"/run/pride/credential.sock", ExpectedHostUID:&uid, ExpectedHostGID:&gid}); err != nil { t.Fatal(err) }
 }
 
 
@@ -150,7 +152,8 @@ func TestHostKeyProviderConnectsOnlyThroughConfiguredUnixSocket(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	provider, err := NewHostKeyProvider(ctx, HostKeyProviderConfig{UnixSocketPath: socketPath})
+	uid, gid := uint32(os.Getuid()), uint32(os.Getgid())
+	provider, err := NewHostKeyProvider(ctx, HostKeyProviderConfig{UnixSocketPath: socketPath, ExpectedHostUID:&uid, ExpectedHostGID:&gid})
 	if err != nil { t.Fatal(err) }
 	defer provider.Close()
 
@@ -162,4 +165,27 @@ func TestHostKeyProviderConnectsOnlyThroughConfiguredUnixSocket(t *testing.T) {
 	provisioned, err := provider.WrapProvisioningDEK(ctx, "cred-pending", bytes.Repeat([]byte{0x22}, 32), "handle-1", "operation-1")
 	if err != nil { t.Fatal(err) }
 	if provisioned.KeyID != "local-host-kek" { t.Fatalf("unexpected provisioning key ID %q", provisioned.KeyID) }
+}
+
+
+func TestVerifyHostPeerCredentialsRejectsUnexpectedServerIdentity(t *testing.T) {
+	socketPath := t.TempDir() + "/host-peer.sock"
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil { t.Fatal(err) }
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() { conn, err := listener.Accept(); if err == nil { accepted <- conn } }()
+	client, err := net.Dial("unix", socketPath)
+	if err != nil { t.Fatal(err) }
+	defer client.Close()
+	serverConn := <-accepted
+	defer serverConn.Close()
+
+	wrongUID, gid := uint32(os.Getuid()+1), uint32(os.Getgid())
+	err = verifyHostPeerCredentials(client, HostKeyProviderConfig{
+		UnixSocketPath: socketPath, ExpectedHostUID: &wrongUID, ExpectedHostGID: &gid,
+	})
+	if !errors.Is(err, ErrCredentialKeyPeerAuthentication) {
+		t.Fatalf("unexpected server identity error = %v", err)
+	}
 }
