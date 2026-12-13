@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"google.golang.org/grpc/credentials"
+
 	"pride-ai-module/configuration"
 	credentiallifecycle "pride-ai-module/credentiallifecycle"
 	"pride-ai-module/credential"
@@ -59,6 +61,18 @@ func run() error {
 	if transportCredentials == nil {
 		if err := grpcsecurity.ValidateInsecureLocalAddress(address); err != nil {
 			return err
+		}
+	}
+
+	lifecycleAddress := strings.TrimSpace(os.Getenv("PRIDE_AI_LIFECYCLE_ADDR"))
+	var lifecycleTransportCredentials credentials.TransportCredentials
+	if lifecycleAddress != "" {
+		if err := grpcsecurity.ValidateLifecycleAddress(lifecycleAddress); err != nil {
+			return err
+		}
+		lifecycleTransportCredentials, err = grpcsecurity.LifecycleServerTransportCredentialsFromEnv()
+		if err != nil {
+			return fmt.Errorf("configure Host credential lifecycle transport: %w", err)
 		}
 	}
 
@@ -145,17 +159,13 @@ func run() error {
 	// The Host control plane is optional, but when enabled it is always a
 	// separate mTLS-only listener with an exact Host SPIFFE identity.
 	var lifecycleServer *server.CredentialLifecycleGRPCServer
-	if lifecycleAddress := strings.TrimSpace(os.Getenv("PRIDE_AI_LIFECYCLE_ADDR")); lifecycleAddress != "" {
-		lifecycleCredentials, err := grpcsecurity.LifecycleServerTransportCredentialsFromEnv()
-		if err != nil {
-			return fmt.Errorf("configure Host credential lifecycle transport: %w", err)
-		}
+	if lifecycleAddress != "" {
 		payloadService, err := credentiallifecycle.NewPayloadService(credentialService)
 		if err != nil {
 			return fmt.Errorf("create Host credential lifecycle payload service: %w", err)
 		}
 		lifecycleServer, err = server.NewCredentialLifecycleGRPCServer(
-			payloadService, lifecycleAddress, lifecycleCredentials,
+			payloadService, lifecycleAddress, lifecycleTransportCredentials,
 		)
 		if err != nil {
 			return fmt.Errorf("create Host credential lifecycle gRPC server: %w", err)
