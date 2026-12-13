@@ -125,3 +125,101 @@ func TestCredentialKeyServiceRejectsOversizedDEKBeforeCopy(t *testing.T) {
 		t.Fatalf("expected InvalidArgument for non-32-byte DEK, got %v", err)
 	}
 }
+
+
+type provisioningAllowAuthorizer struct {
+	wantHandle string
+	wantOperation string
+	wantRef string
+}
+
+func (a provisioningAllowAuthorizer) ExecuteProvisioningWrap(
+	ctx context.Context,
+	installationID, workloadID string,
+	purpose uint32,
+	credentialRef, handle, operationID string,
+	fingerprint [32]byte,
+	execute func() error,
+) error {
+	if installationID != "installation-test" || workloadID != "ai-module" ||
+		purpose != credentialkeys.PurposeAICredentialStorage ||
+		credentialRef != a.wantRef || handle != a.wantHandle ||
+		operationID != a.wantOperation || fingerprint == ([32]byte{}) {
+		return credentialkeys.ErrNotAuthorized
+	}
+	return execute()
+}
+
+func newTestProvisioningCredentialKeyServer(t *testing.T, authorizer credentialkeys.ProvisioningAuthorizer) *CredentialKeyServiceServer {
+	t.Helper()
+	keyStore := &memoryKeyStore{key: bytes.Repeat([]byte{0x7a}, keystore.KeySize)}
+	base, err := credentialkeys.NewService(keyStore, allowAllAuthorizer{})
+	if err != nil { t.Fatal(err) }
+	provisioning, err := credentialkeys.NewProvisioningService(keyStore, authorizer)
+	if err != nil { t.Fatal(err) }
+	server, err := NewCredentialKeyServiceServer(base, provisioning)
+	if err != nil { t.Fatal(err) }
+	return server
+}
+
+func validProvisioningWrapRequest() *cryptographypb.WrapProvisioningCredentialDEKRequest {
+	return &cryptographypb.WrapProvisioningCredentialDEKRequest{
+		OperationId: "operation-01",
+		ProvisioningHandle: "opaque-one-time-handle",
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: "cred_pending_01",
+		EnvelopeVersion: credentialkeys.EnvelopeVersionV1,
+		CipherSuite: cryptographypb.CredentialEnvelopeCipherSuite_CREDENTIAL_ENVELOPE_CIPHER_SUITE_AES_256_GCM,
+		Dek: bytes.Repeat([]byte{0x31}, 32),
+	}
+}
+
+func TestWrapProvisioningCredentialDEKUsesExactPendingAttempt(t *testing.T) {
+	server := newTestProvisioningCredentialKeyServer(t, provisioningAllowAuthorizer{
+		wantHandle: "opaque-one-time-handle",
+		wantOperation: "operation-01",
+		wantRef: "cred_pending_01",
+	})
+	response, err := server.WrapProvisioningCredentialDEK(testPrincipalContext(), validProvisioningWrapRequest())
+	if err != nil { t.Fatal(err) }
+	if response.GetKeyId() != "test-kek-1" || len(response.GetWrappingNonce()) != 12 || len(response.GetWrappedDek()) != 48 {
+		t.Fatalf("unexpected wrapped response: key=%q nonce=%d ciphertext=%d", response.GetKeyId(), len(response.GetWrappingNonce()), len(response.GetWrappedDek()))
+	}
+}
+
+func TestWrapProvisioningCredentialDEKRequiresAuthenticatedPrincipal(t *testing.T) {
+	server := newTestProvisioningCredentialKeyServer(t, provisioningAllowAuthorizer{})
+	_, err := server.WrapProvisioningCredentialDEK(context.Background(), validProvisioningWrapRequest())
+	if status.Code(err) != codes.Unauthenticated { t.Fatalf("expected Unauthenticated, got %v", err) }
+}
+
+func TestWrapProvisioningCredentialDEKRejectsInvalidRequestAndMissingService(t *testing.T) {
+	server := newTestProvisioningCredentialKeyServer(t, provisioningAllowAuthorizer{})
+	if _, err := server.WrapProvisioningCredentialDEK(testPrincipalContext(), nil); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for nil request, got %v", err)
+	}
+	bad := validProvisioningWrapRequest()
+	bad.Dek = bad.Dek[:31]
+	if _, err := server.WrapProvisioningCredentialDEK(testPrincipalContext(), bad); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for malformed DEK, got %v", err)
+	}
+	base, err := credentialkeys.NewService(&memoryKeyStore{key: bytes.Repeat([]byte{0x7a}, keystore.KeySize)}, allowAllAuthorizer{})
+	if err != nil { t.Fatal(err) }
+	withoutProvisioning, err := NewCredentialKeyServiceServer(base)
+	if err != nil { t.Fatal(err) }
+	if _, err := withoutProvisioning.WrapProvisioningCredentialDEK(testPrincipalContext(), validProvisioningWrapRequest()); status.Code(err) != codes.Unavailable {
+		t.Fatalf("expected Unavailable without provisioning service, got %v", err)
+	}
+}
+
+func TestWrapProvisioningCredentialDEKRejectsWrongAttempt(t *testing.T) {
+	server := newTestProvisioningCredentialKeyServer(t, provisioningAllowAuthorizer{
+		wantHandle: "another-handle",
+		wantOperation: "operation-01",
+		wantRef: "cred_pending_01",
+	})
+	_, err := server.WrapProvisioningCredentialDEK(testPrincipalContext(), validProvisioningWrapRequest())
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expected PermissionDenied for wrong provisioning attempt, got %v", err)
+	}
+}
