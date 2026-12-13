@@ -21,6 +21,15 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const (
+	LifecycleAddressEnv = "PRIDE_AI_LIFECYCLE_ADDR"
+	LifecycleClientCertEnv = "PRIDE_AI_LIFECYCLE_CLIENT_CERT_FILE"
+	LifecycleClientKeyEnv = "PRIDE_AI_LIFECYCLE_CLIENT_KEY_FILE"
+	LifecycleServerCAEnv = "PRIDE_AI_LIFECYCLE_SERVER_CA_FILE"
+	LifecycleServerNameEnv = "PRIDE_AI_LIFECYCLE_SERVER_NAME"
+	LifecycleServerSPIFFEEnv = "PRIDE_AI_LIFECYCLE_SERVER_SPIFFE_ID"
+)
+
 var (
 	ErrLifecycleClientConfig = errors.New("invalid AI credential lifecycle client configuration")
 	ErrLifecycleRemoteAuth   = errors.New("AI Module credential lifecycle authentication failed")
@@ -40,6 +49,29 @@ type LifecycleClientConfig struct {
 type LifecycleClient struct {
 	conn   *grpc.ClientConn
 	client credentiallifecyclepb.CredentialLifecycleServiceClient
+}
+
+// LifecycleClientConfigFromEnv reads the explicit Host-side mTLS configuration.
+// It does not create certificates or infer identities from file names.
+func LifecycleClientConfigFromEnv() (LifecycleClientConfig, error) {
+	cfg := LifecycleClientConfig{
+		Address: strings.TrimSpace(os.Getenv(LifecycleAddressEnv)),
+		ClientCertFile: strings.TrimSpace(os.Getenv(LifecycleClientCertEnv)),
+		ClientKeyFile: strings.TrimSpace(os.Getenv(LifecycleClientKeyEnv)),
+		ServerCAFile: strings.TrimSpace(os.Getenv(LifecycleServerCAEnv)),
+		ServerName: strings.TrimSpace(os.Getenv(LifecycleServerNameEnv)),
+		ServerSPIFFEID: strings.TrimSpace(os.Getenv(LifecycleServerSPIFFEEnv)),
+	}
+	if err := validateLifecycleClientConfig(cfg); err != nil { return LifecycleClientConfig{}, err }
+	return cfg, nil
+}
+
+// NewLifecycleClientFromEnv constructs the Host control-plane client from the
+// explicit environment contract. Callers remain responsible for closing it.
+func NewLifecycleClientFromEnv(ctx context.Context) (*LifecycleClient, error) {
+	cfg, err := LifecycleClientConfigFromEnv()
+	if err != nil { return nil, err }
+	return NewLifecycleClient(ctx, cfg)
 }
 
 // NewLifecycleClient establishes a blocking mTLS connection to the private
@@ -86,6 +118,7 @@ func NewLifecycleClient(ctx context.Context, cfg LifecycleClientConfig) (*Lifecy
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(16<<10), grpc.MaxCallSendMsgSize(16<<10)),
 	)
 	if err != nil {
+		if ctx.Err() != nil { return nil, ctx.Err() }
 		return nil, fmt.Errorf("%w: establish authenticated control-plane connection", ErrLifecycleUnavailable)
 	}
 	return &LifecycleClient{
