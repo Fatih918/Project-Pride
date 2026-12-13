@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -14,13 +15,6 @@ func socketFixture(t *testing.T) (UnixSocketConfig, string) {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0750); err != nil { t.Fatal(err) }
-	stat, ok := os.Stat(dir)
-	if !ok { t.Fatal("temporary directory stat unavailable") }
-	sys, ok := stat.Sys().(interface{ Getuid() uint32 })
-	_ = sys
-	_ = ok
-	// The test process owns this directory; its effective group is used for
-	// both the directory and socket so the test does not require root.
 	cfg := UnixSocketConfig{
 		Path: filepath.Join(dir, "credential-key.sock"),
 		OwnerUID: uint32(os.Getuid()),
