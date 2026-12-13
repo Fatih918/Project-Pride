@@ -371,21 +371,21 @@ func equalHandleHash(stored, presented []byte) bool {
 
 // ListExpiredProvisioningAttempts returns keys whose still-active attempt has
 // passed its expiry. The caller must re-check lifecycle state before aborting.
-func (s *SQLiteStore) ListExpiredProvisioningAttempts(ctx context.Context, now time.Time) ([]Key, error) {
+func (s *SQLiteStore) ListAbandonedProvisioningRecords(ctx context.Context, now time.Time) ([]Key, error) {
 	if s == nil || s.db == nil {
 		return nil, ErrInvalidRecord
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT installation_id, workload_id, purpose, credential_ref FROM credential_provisioning_attempts WHERE state=? AND expires_at_ns<=? ORDER BY expires_at_ns",
-		string(ProvisioningAttemptActive), now.UTC().UnixNano())
+	rows, err := s.db.QueryContext(ctx, "SELECT o.installation_id, o.workload_id, o.purpose, o.credential_ref FROM credential_ownership o LEFT JOIN credential_provisioning_attempts a ON a.installation_id=o.installation_id AND a.workload_id=o.workload_id AND a.purpose=o.purpose AND a.credential_ref=o.credential_ref WHERE o.state=? AND (a.state IS NULL OR a.state<>? OR a.expires_at_ns<=?) ORDER BY o.updated_at_ns",
+		string(StatePending), string(ProvisioningAttemptActive), now.UTC().UnixNano())
 	if err != nil {
-		return nil, fmt.Errorf("list expired credential provisioning attempts: %w", err)
+		return nil, fmt.Errorf("list abandoned pending credential provisioning records: %w", err)
 	}
 	defer rows.Close()
 	var keys []Key
 	for rows.Next() {
 		var key Key
 		if err := rows.Scan(&key.InstallationID, &key.WorkloadID, &key.Purpose, &key.CredentialRef); err != nil {
-			return nil, fmt.Errorf("scan expired credential provisioning attempt: %w", err)
+			return nil, fmt.Errorf("scan abandoned pending credential provisioning record: %w", err)
 		}
 		if !validKey(key) {
 			return nil, ErrInvalidRecord
@@ -393,7 +393,7 @@ func (s *SQLiteStore) ListExpiredProvisioningAttempts(ctx context.Context, now t
 		keys = append(keys, key)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate expired credential provisioning attempts: %w", err)
+		return nil, fmt.Errorf("iterate abandoned pending credential provisioning records: %w", err)
 	}
 	return keys, nil
 }
