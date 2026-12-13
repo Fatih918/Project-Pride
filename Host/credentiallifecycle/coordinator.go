@@ -5,9 +5,13 @@ package credentiallifecycle
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"pride-host/authorization"
 	"pride-host/credentialledger"
@@ -17,6 +21,7 @@ var (
 	ErrInvalidDependency = errors.New("invalid credential lifecycle dependency")
 	ErrInvalidRequest    = errors.New("invalid credential lifecycle request")
 	ErrPayloadUnverified = errors.New("credential payload has not been verified")
+	ErrInvalidProvisioningTTL = errors.New("invalid credential provisioning ttl")
 )
 
 type Ledger interface {
@@ -44,9 +49,17 @@ type PayloadVerifier interface {
 // publication performed through this instance. The Host must construct exactly
 // one coordinator for a ledger/authorizer pair and must not mutate either
 // dependency independently.
+type ProvisioningSession struct {
+	Handle string
+	ExpiresAt time.Time
+}
+
+const MaxProvisioningTTL = 10 * time.Minute
+
 type Coordinator struct {
 	mu         sync.Mutex
 	ledger     Ledger
+	provisioningStore credentialledger.ProvisioningStore
 	authorizer Authorizer
 	deleter    PayloadDeleter
 	verifier   PayloadVerifier
@@ -56,7 +69,51 @@ func New(ledger Ledger, authorizer Authorizer, deleter PayloadDeleter, verifier 
 	if ledger == nil || authorizer == nil || deleter == nil || verifier == nil {
 		return nil, ErrInvalidDependency
 	}
-	return &Coordinator{ledger: ledger, authorizer: authorizer, deleter: deleter, verifier: verifier}, nil
+	provisioningStore, ok := ledger.(credentialledger.ProvisioningStore)
+	if !ok {
+		return nil, ErrInvalidDependency
+	}
+	return &Coordinator{ledger: ledger, provisioningStore: provisioningStore, authorizer: authorizer, deleter: deleter, verifier: verifier}, nil
+}
+
+// BeginProvisioning creates a pending ownership record and a short-lived,
+// one-time bearer handle. Only the SHA-256 handle hash is persisted.
+func (c *Coordinator) BeginProvisioning(ctx context.Context, key credentialledger.Key, ttl time.Duration) (ProvisioningSession, error) {
+	if err := ctx.Err(); err != nil { return ProvisioningSession{}, err }
+	if c == nil || !credentialledgerKeyValid(key) { return ProvisioningSession{}, ErrInvalidRequest }
+	if ttl <= 0 || ttl > MaxProvisioningTTL { return ProvisioningSession{}, ErrInvalidProvisioningTTL }
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil { return ProvisioningSession{}, fmt.Errorf("generate credential provisioning handle: %w", err) }
+	handle := base64.RawURLEncoding.EncodeToString(raw)
+	hash := sha256.Sum256(raw)
+	expiresAt := time.Now().UTC().Add(ttl)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := c.provisioningStore.CreatePendingWithAttempt(ctx, key, hash, expiresAt); err != nil {
+		return ProvisioningSession{}, fmt.Errorf("reserve credential provisioning attempt: %w", err)
+	}
+	return ProvisioningSession{Handle: handle, ExpiresAt: expiresAt}, nil
+}
+
+// ValidateProvisioningAttempt validates the exact pending tuple and one-time
+// handle. Success is not normal Wrap/Unwrap authorization.
+func (c *Coordinator) ValidateProvisioningAttempt(ctx context.Context, key credentialledger.Key, handle string) error {
+	if err := ctx.Err(); err != nil { return err }
+	if c == nil || !credentialledgerKeyValid(key) || handle == "" { return ErrInvalidRequest }
+	raw, err := base64.RawURLEncoding.DecodeString(handle)
+	if err != nil || len(raw) != 32 { return credentialledger.ErrInvalidProvisioningAttempt }
+	hash := sha256.Sum256(raw)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	record, err := c.ledger.Get(ctx, key)
+	if err != nil { return err }
+	if record.State != credentialledger.StatePending { return credentialledger.ErrInvalidProvisioningAttempt }
+	_, err = c.provisioningStore.GetProvisioningAttempt(ctx, key, hash, time.Now().UTC())
+	return err
+}
+
+func (c *Coordinator) invalidateProvisioningAttempt(ctx context.Context, key credentialledger.Key) error {
+	return c.provisioningStore.InvalidateProvisioningAttempt(ctx, key)
 }
 
 // Activate changes a pending ownership record to active only after the
@@ -82,6 +139,9 @@ func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key) er
 	case credentialledger.StatePending:
 		if err := c.verifier.VerifyCredential(ctx, key); err != nil {
 			return fmt.Errorf("%w: %v", ErrPayloadUnverified, err)
+		}
+		if err := c.invalidateProvisioningAttempt(ctx, key); err != nil {
+			return fmt.Errorf("invalidate credential provisioning attempt before activation: %w", err)
 		}
 		if _, err := c.ledger.Transition(ctx, key, credentialledger.StatePending, record.Revision, credentialledger.StateActive); err != nil {
 			return fmt.Errorf("activate credential ownership: %w", err)
@@ -111,6 +171,9 @@ func (c *Coordinator) Revoke(ctx context.Context, key credentialledger.Key) erro
 	record, err := c.ledger.Get(ctx, key)
 	if err != nil {
 		return fmt.Errorf("get credential ownership before revocation: %w", err)
+	}
+	if err := c.invalidateProvisioningAttempt(ctx, key); err != nil {
+		return fmt.Errorf("invalidate credential provisioning attempt before revocation: %w", err)
 	}
 	switch record.State {
 	case credentialledger.StateActive, credentialledger.StatePending:
@@ -159,6 +222,22 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 	if err := c.publishSnapshot(ctx); err != nil {
 		return fmt.Errorf("publish credential authorization snapshot: %w", err)
 	}
+	expiredKeys, err := c.provisioningStore.ListExpiredProvisioningAttempts(ctx, time.Now().UTC())
+	if err != nil { return fmt.Errorf("list expired credential provisioning attempts: %w", err) }
+	for _, key := range expiredKeys {
+		record, err := c.ledger.Get(ctx, key)
+		if errors.Is(err, credentialledger.ErrNotFound) { continue }
+		if err != nil { return fmt.Errorf("load expired credential ownership: %w", err) }
+		if record.State != credentialledger.StatePending {
+			if err := c.invalidateProvisioningAttempt(ctx, key); err != nil { return fmt.Errorf("invalidate stale provisioning attempt: %w", err) }
+			continue
+		}
+		if err := c.invalidateProvisioningAttempt(ctx, key); err != nil { return fmt.Errorf("invalidate expired provisioning attempt: %w", err) }
+		record, err = c.ledger.Transition(ctx, key, credentialledger.StatePending, record.Revision, credentialledger.StateRevoking)
+		if err != nil { return fmt.Errorf("abort expired credential provisioning: %w", err) }
+		if err := c.deleter.DeleteCredential(ctx, key); err != nil { return fmt.Errorf("delete expired provisioning payload: %w", err) }
+		if _, err := c.ledger.Transition(ctx, key, credentialledger.StateRevoking, record.Revision, credentialledger.StateRevoked); err != nil { return fmt.Errorf("finalize expired provisioning cleanup: %w", err) }
+	}
 	records, err := c.ledger.List(ctx)
 	if err != nil {
 		return fmt.Errorf("list credential ownership for recovery: %w", err)
@@ -168,6 +247,9 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 		case credentialledger.StatePending, credentialledger.StateActive, credentialledger.StateRevoked:
 			continue
 		case credentialledger.StateRevoking:
+			if err := c.invalidateProvisioningAttempt(ctx, record.Key); err != nil {
+				return fmt.Errorf("invalidate revoking provisioning attempt: %w", err)
+			}
 			if err := c.deleter.DeleteCredential(ctx, record.Key); err != nil {
 				return fmt.Errorf("recover credential payload cleanup: %w", err)
 			}
@@ -209,6 +291,9 @@ func (c *Coordinator) RecoverStartup(ctx context.Context) error {
 		case credentialledger.StateActive, credentialledger.StateRevoked:
 			continue
 		case credentialledger.StatePending:
+			if err := c.invalidateProvisioningAttempt(ctx, record.Key); err != nil {
+				return fmt.Errorf("invalidate interrupted provisioning attempt: %w", err)
+			}
 			record, err = c.ledger.Transition(ctx, record.Key, credentialledger.StatePending, record.Revision, credentialledger.StateRevoking)
 			if err != nil {
 				return fmt.Errorf("abort interrupted credential provisioning: %w", err)
