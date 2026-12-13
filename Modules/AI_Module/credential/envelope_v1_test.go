@@ -9,32 +9,40 @@ import (
 )
 
 type envelopeTestKeyring struct {
-	active KeyEncryptionKey
-	keys   map[string][]byte
+	activeID string
+	keys map[string][]byte
+	wrapNonce []byte
 }
 
-func (k envelopeTestKeyring) ActiveKEK(context.Context) (KeyEncryptionKey, error) {
-	return KeyEncryptionKey{ID: k.active.ID, Material: append([]byte(nil), k.active.Material...)}, nil
+func (k envelopeTestKeyring) WrapDEK(_ context.Context, credentialRef string, dek []byte) (WrappedCredentialDEK, error) {
+	key, ok := k.keys[k.activeID]
+	if !ok { return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable }
+	aead, err := newAES256GCM(key)
+	if err != nil { return WrappedCredentialDEK{}, err }
+	nonce := append([]byte(nil), k.wrapNonce...)
+	aad := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-KEK-WRAP", credentialEnvelopeV1Version, credentialEnvelopeV1SuiteAESGCM, k.activeID, credentialRef)
+	return WrappedCredentialDEK{KeyID:k.activeID, Nonce:nonce, Ciphertext:aead.Seal(nil, nonce, dek, aad)}, nil
 }
 
-func (k envelopeTestKeyring) KEK(_ context.Context, id string) ([]byte, error) {
-	key, ok := k.keys[id]
-	if !ok {
-		return nil, ErrCredentialKeyUnavailable
-	}
-	return append([]byte(nil), key...), nil
+func (k envelopeTestKeyring) UnwrapDEK(_ context.Context, credentialRef, keyID string, nonce, wrapped []byte) ([]byte, error) {
+	key, ok := k.keys[keyID]
+	if !ok { return nil, ErrCredentialKeyUnavailable }
+	aead, err := newAES256GCM(key)
+	if err != nil { return nil, err }
+	aad := credentialEnvelopeV1AAD("PRIDE-CREDENTIAL-KEK-WRAP", credentialEnvelopeV1Version, credentialEnvelopeV1SuiteAESGCM, keyID, credentialRef)
+	return aead.Open(nil, nonce, wrapped, aad)
 }
 
 func testEnvelopeKeyring() envelopeTestKeyring {
 	kek := decodeHex(tHexKek)
 	return envelopeTestKeyring{
-		active: KeyEncryptionKey{ID: "test-kek-01", Material: kek},
+		activeID: "test-kek-01",
 		keys: map[string][]byte{
 			"test-kek-01": kek,
-			// Same material under another ID lets the test prove that key ID
-			// itself is authenticated, not merely used as a lookup selector.
+			// Same material under another ID proves key ID is authenticated.
 			"test-kek-02": kek,
 		},
+		wrapNonce: decodeHex("0c0d0e0f1011121314151617"),
 	}
 }
 
@@ -66,7 +74,6 @@ func decodeHex(value string) []byte {
 func TestEnvelopeV1DeterministicVector(t *testing.T) {
 	random := append(decodeHex(tHexDek),
 		decodeHex("000102030405060708090a0b")...)
-	random = append(random, decodeHex("0c0d0e0f1011121314151617")...)
 	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), bytes.NewReader(random))
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +108,7 @@ func TestEnvelopeV1DeterministicVector(t *testing.T) {
 }
 
 func TestEnvelopeV1BindsCredentialReferenceAndKeyID(t *testing.T) {
-	random := bytes.NewReader(bytes.Repeat([]byte{0x42}, 32+12+12))
+	random := bytes.NewReader(bytes.Repeat([]byte{0x42}, 32+12))
 	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), random)
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +129,7 @@ func TestEnvelopeV1BindsCredentialReferenceAndKeyID(t *testing.T) {
 }
 
 func TestParseCredentialEnvelopeV1RejectsMalformedInput(t *testing.T) {
-	random := bytes.NewReader(bytes.Repeat([]byte{0x24}, 56))
+	random := bytes.NewReader(bytes.Repeat([]byte{0x24}, 44))
 	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), random)
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +157,7 @@ func TestParseCredentialEnvelopeV1RejectsMalformedInput(t *testing.T) {
 }
 
 func TestEnvelopeV1RejectsUnsupportedVersionAndSuite(t *testing.T) {
-	random := bytes.NewReader(bytes.Repeat([]byte{0x17}, 56))
+	random := bytes.NewReader(bytes.Repeat([]byte{0x17}, 44))
 	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), random)
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +178,7 @@ func TestEnvelopeV1RejectsUnsupportedVersionAndSuite(t *testing.T) {
 }
 
 func TestEnvelopeV1RejectsMissingKeyAndInvalidInputs(t *testing.T) {
-	random := bytes.NewReader(bytes.Repeat([]byte{0x31}, 56))
+	random := bytes.NewReader(bytes.Repeat([]byte{0x31}, 44))
 	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), random)
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +187,7 @@ func TestEnvelopeV1RejectsMissingKeyAndInvalidInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	missing := envelopeTestKeyring{keys: map[string][]byte{}}
+	missing := envelopeTestKeyring{activeID: "test-kek-01", keys: map[string][]byte{}, wrapNonce: decodeHex("0c0d0e0f1011121314151617")}
 	missingEncryptor, err := NewEnvelopeV1Encryptor(missing)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +201,7 @@ func TestEnvelopeV1RejectsMissingKeyAndInvalidInputs(t *testing.T) {
 }
 
 func TestEnvelopeEncryptedStoreBindsStoredCredentialReference(t *testing.T) {
-	random := bytes.NewReader(bytes.Repeat([]byte{0x55}, 56))
+	random := bytes.NewReader(bytes.Repeat([]byte{0x55}, 44))
 	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), random)
 	if err != nil {
 		t.Fatal(err)
