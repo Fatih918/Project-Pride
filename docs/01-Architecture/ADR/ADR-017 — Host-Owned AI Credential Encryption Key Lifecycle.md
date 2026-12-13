@@ -34,7 +34,7 @@ The target design SHALL use envelope encryption:
 4. The DEK is wrapped with AES-256-GCM under the active KEK.
 5. The persisted envelope contains a format version, KEK identifier, payload nonce/ciphertext, and wrapped-DEK nonce/ciphertext. It MUST NOT contain plaintext key material.
 
-The envelope format MUST be unambiguous and versioned. Authentication associated data SHOULD bind ciphertext to stable record context (at minimum the credential reference and format/version) so that ciphertext cannot be silently transplanted between records. The exact binary encoding and migration algorithm require implementation-level specification and test vectors before rollout.
+The envelope format MUST be unambiguous and versioned. Authentication associated data MUST bind both payload encryption and DEK wrapping to the credential reference, format version, suite, and key ID so ciphertext cannot be silently transplanted between records. The normative byte-level format, parser limits, AAD construction, legacy migration rules, and deterministic test vector are specified in [AI credential envelope format v1](../../../Modules/AI_Module/docs/credential-envelope-v1.md).
 
 A key identifier is a non-secret selector, not key material. Key identifiers MUST be stable and unique within the installation's key namespace. Unknown versions or unavailable key identifiers MUST fail closed.
 
@@ -136,7 +136,7 @@ Deferred. Host must provide consistent semantics across deployment profiles; the
 
 ## 10. Implementation gates
 
-- [ ] Define the versioned envelope encoding, AAD rules, and test vectors.
+- [x] Define the versioned envelope encoding, AAD rules, legacy migration rules, and deterministic test vector ([AI credential envelope format v1](../../../Modules/AI_Module/docs/credential-envelope-v1.md)).
 - [ ] Define the Host-to-workload key-provider contract and authorization model.
 - [ ] Implement a development-only environment provider with explicit mode selection and safe diagnostics.
 - [ ] Implement envelope encryption with per-record DEKs and KEK identifiers.
