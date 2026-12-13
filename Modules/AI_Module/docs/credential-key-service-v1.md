@@ -106,7 +106,12 @@ inside the AI Module.
   purpose, credential reference, key ID, operation, outcome, and timestamp.
   They MUST NOT include DEK, KEK, wrapped key bytes, or credential plaintext.
 - Error details are stable, typed, and non-secret. Generic gRPC status codes
-  remain authoritative for retry behavior.
+  remain authoritative for retry behavior. The Host adapter maps
+  `AUTHENTICATION_FAILED` to the AI Module's typed
+  `ErrCredentialKeyAuthentication`; missing/unavailable keys map separately
+  to `ErrCredentialKeyUnavailable`. The envelope layer maps a wrapped-DEK
+  authentication failure to `ErrInvalidCredentialEnvelope`, not a generic
+  key-unavailable error.
 - A missing/retired key, authentication failure, or policy rejection is an
   explicit error; there is no fallback to another key or generated key.
 
