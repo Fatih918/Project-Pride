@@ -1,0 +1,251 @@
+package credentiallifecycle
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"pride-host/authorization"
+	"pride-host/credentialkeys"
+	"pride-host/credentialledger"
+)
+
+type testDeleter struct {
+	ledger     credentialledger.Store
+	authorizer *authorization.Authorizer
+	fail       bool
+	calls      int
+}
+
+func (d *testDeleter) DeleteCredential(ctx context.Context, key credentialledger.Key) error {
+	d.calls++
+	record, err := d.ledger.Get(ctx, key)
+	if err != nil {
+		return err
+	}
+	if record.State != credentialledger.StateRevoking {
+		return errors.New("payload deletion attempted before durable revoking state")
+	}
+	if d.authorizer != nil {
+		err := d.authorizer.Authorize(ctx, credentialkeys.Principal{
+			RegistrationID: "registration-1",
+			InstallationID: key.InstallationID,
+			WorkloadID: key.WorkloadID,
+		}, key.Purpose, key.CredentialRef)
+		if !errors.Is(err, authorization.ErrNotAuthorized) {
+			return errors.New("payload deletion attempted before authorization withdrawal")
+		}
+	}
+	if d.fail {
+		return errors.New("simulated payload deletion failure")
+	}
+	return nil
+}
+
+type fixture struct {
+	ledger      *credentialledger.SQLiteStore
+	authorizer  *authorization.Authorizer
+	deleter     *testDeleter
+	coordinator *Coordinator
+	key         credentialledger.Key
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := credentialledger.OpenSQLite(filepath.Join(dir, "credentials.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ledger.Close() })
+
+	auth := authorization.NewAuthorizer()
+	deleter := &testDeleter{ledger: ledger, authorizer: auth}
+	coordinator, err := New(ledger, auth, deleter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fixture{
+		ledger: ledger, authorizer: auth, deleter: deleter, coordinator: coordinator,
+		key: credentialledger.Key{
+			InstallationID: "installation-1",
+			WorkloadID: "ai-module",
+			Purpose: credentialkeys.PurposeAICredentialStorage,
+			CredentialRef: "cred_test_1",
+		},
+	}
+}
+
+func (f *fixture) createPending(t *testing.T) {
+	t.Helper()
+	if _, err := f.ledger.CreatePending(context.Background(), f.key); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) requireDenied(t *testing.T) {
+	t.Helper()
+	err := f.authorizer.Authorize(context.Background(), credentialkeys.Principal{
+		RegistrationID: "registration-1",
+		InstallationID: f.key.InstallationID,
+		WorkloadID: f.key.WorkloadID,
+	}, f.key.Purpose, f.key.CredentialRef)
+	if !errors.Is(err, authorization.ErrNotAuthorized) {
+		t.Fatalf("expected authorization denial, got %v", err)
+	}
+}
+
+func (f *fixture) requireAllowed(t *testing.T) {
+	t.Helper()
+	err := f.authorizer.Authorize(context.Background(), credentialkeys.Principal{
+		RegistrationID: "registration-1",
+		InstallationID: f.key.InstallationID,
+		WorkloadID: f.key.WorkloadID,
+	}, f.key.Purpose, f.key.CredentialRef)
+	if err != nil {
+		t.Fatalf("expected authorization, got %v", err)
+	}
+}
+
+func TestActivatePublishesDurableActiveOwnership(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+
+	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+		t.Fatal(err)
+	}
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateActive || record.Revision != 2 {
+		t.Fatalf("unexpected active record: %+v", record)
+	}
+	f.requireAllowed(t)
+
+	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRevokeWithdrawsAuthorizationBeforePayloadDeletion(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.coordinator.Revoke(context.Background(), f.key); err != nil {
+		t.Fatal(err)
+	}
+	f.requireDenied(t)
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateRevoked || record.Revision != 4 {
+		t.Fatalf("unexpected revoked record: %+v", record)
+	}
+	if f.deleter.calls != 1 {
+		t.Fatalf("payload delete calls=%d, want 1", f.deleter.calls)
+	}
+}
+
+func TestFailedPayloadDeletionRemainsRevokingAndDenied(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+		t.Fatal(err)
+	}
+	f.deleter.fail = true
+
+	if err := f.coordinator.Revoke(context.Background(), f.key); err == nil {
+		t.Fatal("expected payload deletion failure")
+	}
+	f.requireDenied(t)
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateRevoking {
+		t.Fatalf("state=%q, want revoking", record.State)
+	}
+
+	f.deleter.fail = false
+	if err := f.coordinator.Revoke(context.Background(), f.key); err != nil {
+		t.Fatal(err)
+	}
+	record, err = f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateRevoked {
+		t.Fatalf("state=%q, want revoked", record.State)
+	}
+	if f.deleter.calls != 2 {
+		t.Fatalf("payload delete calls=%d, want 2", f.deleter.calls)
+	}
+}
+
+func TestReconcileRebuildsActiveGrantsAndRecoversInterruptedRevocation(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	active, err := f.ledger.Transition(context.Background(), f.key, credentialledger.StatePending, 1, credentialledger.StateActive)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.coordinator.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.requireAllowed(t)
+
+	if _, err := f.ledger.Transition(context.Background(), f.key, credentialledger.StateActive, active.Revision, credentialledger.StateRevoking); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.coordinator.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.requireDenied(t)
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateRevoked {
+		t.Fatalf("state=%q, want revoked", record.State)
+	}
+	if f.deleter.calls != 1 {
+		t.Fatalf("payload delete calls=%d, want 1", f.deleter.calls)
+	}
+}
+
+func TestReconcileTreatsPendingRecordAsAbandonedAndCleansIt(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+
+	if err := f.coordinator.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.requireDenied(t)
+	record, err := f.ledger.Get(context.Background(), f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateRevoked || record.Revision != 3 {
+		t.Fatalf("unexpected recovered record: %+v", record)
+	}
+	if f.deleter.calls != 1 {
+		t.Fatalf("payload delete calls=%d, want 1", f.deleter.calls)
+	}
+}
+
+func TestNewRejectsMissingDependencies(t *testing.T) {
+	if _, err := New(nil, authorization.NewAuthorizer(), &testDeleter{}); !errors.Is(err, ErrInvalidDependency) {
+		t.Fatalf("expected ErrInvalidDependency, got %v", err)
+	}
+}
