@@ -95,7 +95,7 @@ func (c *Coordinator) BeginProvisioning(ctx context.Context, key credentialledge
 	return ProvisioningSession{Handle: handle, ExpiresAt: expiresAt}, nil
 }
 
-// ValidateProvisioningAttempt validates the exact pending tuple and one-time
+// validateProvisioningAttempt validates the exact pending tuple and one-time
 // handle. Success is not normal Wrap/Unwrap authorization.
 func (c *Coordinator) validateProvisioningAttempt(ctx context.Context, key credentialledger.Key, handle string) error {
 	if err := ctx.Err(); err != nil { return err }
