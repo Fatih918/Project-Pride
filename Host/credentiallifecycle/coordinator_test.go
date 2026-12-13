@@ -45,14 +45,14 @@ func (d *testDeleter) DeleteCredential(ctx context.Context, key credentialledger
 }
 
 type testVerifier struct {
-\terr error
-\tcalls int
+	err error
+	calls int
 }
 
 func (v *testVerifier) VerifyCredential(ctx context.Context, key credentialledger.Key) error {
-\tv.calls++
-\tif err := ctx.Err(); err != nil { return err }
-\treturn v.err
+	v.calls++
+	if err := ctx.Err(); err != nil { return err }
+	return v.err
 }
 
 type fixture struct {
@@ -79,7 +79,7 @@ func newFixture(t *testing.T) *fixture {
 	auth := authorization.NewAuthorizer()
 	deleter := &testDeleter{ledger: ledger, authorizer: auth}
 	verifier := &testVerifier{}
-\tcoordinator, err := New(ledger, auth, deleter, verifier)
+	coordinator, err := New(ledger, auth, deleter, verifier)
 	if err != nil {
 		t.Fatal(err)
 	}
