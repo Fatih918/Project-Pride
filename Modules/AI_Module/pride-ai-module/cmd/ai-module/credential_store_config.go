@@ -23,10 +23,7 @@ func newEncryptedCredentialStore(
 	ctx context.Context,
 	dsn string,
 ) (*credential.EncryptedStore, *credential.SQLiteStore, io.Closer, error) {
-	providerMode := strings.TrimSpace(os.Getenv(credentialKeyProviderEnv))
-	if providerMode == "" {
-		providerMode = "host"
-	}
+	providerMode := selectedCredentialKeyProviderMode()
 
 	switch providerMode {
 	case "host":
