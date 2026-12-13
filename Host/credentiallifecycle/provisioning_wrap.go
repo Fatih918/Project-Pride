@@ -15,13 +15,17 @@ import (
 // pending-state check and KEK operation.
 func (c *Coordinator) ExecuteProvisioningWrap(
 	ctx context.Context,
-	key credentialledger.Key,
+	installationID string,
+	workloadID string,
+	purpose uint32,
+	credentialRef string,
 	handle string,
 	operationID string,
 	fingerprint [32]byte,
 	execute func() error,
 ) error {
 	if err := ctx.Err(); err != nil { return err }
+	key := credentialledger.Key{InstallationID: installationID, WorkloadID: workloadID, Purpose: purpose, CredentialRef: credentialRef}
 	if c == nil || !credentialledgerKeyValid(key) || handle == "" || operationID == "" ||
 		fingerprint == ([32]byte{}) || execute == nil {
 		return ErrInvalidRequest
