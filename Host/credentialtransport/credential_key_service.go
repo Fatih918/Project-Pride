@@ -38,7 +38,7 @@ func NewCredentialKeyServiceServer(service *credentialkeys.Service, provisioning
 	return server, nil
 }
 
-func (s *CredentialKeyServiceServer) WrapProvisioningCredentialDEK(ctx context.Context, req *cryptographypb.WrapProvisioningCredentialDEKRequest) (*cryptographypb.WrapCredentialDEKResponse, error) {
+func (s *CredentialKeyServiceServer) WrapProvisioningCredentialDEK(ctx context.Context, req *cryptographypb.WrapProvisioningCredentialDEKRequest) (*cryptographypb.WrapProvisioningCredentialDEKResponse, error) {
 	if req == nil {
 		return nil, status.Error(codes.InvalidArgument, "credential provisioning request is invalid")
 	}
@@ -69,7 +69,7 @@ func (s *CredentialKeyServiceServer) WrapProvisioningCredentialDEK(ctx context.C
 		DEK: dek,
 	})
 	if err != nil { return nil, mapCredentialKeyError(err) }
-	return &cryptographypb.WrapCredentialDEKResponse{
+	return &cryptographypb.WrapProvisioningCredentialDEKResponse{
 		KeyId: result.KeyID,
 		WrappingNonce: append([]byte(nil), result.Nonce...),
 		WrappedDek: append([]byte(nil), result.WrappedDEK...),
