@@ -192,3 +192,32 @@ func TestEnvelopeV1RejectsMissingKeyAndInvalidInputs(t *testing.T) {
 		t.Fatalf("empty ref error = %v, want ErrInvalidCredentialEnvelope", err)
 	}
 }
+
+func TestEnvelopeEncryptedStoreBindsStoredCredentialReference(t *testing.T) {
+	random := bytes.NewReader(bytes.Repeat([]byte{0x55}, 56))
+	encryptor, err := newEnvelopeV1EncryptorWithRandom(testEnvelopeKeyring(), random)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := NewMemoryStore()
+	store := NewEnvelopeEncryptedStore(raw, encryptor)
+	ctx := context.Background()
+	want := Credential{Ref: "cred-store-bound", Value: []byte("store-secret")}
+	if err := store.Set(ctx, want); err != nil {
+		t.Fatalf("Set() error = %v", err)
+	}
+	stored, err := raw.Get(ctx, want.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(stored.Value, want.Value) {
+		t.Fatal("raw store contains plaintext credential")
+	}
+	got, err := store.Get(ctx, want.Ref)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if got.Ref != want.Ref || !bytes.Equal(got.Value, want.Value) {
+		t.Fatalf("Get() = %#v, want ref %q and original secret", got, want.Ref)
+	}
+}
