@@ -56,8 +56,9 @@ transaction. Attempt invalidation is idempotent.
   delete leaves a durable revoking tombstone, with authorization withdrawn,
   so cleanup can be retried safely.
 - **Reconcile:** rebuild the complete runtime snapshot from active records,
-  abort expired pending attempts, and retry cleanup for records already in
-  revoking. It deliberately leaves unexpired pending records untouched.
+  abort pending records with expired, invalidated, or missing provisioning
+  attempts, and retry cleanup for records already in revoking. It deliberately
+  leaves pending records with a live unexpired attempt untouched.
 - **RecoverStartup:** call exactly once during Host startup, before credential
   operations are accepted. It rebuilds the active authorization snapshot and
   aborts all pending records left by the previous Host runtime. Do not call
