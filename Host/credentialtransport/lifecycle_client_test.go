@@ -101,3 +101,22 @@ func TestPayloadDeleterHonorsCanceledContextWithoutRPC(t *testing.T) {
 	if err:=deleter.DeleteCredential(ctx,key); !errors.Is(err,context.Canceled) { t.Fatalf("error=%v",err) }
 	if stub.calls!=0 { t.Fatalf("canceled context dispatched %d RPC calls",stub.calls) }
 }
+
+func TestLifecycleClientConfigFromEnvRequiresAllExplicitValues(t *testing.T) {
+	names := []string{LifecycleAddressEnv,LifecycleClientCertEnv,LifecycleClientKeyEnv,LifecycleServerCAEnv,LifecycleServerNameEnv,LifecycleServerSPIFFEEnv}
+	for _,name:=range names { t.Setenv(name,"") }
+	if _,err:=LifecycleClientConfigFromEnv(); !errors.Is(err,ErrLifecycleClientConfig) {
+		t.Fatalf("missing environment configuration error=%v",err)
+	}
+	t.Setenv(LifecycleAddressEnv,"127.0.0.1:50053")
+	t.Setenv(LifecycleClientCertEnv,"/run/pride/host-client.crt")
+	t.Setenv(LifecycleClientKeyEnv,"/run/pride/host-client.key")
+	t.Setenv(LifecycleServerCAEnv,"/run/pride/ai-module-ca.pem")
+	t.Setenv(LifecycleServerNameEnv,"localhost")
+	t.Setenv(LifecycleServerSPIFFEEnv,"spiffe://pride.test/ai-module/lifecycle")
+	cfg,err:=LifecycleClientConfigFromEnv()
+	if err!=nil { t.Fatalf("valid environment config rejected: %v",err) }
+	if cfg.Address!="127.0.0.1:50053" || cfg.ServerSPIFFEID!="spiffe://pride.test/ai-module/lifecycle" {
+		t.Fatalf("unexpected parsed config: %+v",cfg)
+	}
+}
