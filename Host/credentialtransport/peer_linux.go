@@ -25,7 +25,7 @@ var (
 	ErrPeerAuthentication = errors.New("credential transport peer authentication failed")
 )
 
-type unixPeerAuthInfo struct { evidence ipc.PeerEvidence }
+type unixPeerAuthInfo struct{ evidence ipc.PeerEvidence }
 
 func (unixPeerAuthInfo) AuthType() string { return authType }
 
@@ -40,18 +40,23 @@ func (unixPeerCredentials) ClientHandshake(context.Context, string, net.Conn) (n
 	return nil, nil, errors.New("Unix peer credentials are server-only")
 }
 
-func (unixPeerCredentials) ServerHandshake(ctx context.Context, conn net.Conn) (net.Conn, credentials.AuthInfo, error) {
-	if err := ctx.Err(); err != nil { return nil, nil, err }
+// ServerHandshake follows grpc/credentials.TransportCredentials' net.Conn-only
+// server handshake contract. Cancellation is managed by the gRPC server and
+// connection lifecycle; peer evidence is captured synchronously here.
+func (unixPeerCredentials) ServerHandshake(conn net.Conn) (net.Conn, credentials.AuthInfo, error) {
 	unixConn, ok := conn.(*net.UnixConn)
-	if !ok { return nil, nil, ErrUnixSocketRequired }
+	if !ok {
+		return nil, nil, ErrUnixSocketRequired
+	}
 	evidence, err := ipc.CaptureUnixPeer(unixConn)
-	if err != nil { return nil, nil, errors.Join(ErrPeerAuthentication, err) }
-	if err := ctx.Err(); err != nil { return nil, nil, err }
-	return conn, unixPeerAuthInfo{evidence:evidence}, nil
+	if err != nil {
+		return nil, nil, errors.Join(ErrPeerAuthentication, err)
+	}
+	return conn, unixPeerAuthInfo{evidence: evidence}, nil
 }
 
 func (unixPeerCredentials) Info() credentials.ProtocolInfo {
-	return credentials.ProtocolInfo{SecurityProtocol:authType}
+	return credentials.ProtocolInfo{SecurityProtocol: authType}
 }
 func (c unixPeerCredentials) Clone() credentials.TransportCredentials { return c }
 func (unixPeerCredentials) OverrideServerName(string) error {
@@ -72,7 +77,9 @@ func PrincipalFromContext(ctx context.Context) (credentialkeys.Principal, bool) 
 func UnaryServerInterceptor(registry *identity.Registry) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		principal, err := resolvePrincipal(ctx, registry)
-		if err != nil { return nil, status.Error(codes.Unauthenticated, "Host workload authentication failed") }
+		if err != nil {
+			return nil, status.Error(codes.Unauthenticated, "Host workload authentication failed")
+		}
 		return handler(context.WithValue(ctx, principalContextKey{}, principal), req)
 	}
 }
@@ -82,28 +89,40 @@ func UnaryServerInterceptor(registry *identity.Registry) grpc.UnaryServerInterce
 func StreamServerInterceptor(registry *identity.Registry) grpc.StreamServerInterceptor {
 	return func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		principal, err := resolvePrincipal(stream.Context(), registry)
-		if err != nil { return status.Error(codes.Unauthenticated, "Host workload authentication failed") }
+		if err != nil {
+			return status.Error(codes.Unauthenticated, "Host workload authentication failed")
+		}
 		wrapped := &principalServerStream{
-			ServerStream:stream,
-			ctx:context.WithValue(stream.Context(), principalContextKey{}, principal),
+			ServerStream: stream,
+			ctx:          context.WithValue(stream.Context(), principalContextKey{}, principal),
 		}
 		return handler(srv, wrapped)
 	}
 }
 
 func resolvePrincipal(ctx context.Context, registry *identity.Registry) (credentialkeys.Principal, error) {
-	if err := ctx.Err(); err != nil { return credentialkeys.Principal{}, err }
-	if registry == nil { return credentialkeys.Principal{}, errors.New("Host identity registry is unavailable") }
+	if err := ctx.Err(); err != nil {
+		return credentialkeys.Principal{}, err
+	}
+	if registry == nil {
+		return credentialkeys.Principal{}, errors.New("Host identity registry is unavailable")
+	}
 	remote, ok := peer.FromContext(ctx)
-	if !ok || remote == nil { return credentialkeys.Principal{}, ErrPeerAuthentication }
+	if !ok || remote == nil {
+		return credentialkeys.Principal{}, ErrPeerAuthentication
+	}
 	auth, ok := remote.AuthInfo.(unixPeerAuthInfo)
-	if !ok { return credentialkeys.Principal{}, ErrPeerAuthentication }
+	if !ok {
+		return credentialkeys.Principal{}, ErrPeerAuthentication
+	}
 	resolved, err := registry.Resolve(auth.evidence)
-	if err != nil { return credentialkeys.Principal{}, err }
+	if err != nil {
+		return credentialkeys.Principal{}, err
+	}
 	return credentialkeys.Principal{
-		RegistrationID:resolved.RegistrationID,
-		InstallationID:resolved.InstallationID,
-		WorkloadID:resolved.WorkloadID,
+		RegistrationID: resolved.RegistrationID,
+		InstallationID: resolved.InstallationID,
+		WorkloadID:     resolved.WorkloadID,
 	}, nil
 }
 
@@ -111,4 +130,5 @@ type principalServerStream struct {
 	grpc.ServerStream
 	ctx context.Context
 }
+
 func (s *principalServerStream) Context() context.Context { return s.ctx }
