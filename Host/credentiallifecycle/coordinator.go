@@ -16,6 +16,7 @@ import (
 var (
 	ErrInvalidDependency = errors.New("invalid credential lifecycle dependency")
 	ErrInvalidRequest    = errors.New("invalid credential lifecycle request")
+	ErrPayloadUnverified = errors.New("credential payload has not been verified")
 )
 
 type Ledger interface {
@@ -33,6 +34,12 @@ type PayloadDeleter interface {
 	DeleteCredential(context.Context, credentialledger.Key) error
 }
 
+// PayloadVerifier confirms that the exact Host-assigned reference has a
+// durably persisted Module payload. It proves existence, never ownership.
+type PayloadVerifier interface {
+	VerifyCredential(context.Context, credentialledger.Key) error
+}
+
 // Coordinator serializes every ledger transition and authorization snapshot
 // publication performed through this instance. The Host must construct exactly
 // one coordinator for a ledger/authorizer pair and must not mutate either
@@ -42,19 +49,20 @@ type Coordinator struct {
 	ledger     Ledger
 	authorizer Authorizer
 	deleter    PayloadDeleter
+	verifier   PayloadVerifier
 }
 
-func New(ledger Ledger, authorizer Authorizer, deleter PayloadDeleter) (*Coordinator, error) {
-	if ledger == nil || authorizer == nil || deleter == nil {
+func New(ledger Ledger, authorizer Authorizer, deleter PayloadDeleter, verifier PayloadVerifier) (*Coordinator, error) {
+	if ledger == nil || authorizer == nil || deleter == nil || verifier == nil {
 		return nil, ErrInvalidDependency
 	}
-	return &Coordinator{ledger: ledger, authorizer: authorizer, deleter: deleter}, nil
+	return &Coordinator{ledger: ledger, authorizer: authorizer, deleter: deleter, verifier: verifier}, nil
 }
 
-// Activate changes a pending ownership record to active and then publishes
-// the ledger-derived authorization snapshot. If publication fails, the durable
-// record remains active but runtime access stays fail-closed until Reconcile
-// succeeds.
+// Activate changes a pending ownership record to active only after the
+// authenticated Module adapter verifies the exact durable payload. The Module
+// cannot activate ownership itself. If policy publication fails, the durable
+// record remains active but runtime access stays fail-closed until Reconcile.
 func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -72,6 +80,9 @@ func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key) er
 	}
 	switch record.State {
 	case credentialledger.StatePending:
+		if err := c.verifier.VerifyCredential(ctx, key); err != nil {
+			return fmt.Errorf("%w: %v", ErrPayloadUnverified, err)
+		}
 		if _, err := c.ledger.Transition(ctx, key, credentialledger.StatePending, record.Revision, credentialledger.StateActive); err != nil {
 			return fmt.Errorf("activate credential ownership: %w", err)
 		}
@@ -84,8 +95,8 @@ func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key) er
 }
 
 // Revoke persists revocation intent, withdraws runtime authorization, and
-// deletes the payload only after both steps are complete. A failed deletion leaves a durable revoking tombstone that can be
-// retried by Revoke or Reconcile.
+// deletes the payload only after both steps are complete. A failed deletion
+// leaves a durable revoking tombstone that can be retried by Revoke or Reconcile.
 func (c *Coordinator) Revoke(ctx context.Context, key credentialledger.Key) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -103,9 +114,6 @@ func (c *Coordinator) Revoke(ctx context.Context, key credentialledger.Key) erro
 	}
 	switch record.State {
 	case credentialledger.StateActive, credentialledger.StatePending:
-		// Persist revocation intent first. If the Host crashes before policy
-		// publication, startup reconciliation sees revoking and cannot restore
-		// this grant from a stale active snapshot.
 		record, err = c.ledger.Transition(ctx, key, record.State, record.Revision, credentialledger.StateRevoking)
 		if err != nil {
 			return fmt.Errorf("mark credential ownership revoking: %w", err)
@@ -134,10 +142,9 @@ func (c *Coordinator) Revoke(ctx context.Context, key credentialledger.Key) erro
 	return nil
 }
 
-// Reconcile rebuilds runtime policy from durable active records, then completes
-// interrupted pending/revoking cleanup. Pending records are treated as
-// abandoned operations after Host startup and are safely driven to revoked.
-// It is safe to call repeatedly.
+// Reconcile republishes the complete active authorization snapshot and retries
+// only already-revoking payload cleanup. It is safe to call periodically while
+// provisioning is in flight: pending records are deliberately left untouched.
 func (c *Coordinator) Reconcile(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -158,20 +165,61 @@ func (c *Coordinator) Reconcile(ctx context.Context) error {
 	}
 	for _, record := range records {
 		switch record.State {
-		case credentialledger.StateActive, credentialledger.StateRevoked:
+		case credentialledger.StatePending, credentialledger.StateActive, credentialledger.StateRevoked:
 			continue
-		case credentialledger.StatePending:
-			record, err = c.ledger.Transition(ctx, record.Key, credentialledger.StatePending, record.Revision, credentialledger.StateRevoking)
-			if err != nil {
-				return fmt.Errorf("recover pending credential ownership: %w", err)
-			}
-			fallthrough
 		case credentialledger.StateRevoking:
 			if err := c.deleter.DeleteCredential(ctx, record.Key); err != nil {
 				return fmt.Errorf("recover credential payload cleanup: %w", err)
 			}
 			if _, err := c.ledger.Transition(ctx, record.Key, credentialledger.StateRevoking, record.Revision, credentialledger.StateRevoked); err != nil {
 				return fmt.Errorf("finalize recovered credential revocation: %w", err)
+			}
+		default:
+			return credentialledger.ErrInvalidRecord
+		}
+	}
+	return nil
+}
+
+// RecoverStartup must run once before the Host accepts credential operations.
+// It first restores authorization from active ledger records, then aborts all
+// pending records left by the previous Host runtime. Periodic workers must use
+// Reconcile instead; calling RecoverStartup during live provisioning would
+// intentionally abort in-flight pending records.
+func (c *Coordinator) RecoverStartup(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if c == nil {
+		return ErrInvalidDependency
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if err := c.publishSnapshot(ctx); err != nil {
+		return fmt.Errorf("publish startup credential authorization snapshot: %w", err)
+	}
+	records, err := c.ledger.List(ctx)
+	if err != nil {
+		return fmt.Errorf("list credential ownership for startup recovery: %w", err)
+	}
+	for _, record := range records {
+		switch record.State {
+		case credentialledger.StateActive, credentialledger.StateRevoked:
+			continue
+		case credentialledger.StatePending:
+			record, err = c.ledger.Transition(ctx, record.Key, credentialledger.StatePending, record.Revision, credentialledger.StateRevoking)
+			if err != nil {
+				return fmt.Errorf("abort interrupted credential provisioning: %w", err)
+			}
+			fallthrough
+		case credentialledger.StateRevoking:
+			if err := c.deleter.DeleteCredential(ctx, record.Key); err != nil {
+				return fmt.Errorf("recover startup credential payload cleanup: %w", err)
+			}
+			if _, err := c.ledger.Transition(ctx, record.Key, credentialledger.StateRevoking, record.Revision, credentialledger.StateRevoked); err != nil {
+				return fmt.Errorf("finalize startup credential recovery: %w", err)
 			}
 		default:
 			return credentialledger.ErrInvalidRecord
