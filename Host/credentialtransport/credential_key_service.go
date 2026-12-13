@@ -39,6 +39,9 @@ func (s *CredentialKeyServiceServer) WrapCredentialDEK(ctx context.Context, req 
 	suite, err := mapCipherSuite(req.GetCipherSuite())
 	if err != nil { return nil, err }
 
+	if len(req.GetDek()) != 32 {
+		return nil, status.Error(codes.InvalidArgument, "credential key request is invalid")
+	}
 	dek := append([]byte(nil), req.GetDek()...)
 	defer clear(dek)
 	result, err := s.service.Wrap(ctx, credentialkeys.WrapRequest{
@@ -65,6 +68,9 @@ func (s *CredentialKeyServiceServer) UnwrapCredentialDEK(ctx context.Context, re
 	suite, err := mapCipherSuite(req.GetCipherSuite())
 	if err != nil { return nil, err }
 
+	if len(req.GetWrappingNonce()) != 12 || len(req.GetWrappedDek()) != 48 || len(req.GetKeyId()) < 1 || len(req.GetKeyId()) > 255 {
+		return nil, status.Error(codes.InvalidArgument, "credential key request is invalid")
+	}
 	result, err := s.service.Unwrap(ctx, credentialkeys.UnwrapRequest{
 		Principal: principal, Purpose: purpose, CredentialRef: req.GetCredentialRef(),
 		EnvelopeVersion: req.GetEnvelopeVersion(), CipherSuite: suite, KeyID: req.GetKeyId(),
@@ -99,6 +105,10 @@ func mapCipherSuite(value cryptographypb.CredentialEnvelopeCipherSuite) (uint32,
 
 func mapCredentialKeyError(err error) error {
 	switch {
+	case errors.Is(err, context.Canceled):
+		return status.Error(codes.Canceled, "credential key operation was canceled")
+	case errors.Is(err, context.DeadlineExceeded):
+		return status.Error(codes.DeadlineExceeded, "credential key operation deadline exceeded")
 	case errors.Is(err, credentialkeys.ErrInvalidRequest):
 		return status.Error(codes.InvalidArgument, "credential key request is invalid")
 	case errors.Is(err, credentialkeys.ErrUnsupportedEnvelope):
