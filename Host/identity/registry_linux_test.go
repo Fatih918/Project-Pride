@@ -11,7 +11,7 @@ import (
 
 func validFixture() (Registration, ipc.PeerEvidence) {
 	reg := Registration{
-		ID:"registration-1", InstallationID:"installation-1", WorkloadID:"ai-module",
+		ID:"11111111111111111111111111111111", InstallationID:"installation-1", WorkloadID:"ai-module",
 		PID:321, UID:1001, GID:1001, BootID:"boot-abc",
 		ProcessGeneration:"boot-abc:98765",
 		ExecutableIdentity:"2049:12345:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -70,7 +70,7 @@ func TestRegistryRejectsDuplicateRegistrationAndProcess(t *testing.T) {
 	if err := registry.Register(reg); err != nil { t.Fatal(err) }
 	if err := registry.Register(reg); !errors.Is(err, ErrRegistrationConflict) { t.Fatalf("expected ID conflict, got %v", err) }
 	other := reg
-	other.ID = "registration-2"
+	other.ID = "22222222222222222222222222222222"
 	if err := registry.Register(other); !errors.Is(err, ErrRegistrationConflict) { t.Fatalf("expected process conflict, got %v", err) }
 }
 
