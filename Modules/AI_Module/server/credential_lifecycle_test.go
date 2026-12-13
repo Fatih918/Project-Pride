@@ -1,10 +1,13 @@
 package server
 
 import (
+	"crypto/tls"
 	"testing"
 
 	"pride-ai-module/credential"
 	credentiallifecycle "pride-ai-module/credentiallifecycle"
+
+	"google.golang.org/grpc/credentials"
 )
 
 func TestCredentialLifecycleGRPCServerRequiresMTLSCredentials(t *testing.T) {
@@ -13,14 +16,7 @@ func TestCredentialLifecycleGRPCServerRequiresMTLSCredentials(t *testing.T) {
 	if _, err := NewCredentialLifecycleGRPCServer(service, "127.0.0.1:0", nil); err == nil {
 		t.Fatal("server unexpectedly accepted nil transport credentials")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, "", testTransportCredentials{}); err == nil {
+	if _, err := NewCredentialLifecycleGRPCServer(service, "", credentials.NewTLS(&tls.Config{MinVersion:tls.VersionTLS13})); err == nil {
 		t.Fatal("server unexpectedly accepted empty address")
 	}
 }
-
-type testTransportCredentials struct{}
-func (testTransportCredentials) ClientHandshake(ctx context.Context, authority string, conn net.Conn) (net.Conn, credentials.AuthInfo, error) { return nil,nil,errors.New("not implemented") }
-func (testTransportCredentials) ServerHandshake(conn net.Conn) (net.Conn, credentials.AuthInfo, error) { return nil,nil,errors.New("not implemented") }
-func (testTransportCredentials) Info() credentials.ProtocolInfo { return credentials.ProtocolInfo{SecurityProtocol:"test"} }
-func (testTransportCredentials) Clone() credentials.TransportCredentials { return testTransportCredentials{} }
-func (testTransportCredentials) OverrideServerName(string) error { return nil }
