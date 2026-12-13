@@ -39,7 +39,7 @@ All integers are unsigned big-endian. The envelope is a concatenation of the fol
 | Wrapped DEK | 48 bytes | 32-byte DEK + 16-byte GCM tag |
 | Payload ciphertext | variable | Plaintext length + 16-byte GCM tag |
 
-The fixed header is 42 bytes. The minimum valid envelope is 106 bytes (42-byte header + 1-byte key ID + 48-byte wrapped DEK + 16-byte payload ciphertext).
+The fixed header is 42 bytes. The minimum valid envelope is 107 bytes (42-byte header + 1-byte key ID + 48-byte wrapped DEK + 16-byte payload ciphertext).
 
 Key IDs MUST be non-empty ASCII matching `[A-Za-z0-9._-]{1,255}`. They are identifiers, not secrets. Implementations MUST reject invalid encoding, invalid characters, zero lengths, integer overflow, truncated fields, unexpected lengths, and trailing bytes. The declared payload ciphertext length MUST consume the exact remaining bytes after the key ID and wrapped DEK.
 
