@@ -143,7 +143,7 @@ func TestActivatePublishesDurableActiveOwnership(t *testing.T) {
 	}
 	f.requireAllowed(t)
 
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -151,7 +151,7 @@ func TestActivatePublishesDurableActiveOwnership(t *testing.T) {
 func TestRevokeWithdrawsAuthorizationBeforePayloadDeletion(t *testing.T) {
 	f := newFixture(t)
 	f.createPending(t)
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,7 +174,7 @@ func TestRevokeWithdrawsAuthorizationBeforePayloadDeletion(t *testing.T) {
 func TestFailedPayloadDeletionRemainsRevokingAndDenied(t *testing.T) {
 	f := newFixture(t)
 	f.createPending(t)
-	if err := f.coordinator.Activate(context.Background(), f.key); err != nil {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil {
 		t.Fatal(err)
 	}
 	f.deleter.fail = true
@@ -287,7 +287,7 @@ func TestActivateRequiresVerifiedModulePayload(t *testing.T) {
 	f.createPending(t)
 	f.verifier.err = errors.New("payload not found")
 
-	if err := f.coordinator.Activate(context.Background(), f.key); !errors.Is(err, ErrPayloadUnverified) {
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); !errors.Is(err, ErrPayloadUnverified) {
 		t.Fatalf("expected ErrPayloadUnverified, got %v", err)
 	}
 	record, err := f.ledger.Get(context.Background(), f.key)
@@ -346,7 +346,7 @@ func TestBeginProvisioningCreatesBoundedHandle(t *testing.T) {
 	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, session.Handle); err != nil {
 		t.Fatalf("valid handle rejected: %v", err)
 	}
-	if err := f.coordinator.ValidateProvisioningAttempt(context.Background(), f.key, session.Handle+"x"); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) && !errors.Is(err, credentialledger.ErrProvisioningAttemptNotFound) {
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, session.Handle+"x"); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) && !errors.Is(err, credentialledger.ErrProvisioningAttemptNotFound) {
 		t.Fatalf("tampered handle accepted: %v", err)
 	}
 }
@@ -381,7 +381,7 @@ func TestReconcileExpiresAndCleansPendingProvisioning(t *testing.T) {
 	if record.State != credentialledger.StateRevoked {
 		t.Fatalf("expired provisioning state=%q, want revoked", record.State)
 	}
-	if err := f.coordinator.ValidateProvisioningAttempt(context.Background(), f.key, session.Handle); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) && !errors.Is(err, credentialledger.ErrProvisioningAttemptInvalidated) {
+	if err := f.coordinator.validateProvisioningAttempt(context.Background(), f.key, session.Handle); !errors.Is(err, credentialledger.ErrInvalidProvisioningAttempt) && !errors.Is(err, credentialledger.ErrProvisioningAttemptInvalidated) {
 		t.Fatalf("expired handle remained valid: %v", err)
 	}
 }
