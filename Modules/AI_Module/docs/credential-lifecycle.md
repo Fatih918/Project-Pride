@@ -21,7 +21,8 @@ These guarantees apply to the production SQLite stores sharing the same database
 
 - Sharing is structurally allowed: multiple configurations may use the same `CredentialRef`.
 - `credential.Service.Update(ref, secret)` overwrites the secret stored under the same reference. Every configuration using that reference therefore observes the replacement on its next resolution. This is shared-secret mutation, not isolated per-configuration rotation.
-- `credential.Service.Delete(ref)` is rejected by the persistent SQLite store while at least one configuration references the credential. The service preserves `credential.ErrInUse` for callers using `errors.Is`.
+- `credential.Service.Delete(ref)` is strict: it reports `credential.ErrNotFound` when the reference is already absent and preserves `credential.ErrInUse` while any configuration references it.
+- `credential.Service.DeleteIdempotent(ctx, ref)` is reserved for trusted lifecycle recovery adapters. It treats only `credential.ErrNotFound` as successful completion, so a retry after an uncertain prior delete is safe. It continues to return `credential.ErrInUse`, cancellation, and storage failures. It does not bypass configuration reference protection or expose a workload-facing deletion operation.
 - `ConfigurationStore.Delete(ref)` removes the configuration and clears active selection when applicable, but deliberately leaves the credential record untouched.
 - The standalone executable opens configuration and encrypted credential stores against the same SQLite DSN. They are separate store abstractions, but their conditional writes enforce reference integrity at the shared database boundary.
 
