@@ -223,3 +223,11 @@ func TestWrapProvisioningCredentialDEKRejectsWrongAttempt(t *testing.T) {
 		t.Fatalf("expected PermissionDenied for wrong provisioning attempt, got %v", err)
 	}
 }
+
+
+func TestCredentialKeyServiceMapsDEKAuthenticationFailureToDataLoss(t *testing.T) {
+	err := mapCredentialKeyError(credentialkeys.ErrAuthenticationFailed)
+	if status.Code(err) != codes.DataLoss {
+		t.Fatalf("authentication failure status = %v, want DataLoss", status.Code(err))
+	}
+}
