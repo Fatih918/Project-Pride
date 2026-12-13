@@ -30,6 +30,7 @@ var (
 	ErrInvalidCredentialEnvelope = errors.New("invalid credential envelope")
 	ErrUnsupportedCredentialEnvelope = errors.New("unsupported credential envelope")
 	ErrCredentialKeyUnavailable = errors.New("credential encryption key unavailable")
+	ErrCredentialKeyAuthentication = errors.New("credential DEK wrapping authentication failed")
 )
 
 var _ = bytes.Equal
@@ -153,6 +154,9 @@ func (e *EnvelopeV1Encryptor) DecryptCredential(ctx context.Context, credentialR
 	}
 	dek, err := e.keys.UnwrapDEK(ctx, credentialRef, parsed.KeyID, parsed.WrappedDEKNonce, parsed.WrappedDEK)
 	if err != nil {
+		if errors.Is(err, ErrCredentialKeyAuthentication) {
+			return nil, fmt.Errorf("%w: wrapped DEK authentication failed", ErrInvalidCredentialEnvelope)
+		}
 		return nil, fmt.Errorf("%w: unwrap credential DEK: %v", ErrCredentialKeyUnavailable, err)
 	}
 	defer clear(dek)
