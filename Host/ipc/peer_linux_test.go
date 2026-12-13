@@ -40,7 +40,7 @@ func TestCaptureUnixPeerReturnsKernelBoundProcessEvidence(t *testing.T) {
 		defer server.Close()
 		evidence, err := CaptureUnixPeer(server)
 		if err != nil { t.Fatal(err) }
-		if evidence.PID != os.Getpid() || evidence.UID != uint32(os.Getuid()) || evidence.GID != uint32(os.Getgid()) {
+		if evidence.PID != os.Getpid() || evidence.UID != uint32(os.Geteuid()) || evidence.GID != uint32(os.Getegid()) {
 			t.Fatalf("unexpected peer IDs: %+v", evidence)
 		}
 		if evidence.ProcessGeneration == "" || evidence.BootID == "" || evidence.ExecutableSHA256 == "" || evidence.ExecutableIdentity == "" {
