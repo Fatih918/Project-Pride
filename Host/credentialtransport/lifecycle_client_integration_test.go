@@ -2,6 +2,8 @@ package credentialtransport
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -14,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"sync/atomic"
 	"time"
 
 	credentiallifecyclepb "pride-host/credentialtransport/gen/pride/credentials/v1"
@@ -29,10 +32,10 @@ const (
 
 type lifecycleTestRPCServer struct {
 	credentiallifecyclepb.UnimplementedCredentialLifecycleServiceServer
-	calls int
+	calls atomic.Int32
 }
 func (s *lifecycleTestRPCServer) DeleteCredentialPayload(context.Context, *credentiallifecyclepb.DeleteCredentialPayloadRequest) (*credentiallifecyclepb.DeleteCredentialPayloadResponse, error) {
-	s.calls++
+	s.calls.Add(1)
 	return &credentiallifecyclepb.DeleteCredentialPayloadResponse{}, nil
 }
 
@@ -79,7 +82,7 @@ func TestLifecycleClientEstablishesMutualTLSAndPinsBothSPIFFEIdentities(t *testi
 	if err!=nil { t.Fatalf("establish mTLS client: %v",err) }
 	defer client.Close()
 	if err:=client.DeleteCredentialPayload(ctx,"cred_tls_test"); err!=nil { t.Fatalf("authenticated delete RPC: %v",err) }
-	if handler.calls!=1 { t.Fatalf("server received %d calls, want 1",handler.calls) }
+	if got:=handler.calls.Load(); got!=1 { t.Fatalf("server received %d calls, want 1",got) }
 }
 
 func TestLifecycleClientRejectsWrongServerSPIFFEIdentity(t *testing.T) {
