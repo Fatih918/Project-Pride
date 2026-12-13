@@ -101,7 +101,7 @@ func (p *HostKeyProvider) WrapDEK(ctx context.Context, credentialRef string, dek
 		CipherSuite: cryptographypb.CredentialEnvelopeCipherSuite_CREDENTIAL_ENVELOPE_CIPHER_SUITE_AES_256_GCM,
 		Dek: transient,
 	})
-	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false, true) }
+	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false, false) }
 	if response == nil { return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable }
 	return WrappedCredentialDEK{
 		KeyID: response.GetKeyId(),
@@ -156,7 +156,7 @@ func (p *HostKeyProvider) WrapProvisioningDEK(ctx context.Context, credentialRef
 		CipherSuite: cryptographypb.CredentialEnvelopeCipherSuite_CREDENTIAL_ENVELOPE_CIPHER_SUITE_AES_256_GCM,
 		Dek: transient,
 	})
-	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false) }
+	if err != nil { return WrappedCredentialDEK{}, mapHostCredentialKeyError(err, false, true) }
 	if response == nil { return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable }
 	return WrappedCredentialDEK{
 		KeyID: response.GetKeyId(),
