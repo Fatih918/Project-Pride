@@ -1,0 +1,81 @@
+// Package credentialledger stores Host-owned credential ownership records.
+// It contains authorization metadata only; secret payloads and key material
+// belong to their respective cryptographic stores.
+package credentialledger
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"pride-host/credentialkeys"
+)
+
+var (
+	ErrNotFound       = errors.New("credential ownership record not found")
+	ErrConflict       = errors.New("credential ownership revision conflict")
+	ErrInvalidRecord  = errors.New("invalid credential ownership record")
+	ErrInvalidTransition = errors.New("invalid credential ownership state transition")
+)
+
+type State string
+
+const (
+	StatePending  State = "pending"
+	StateActive   State = "active"
+	StateRevoking State = "revoking"
+	StateRevoked  State = "revoked"
+)
+
+type Key struct {
+	InstallationID string
+	WorkloadID     string
+	Purpose        uint32
+	CredentialRef  string
+}
+
+type Record struct {
+	Key
+	State     State
+	Revision  int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// Store is the durable source of truth. Runtime authorization is derived from
+// records returned by this interface and must never mutate it independently.
+type Store interface {
+	CreatePending(context.Context, Key) (Record, error)
+	Get(context.Context, Key) (Record, error)
+	List(context.Context) ([]Record, error)
+	Transition(context.Context, Key, State, int64, State) (Record, error)
+}
+
+func validKey(key Key) bool {
+	return key.InstallationID != "" && len(key.InstallationID) <= 256 &&
+		key.WorkloadID != "" && len(key.WorkloadID) <= 256 &&
+		key.Purpose == credentialkeys.PurposeAICredentialStorage &&
+		key.CredentialRef != "" && len(key.CredentialRef) <= 65535
+}
+
+func validState(state State) bool {
+	switch state {
+	case StatePending, StateActive, StateRevoking, StateRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+func validTransition(from, to State) bool {
+	switch from {
+	case StatePending:
+		return to == StateActive || to == StateRevoking
+	case StateActive:
+		return to == StateRevoking
+	case StateRevoking:
+		return to == StateRevoked
+	default:
+		return false
+	}
+}
