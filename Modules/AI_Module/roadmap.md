@@ -2,7 +2,7 @@
 
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
-> **Last reviewed:** 2026-12-12  
+> **Last reviewed:** 2026-12-13  
 > **Status:** PRs #259–261 are merged. PR #264 adds a reusable Generation v1 provider conformance suite for Gemini, Ollama, and OpenAI, plus consistent provider-level `INVALID_REQUEST` and `CAPABILITY_UNSUPPORTED` classification. AI SDK Protocol CI run #77 passed all 14 steps, including AI Module tests and vet. This is provider contract-test evidence, not live-provider verification. Ollama live acceptance passed locally with `qwen3:1.7b`; no live OpenAI API call was run and Gemini live verification remains open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
@@ -204,7 +204,7 @@ Architecture invariants:
 - [x] Wire persistent configuration storage into the production Module composition (PR #243).
 - [x] Verify active selection survives restart (PR #243); behavior after a selected configuration is disabled, deleted, or invalid remains open.
 - [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
-- [ ] Define master-key provisioning, storage permissions, rotation, loss/recovery, and backup/restore policy.
+- [x] Define Host ownership and target application-data key lifecycle policy (ADR-017). This is a policy decision only; production Host provisioning/custody, envelope format and legacy migration, resumable rotation, key backup/restore, and recovery implementation remain open.
 - [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; AI SDK Protocol CI run #48980925295 passed).
 - [x] Enforce SQLite credential reference integrity: configuration inserts and credential deletes use complementary conditional writes against the shared database; concurrent create/delete coverage is included (PR #277 merged; AI SDK Protocol CI passed). Explicit sharing remains supported. In-memory stores and direct SQL are outside this production guarantee.
 - [ ] Complete production management integration for configuration deletion and credential-changing operations. PR #279 provides a service-level delete operation that invalidates provider caches before deleting; PR #278 provides scoped rotation with required invalidation. The standalone runtime still has no public management RPC/UI or cross-process lifecycle coordination. Credential deletion remains blocked while any configuration references it.
