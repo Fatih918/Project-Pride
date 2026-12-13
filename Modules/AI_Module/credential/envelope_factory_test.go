@@ -60,9 +60,7 @@ func TestNewSQLiteEnvelopeEncryptedStoreRejectsLegacyRecords(t *testing.T) {
 	if err := db.Set(ctx, Credential{Ref: "legacy-credential", Value: []byte("legacy-ciphertext")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	defer db.Close()
 
 	_, reopened, err := NewSQLiteEnvelopeEncryptedStore(ctx, "file:legacy-envelope-factory?mode=memory&cache=shared", factoryEnvelopeKeyProvider{})
 	if !errors.Is(err, ErrCredentialMigrationRequired) {
