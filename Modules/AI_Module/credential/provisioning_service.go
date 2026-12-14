@@ -87,8 +87,15 @@ func (s *CredentialProvisioningService) Create(ctx context.Context, secret []byt
 	}
 	if err := s.host.ActivateCredentialProvisioning(ctx, session.CredentialRef, session.Handle); err != nil {
 		// The Host may have committed activation before a transport failure.
-		// Activate is idempotent for active records, so callers may safely
-		// retry activation using the same reference and handle while retained.
+		// Active-state activation is idempotent, so make one bounded retry
+		// while the caller context remains usable.
+		if ctx.Err() == nil {
+			retryErr := s.host.ActivateCredentialProvisioning(ctx, session.CredentialRef, session.Handle)
+			if retryErr == nil {
+				return session.CredentialRef, nil
+			}
+			return session.CredentialRef, fmt.Errorf("activate Host credential ownership (initial and retry failed): %w", errors.Join(err, retryErr))
+		}
 		return session.CredentialRef, fmt.Errorf("activate Host credential ownership: %w", err)
 	}
 	return session.CredentialRef, nil
