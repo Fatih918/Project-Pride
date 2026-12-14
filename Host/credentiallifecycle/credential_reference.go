@@ -15,8 +15,8 @@ import (
 var ErrCredentialReferenceGeneration = errors.New("credential reference generation failed")
 
 const (
-	credentialReferencePrefix = "cred_"
-	credentialReferenceRandomBytes = 16
+	credentialReferencePrefix           = "cred_"
+	credentialReferenceRandomBytes      = 16
 	credentialReferenceCollisionRetries = 4
 )
 
@@ -29,7 +29,7 @@ type CredentialProvisioningSession struct {
 }
 
 // BeginCredentialProvisioning creates a Host-generated credential reference
-// and reserves its pending ownership record before returning the handle.
+// and reserves its pending ownership record before returning the reference.
 // Collisions are retried only when the ledger reports the exact tuple already
 // exists. Other storage and validation errors fail closed.
 func (c *Coordinator) BeginCredentialProvisioning(
@@ -65,9 +65,9 @@ func (c *Coordinator) BeginCredentialProvisioning(
 
 		key := credentialledger.Key{
 			InstallationID: installationID,
-			WorkloadID: workloadID,
-			Purpose: purpose,
-			CredentialRef: ref,
+			WorkloadID:     workloadID,
+			Purpose:        purpose,
+			CredentialRef:  ref,
 		}
 		session, err := c.BeginProvisioning(ctx, key, ttl)
 		if errors.Is(err, credentialledger.ErrConflict) {
@@ -77,7 +77,7 @@ func (c *Coordinator) BeginCredentialProvisioning(
 			return CredentialProvisioningSession{}, err
 		}
 		return CredentialProvisioningSession{
-			Key: key,
+			Key:                 key,
 			ProvisioningSession: session,
 		}, nil
 	}
