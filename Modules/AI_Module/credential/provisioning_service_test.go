@@ -126,8 +126,12 @@ func TestCredentialProvisioningServiceRejectsInvalidHostSession(t *testing.T) {
 	host := &provisioningHostStub{session: CredentialProvisioningSession{CredentialRef: "cred_missing_handle", ExpiresAt: time.Now().Add(time.Minute)}}
 	payload := &provisioningPayloadStub{}
 	service, _ := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
-	if _, err := service.Create(context.Background(), []byte("secret")); !errors.Is(err, ErrInvalidCredentialProvisioningSession) {
+	ref, err := service.Create(context.Background(), []byte("secret"))
+	if !errors.Is(err, ErrInvalidCredentialProvisioningSession) {
 		t.Fatalf("error = %v", err)
+	}
+	if ref != "cred_missing_handle" {
+		t.Fatalf("invalid-session cleanup reference = %q, want Host-issued reference", ref)
 	}
 	if payload.calls != 0 || host.activateCalls != 0 { t.Fatal("invalid Host session reached payload storage or activation") }
 }
