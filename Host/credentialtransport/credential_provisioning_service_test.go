@@ -1,0 +1,189 @@
+package credentialtransport
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"pride-host/authorization"
+	"pride-host/credentialkeys"
+	"pride-host/credentialledger"
+	"pride-host/credentiallifecycle"
+	"pride-host/keystore"
+	cryptographypb "pride-host/credentialtransport/gen/pride/cryptography/v1"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+type provisioningTestDeleter struct{}
+
+func (provisioningTestDeleter) DeleteCredential(context.Context, credentialledger.Key) error {
+	return nil
+}
+
+type provisioningTestVerifier struct {
+	err error
+	calls int
+	key credentialledger.Key
+}
+
+func (v *provisioningTestVerifier) VerifyCredential(ctx context.Context, key credentialledger.Key) error {
+	v.calls++
+	v.key = key
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return v.err
+}
+
+type provisioningRPCFixture struct {
+	server *CredentialKeyServiceServer
+	ledger *credentialledger.SQLiteStore
+	verifier *provisioningTestVerifier
+}
+
+func newProvisioningRPCFixture(t *testing.T) *provisioningRPCFixture {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ledger, err := credentialledger.OpenSQLite(filepath.Join(dir, "credentials.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ledger.Close() })
+
+	authorizer := authorization.NewAuthorizer()
+	verifier := &provisioningTestVerifier{}
+	coordinator, err := credentiallifecycle.New(ledger, authorizer, provisioningTestDeleter{}, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyStore := &memoryKeyStore{key: make([]byte, keystore.KeySize)}
+	base, err := credentialkeys.NewService(keyStore, allowAllAuthorizer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provisioning, err := credentialkeys.NewProvisioningService(keyStore, coordinator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewCredentialKeyServiceServerWithLifecycle(base, provisioning, coordinator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &provisioningRPCFixture{server: server, ledger: ledger, verifier: verifier}
+}
+
+func TestBeginCredentialProvisioningRPCUsesAuthenticatedWorkload(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	response, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		TtlSeconds: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.GetCredentialRef() == "" || response.GetProvisioningHandle() == "" || response.GetExpiresAtUnixMs() <= 0 {
+		t.Fatalf("incomplete provisioning response: %+v", response)
+	}
+	key := credentialledger.Key{
+		InstallationID: "installation-test",
+		WorkloadID: "ai-module",
+		Purpose: credentialkeys.PurposeAICredentialStorage,
+		CredentialRef: response.GetCredentialRef(),
+	}
+	record, err := f.ledger.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StatePending {
+		t.Fatalf("ownership state = %q, want pending", record.State)
+	}
+}
+
+func TestBeginCredentialProvisioningRPCRejectsUnauthenticatedAndInvalidTTL(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	request := &cryptographypb.BeginCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		TtlSeconds: 60,
+	}
+	if _, err := f.server.BeginCredentialProvisioning(context.Background(), request); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unauthenticated status = %v, want Unauthenticated", status.Code(err))
+	}
+	request.TtlSeconds = uint32(credentialledger.MaxProvisioningAttemptTTL.Seconds() + 1)
+	if _, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), request); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("oversized TTL status = %v, want InvalidArgument", status.Code(err))
+	}
+}
+
+func TestActivateCredentialProvisioningRPCVerifiesPayloadBeforeActivation(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		TtlSeconds: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &cryptographypb.ActivateCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: begin.GetCredentialRef(),
+		ProvisioningHandle: begin.GetProvisioningHandle(),
+	}
+	f.verifier.err = errors.New("payload missing")
+	if _, err := f.server.ActivateCredentialProvisioning(testPrincipalContext(), request); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("missing payload status = %v, want FailedPrecondition", status.Code(err))
+	}
+	key := credentialledger.Key{
+		InstallationID: "installation-test",
+		WorkloadID: "ai-module",
+		Purpose: credentialkeys.PurposeAICredentialStorage,
+		CredentialRef: begin.GetCredentialRef(),
+	}
+	record, err := f.ledger.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StatePending {
+		t.Fatalf("failed verification changed ownership state to %q", record.State)
+	}
+
+	f.verifier.err = nil
+	if _, err := f.server.ActivateCredentialProvisioning(testPrincipalContext(), request); err != nil {
+		t.Fatal(err)
+	}
+	record, err = f.ledger.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateActive {
+		t.Fatalf("ownership state = %q, want active", record.State)
+	}
+	if f.verifier.calls != 2 || f.verifier.key != key {
+		t.Fatalf("verifier calls/key = %d/%+v, want 2/%+v", f.verifier.calls, f.verifier.key, key)
+	}
+}
+
+func TestActivateCredentialProvisioningRPCRejectsWrongWorkloadAndHandle(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		TtlSeconds: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &cryptographypb.ActivateCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: begin.GetCredentialRef(),
+		ProvisioningHandle: "not-the-issued-handle",
+	}
+	if _, err := f.server.ActivateCredentialProvisioning(testPrincipalContext(), request); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong handle status = %v, want FailedPrecondition", status.Code(err))
+	}
+}
