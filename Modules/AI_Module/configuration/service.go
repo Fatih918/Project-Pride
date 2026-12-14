@@ -109,10 +109,8 @@ func (s *ConfigurationService) Create(
 	}
 
 	if len(request.Secret) > 0 {
-		if s.credentialService == nil {
-			return AIConfiguration{}, fmt.Errorf(
-				"credential service must not be nil",
-			)
+		if s.credentialProvisioner == nil && s.credentialService == nil {
+			return AIConfiguration{}, fmt.Errorf("credential creation service must not be nil")
 		}
 
 		var ref string
