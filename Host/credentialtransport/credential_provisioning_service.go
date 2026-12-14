@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"pride-host/credentialkeys"
 	"pride-host/credentiallifecycle"
 	"pride-host/credentialledger"
 	cryptographypb "pride-host/credentialtransport/gen/pride/cryptography/v1"
@@ -116,5 +115,3 @@ func mapCredentialProvisioningError(err error) error {
 	}
 }
 
-// Keep the compiler honest if the transport's purpose mapping changes.
-var _ = credentialkeys.PurposeAICredentialStorage
