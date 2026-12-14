@@ -29,6 +29,7 @@ type CredentialProvisioningSession struct {
 type CredentialProvisioner interface {
 	BeginCredentialProvisioning(ctx context.Context, ttl time.Duration) (CredentialProvisioningSession, error)
 	ActivateCredentialProvisioning(ctx context.Context, credentialRef, handle string) error
+	RevokeCredential(ctx context.Context, credentialRef string) error
 }
 
 type ProvisioningPayloadWriter interface {
@@ -99,4 +100,24 @@ func (s *CredentialProvisioningService) Create(ctx context.Context, secret []byt
 		return session.CredentialRef, fmt.Errorf("activate Host credential ownership: %w", err)
 	}
 	return session.CredentialRef, nil
+}
+
+
+// RevokeCredential delegates cleanup to Host. The Host derives workload
+// ownership from the authenticated transport peer and performs the durable
+// authorization-withdrawal-before-payload-deletion lifecycle.
+func (s *CredentialProvisioningService) RevokeCredential(ctx context.Context, credentialRef string) error {
+	if ctx == nil {
+		return ErrInvalidCredentialProvisioningSession
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s == nil || s.host == nil {
+		return ErrCredentialProvisioningUnavailable
+	}
+	if err := validateCredentialRef(credentialRef); err != nil {
+		return ErrInvalidCredentialProvisioningSession
+	}
+	return s.host.RevokeCredential(ctx, credentialRef)
 }
