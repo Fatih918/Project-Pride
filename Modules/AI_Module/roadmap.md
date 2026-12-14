@@ -198,26 +198,132 @@ Architecture invariants:
 
 ### M2 — Configuration, credentials, and durable state
 
-**Goal:** Make the existing configuration and credential foundations usable by a production composition.
+**Goal:** Make configuration and credential state safe to operate through Host authority while keeping encrypted payload ownership inside the AI Module.
 
-- [ ] Verify SQLite configuration store behavior under restart, concurrent access, corruption, and schema evolution. Restart persistence and corruption/migration regression coverage are merged (PR #270); concurrent reads (PR #271) and concurrent Create/Select writes (PR #272) through one store instance are merged. This PR adds a per-connection 5-second SQLite busy timeout and a cross-instance lock-contention regression test. Cross-process behavior and production workload suitability remain unverified.
-- [x] Wire persistent configuration storage into the production Module composition (PR #243).
-- [x] Verify active selection survives restart (PR #243); behavior after a selected configuration is disabled, deleted, or invalid remains open.
-- [x] Wire encrypted credential storage into the standalone Module composition and remove the hardcoded integration credential (PR #243).
-- [x] Define Host ownership and target application-data key lifecycle policy (ADR-017; PR #282 merged).
-- [x] Specify the v1 credential envelope byte layout, AES-256-GCM suite, credential-reference AAD, strict parser rules, legacy migration requirements, and deterministic test vector (`docs/credential-envelope-v1.md`). This is specification evidence only; the codec, keyring, migration, and Host key provider remain unimplemented.
-- [ ] Implement the v1 codec and credential-bound encrypted-store adapter with deterministic vector, round-trip, reference/key-ID authentication, malformed-envelope, and missing-key tests (current PR). The codec is not wired into production composition; legacy records remain the only production format until a separate migration and Host key-provider implementation is reviewed.
-- [x] Validate caller-supplied credential references before configuration persistence, and compensate newly-created credentials when configuration validation/persistence fails; preserve cleanup errors (PR #274; AI SDK Protocol CI run #48980925295 passed).
-- [x] Enforce SQLite credential reference integrity: configuration inserts and credential deletes use complementary conditional writes against the shared database; concurrent create/delete coverage is included (PR #277 merged; AI SDK Protocol CI passed). Explicit sharing remains supported. In-memory stores and direct SQL are outside this production guarantee.
-- [ ] Complete production management integration for configuration deletion and credential-changing operations. PR #279 provides a service-level delete operation that invalidates provider caches before deleting; PR #278 provides scoped rotation with required invalidation. The standalone runtime still has no public management RPC/UI or cross-process lifecycle coordination. Credential deletion remains blocked while any configuration references it.
-- [ ] Complete operational recovery for credential rotation: reconcile orphan credentials after a crash before reference replacement and invalidate cached clients after a crash following replacement.
-- [ ] Complete secret redaction across logs, diagnostics, and support bundles. PR #280 adds gRPC AIError metadata sanitization; its CI passed and a source audit of all 58 production AI Module Go files found no current `WithMetadata` call sites. Logs, crash diagnostics, and support bundles remain unaudited/unprotected by this work.
-- [x] Verify scoped credential rotation using a new reference and compare-and-swap replacement for one configuration; retain old shared references and require provider-client invalidation (PR #278 merged; AI SDK Protocol CI run #48984456953 passed all 14 steps). Crash-window reconciliation remains open.
-- [ ] Add integration tests covering credential reference resolution and configuration lifecycle across restart.
-- [x] Roll back first-run configuration bootstrap if active selection fails; remove the configuration before its credential and preserve cleanup errors (PR #275 merged; AI SDK Protocol CI run #48981633381 passed all 14 steps).
-- [ ] Keep in-memory stores available only as explicit test/development fixtures.
+**Overall status: In progress.** Host-owned credential provisioning is now connected across the Host and AI Module contracts (PRs #316–#319). This is not the full Host composition and does not close the remaining configuration-management, crash-recovery, operational-redaction, or cross-process persistence gates.
 
-**M2 exit criteria:** Configuration and credential state survive supported restarts, secrets remain protected, and provider client lifecycle follows configuration changes.
+#### M2.1 — Durable configuration foundation
+
+**Status: Implemented; cross-process suitability remains unverified.**
+
+- [x] Persist configuration and active selection in the production Module composition (PR #243).
+- [x] Verify active selection survives restart (PR #243).
+- [x] Cover SQLite restart persistence and corruption/schema-migration regressions (PR #270).
+- [x] Cover concurrent reads (PR #271).
+- [x] Cover concurrent Create/Select writes through one store instance (PR #272).
+- [ ] Define and test behavior when the selected configuration is disabled, deleted, or becomes invalid.
+- [ ] Verify cross-process access/locking and production workload suitability; current tests do not establish multi-process guarantees.
+
+**Exit criteria:** Configuration and selection behavior is deterministic across supported restarts and concurrent access patterns, including invalidation and deletion.
+
+#### M2.2 — Host-owned key custody and envelope foundation
+
+**Status: Implemented foundation; operational key lifecycle remains open.**
+
+- [x] Define Host ownership and target application-data key lifecycle policy (ADR-017, PR #282).
+- [x] Specify Envelope v1 format and deterministic test vector.
+- [x] Implement Envelope v1 codec and strict parsing/authentication tests (PR #284).
+- [x] Define Host-to-workload key-provider contract and remove raw KEK from the AI Module provider boundary (PR #285).
+- [x] Establish the canonical Host package boundary for this narrow subsystem (PR #286).
+- [x] Implement Linux file-backed KEK storage with rotation and retained historical keys (PR #287).
+- [ ] Define and verify KEK backup, restore, loss recovery, and retirement procedures.
+- [ ] Decide whether the Linux file-keystore threat model is acceptable for the initial deployment or must be replaced by a stronger platform key-custody backend.
+- [ ] Add operational evidence for key rotation while old envelopes remain readable.
+
+**Exit criteria:** Host can durably retain and select KEKs under an explicitly accepted threat model, with tested recovery and retirement procedures.
+
+#### M2.3 — Durable Host ownership and credential lifecycle
+
+**Status: Implemented lifecycle foundation; production composition is intentionally deferred.**
+
+- [x] Add Host ownership ledger, authorization projection, revocation, and startup recovery coordinator (PR #300).
+- [x] Make AI Module payload deletion idempotent (PR #301).
+- [x] Add private Host-to-Module credential lifecycle control RPC (PR #302).
+- [x] Add Host mTLS lifecycle client and payload-deletion adapter (PR #303).
+- [x] Verify revoke/recovery ordering over real SQLite + mTLS lifecycle E2E, including restart recovery (PR #305).
+- [x] Resolve the pending-record / provisioning-wrap creation-order deadlock (ADR-018, PR #306).
+- [x] Verify payload existence before activation and define startup recovery of abandoned pending records (PR #307).
+- [x] Persist bounded provisioning attempts and invalidate them on expiry/recovery/revocation (PR #308).
+- [x] Scope initial DEK wrapping to one pending provisioning attempt and operation fingerprint (PR #309).
+- [ ] Add multi-process/multi-Host coordination or explicitly enforce and verify the single-owner deployment invariant.
+- [ ] Add durable audit persistence, lifecycle metrics, and operational recovery diagnostics without secret exposure.
+
+**Exit criteria:** Host lifecycle transitions remain correct across restart and failures, and the supported deployment topology has an enforced ownership/coordination model.
+
+#### M2.4 — AI Module Host key-service integration
+
+**Status: Implemented for Linux; other operating systems fail closed.**
+
+- [x] Implement Linux HostKeyProvider over authenticated Unix-domain IPC with peer UID/GID verification (PR #311).
+- [x] Wire Host-backed Envelope v1 credential storage into the AI Module runtime and prohibit implicit legacy-key fallback (PR #312).
+- [ ] Implement and verify equivalent authenticated Host key-provider transports for Windows and macOS, or explicitly scope initial support to Linux.
+- [ ] Verify startup readiness against actual Host key availability and decryptability of every persisted credential, not envelope structure alone.
+- [ ] Verify orderly shutdown, Host unavailability, and restart behavior in the composed runtime.
+
+**Exit criteria:** The Module uses Host-owned key authority for every supported deployment profile and fails closed when Host key operations are unavailable.
+
+#### M2.5 — Legacy credential ownership and migration
+
+**Status: Migration engine implemented; trusted adoption workflow and production migration remain open.**
+
+- [x] Implement resumable Envelope v1 migration with compare-and-swap updates and payload verification (PR #313).
+- [x] Audit legacy credential ownership evidence and reject unsafe automatic ownership inference (PR #314).
+- [x] Define Host-controlled administrative ownership attestation and approval boundaries (ADR-020, PR #315).
+- [ ] Implement the trusted operator inspection/approval backend and bind approval to a fresh, canonical inventory digest.
+- [ ] Define and test the adoption lifecycle that creates Host ownership records only after explicit approval and payload verification.
+- [ ] Define handling for shared legacy credential references and ambiguous/multiple workload ownership.
+- [ ] Add an operator-run migration workflow with backup/restore preflight, stop-writer requirements, resumability, and post-migration verification.
+- [ ] Prove normal Host-authorized Wrap/Unwrap works for every migrated credential before retiring the legacy key path.
+
+**Exit criteria:** Legacy credentials are adopted only through accountable, auditable approval; migration is resumable and recoverable without automatic ownership grants.
+
+#### M2.6 — Host-issued credential provisioning
+
+**Status: Implemented across Host and AI Module; production management boundary is not yet wired.**
+
+- [x] Issue canonical credential references from Host during provisioning (PR #316).
+- [x] Expose authenticated Host Begin/Activate provisioning RPCs and derive workload identity from the authenticated peer (PR #317).
+- [x] Verify Module payload presence and Envelope v1 structure over the private mTLS lifecycle channel before activation (PR #318).
+- [x] Add AI Module Host provisioning client and service: Begin → provisioning-scoped DEK wrap → create-only ciphertext persistence → Activate (PR #319).
+- [x] Ensure payload collision cannot overwrite an existing credential and activation is never requested before durable payload insertion (PR #319).
+- [ ] Wire the provisioning service into the actual credential-management boundary used by supported production composition; prohibit legacy local-reference creation in Host-backed production paths.
+- [ ] Add integration coverage from management request through Host issuance, encrypted persistence, activation, reference resolution, and provider execution.
+- [ ] Define reconciliation/query behavior when activation commits but the response is lost and the Module process exits before recording the result.
+- [ ] Verify the provisioning workflow across supported restart/crash points, including payload inserted before activation and uncertain activation outcomes.
+
+**Exit criteria:** Every production-created credential has a Host-issued reference and active Host ownership before it can be resolved for provider execution; uncertain outcomes are reconcilable after process restart.
+
+#### M2.7 — Configuration and credential management lifecycle
+
+**Status: Partially implemented at service layer; public management integration remains open.**
+
+- [x] Validate caller-supplied credential references before configuration persistence and compensate newly created credentials on failed configuration writes (PR #274).
+- [x] Enforce SQLite credential-reference integrity and concurrent create/delete behavior (PR #277).
+- [x] Implement scoped credential rotation using a new reference and compare-and-swap replacement (PR #278).
+- [x] Implement service-level configuration deletion with provider-cache invalidation before deletion (PR #279).
+- [ ] Provide an authenticated management API/RPC for configuration create/update/select/delete and credential create/rotate/delete; no public management RPC/UI currently exists.
+- [ ] Coordinate management operations across processes so cache invalidation and reference replacement cannot silently diverge.
+- [ ] Define credential deletion semantics for shared references and reject deletion while any configuration still references the credential.
+- [ ] Verify selected-configuration behavior after disablement, deletion, and invalid configuration state.
+
+**Exit criteria:** All management mutations use one authenticated service boundary and preserve referential integrity, active-selection semantics, and provider-cache correctness.
+
+#### M2.8 — Crash recovery, redaction, and acceptance evidence
+
+**Status: Partially implemented; operational gates remain open.**
+
+- [x] Add public gRPC AIError metadata sanitization and audit current production metadata producers (PR #280).
+- [ ] Reconcile orphan credentials if rotation crashes after creating the replacement but before reference replacement.
+- [ ] Invalidate/recreate cached provider clients after a crash that occurs after reference replacement.
+- [ ] Audit and sanitize application logs, panic/crash diagnostics, and support bundles; the PR #280 audit covered public gRPC error metadata only.
+- [ ] Add end-to-end tests for credential reference resolution and configuration lifecycle across Module restart.
+- [ ] Add fault-injection tests for each durable write / reference-swap / activation boundary.
+- [ ] Restrict in-memory stores to explicit test/development composition and verify production startup cannot select them accidentally.
+- [ ] Publish a support/evidence matrix separating implemented, unit-tested, integration-tested, restart-tested, and live-verified behavior.
+
+**Exit criteria:** Credential/configuration operations recover deterministically from supported crash windows, diagnostics do not disclose secrets, and production claims are backed by repeatable acceptance evidence.
+
+**M2 overall exit criteria:** All M2.1–M2.8 exit criteria are met for the explicitly supported deployment profile. M2 must not be marked complete merely because Host provisioning APIs or the Module provisioning service exist; production management integration, restart reconciliation, legacy migration/adoption, operational redaction, and cross-process behavior remain required.
 
 ### M3 — AI SDK contract and transport hardening
 
