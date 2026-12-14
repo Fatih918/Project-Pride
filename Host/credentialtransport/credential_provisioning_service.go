@@ -115,3 +115,37 @@ func mapCredentialProvisioningError(err error) error {
 	}
 }
 
+
+
+// RevokeCredential revokes only the credential tuple belonging to the
+// authenticated workload. Installation and workload identity are derived
+// exclusively from the authenticated local IPC principal.
+func (s *CredentialKeyServiceServer) RevokeCredential(
+	ctx context.Context,
+	req *cryptographypb.RevokeCredentialRequest,
+) (*cryptographypb.RevokeCredentialResponse, error) {
+	if req == nil || req.GetCredentialRef() == "" {
+		return nil, status.Error(codes.InvalidArgument, "credential revocation request is invalid")
+	}
+	if s == nil || s.lifecycle == nil {
+		return nil, status.Error(codes.Unavailable, "credential lifecycle service is unavailable")
+	}
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok || !validTransportPrincipal(principal) {
+		return nil, status.Error(codes.Unauthenticated, "Host workload authentication failed")
+	}
+	purpose, err := mapPurpose(req.GetPurpose())
+	if err != nil {
+		return nil, err
+	}
+	key := credentialledger.Key{
+		InstallationID: principal.InstallationID,
+		WorkloadID: principal.WorkloadID,
+		Purpose: purpose,
+		CredentialRef: req.GetCredentialRef(),
+	}
+	if err := s.lifecycle.Revoke(ctx, key); err != nil {
+		return nil, mapCredentialProvisioningError(err)
+	}
+	return &cryptographypb.RevokeCredentialResponse{}, nil
+}

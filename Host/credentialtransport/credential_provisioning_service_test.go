@@ -18,9 +18,14 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type provisioningTestDeleter struct{}
+type provisioningTestDeleter struct {
+	calls int
+	keys  []credentialledger.Key
+}
 
-func (provisioningTestDeleter) DeleteCredential(context.Context, credentialledger.Key) error {
+func (d *provisioningTestDeleter) DeleteCredential(_ context.Context, key credentialledger.Key) error {
+	d.calls++
+	d.keys = append(d.keys, key)
 	return nil
 }
 
@@ -43,6 +48,7 @@ type provisioningRPCFixture struct {
 	server *CredentialKeyServiceServer
 	ledger *credentialledger.SQLiteStore
 	verifier *provisioningTestVerifier
+	deleter *provisioningTestDeleter
 }
 
 func newProvisioningRPCFixture(t *testing.T) *provisioningRPCFixture {
@@ -59,7 +65,8 @@ func newProvisioningRPCFixture(t *testing.T) *provisioningRPCFixture {
 
 	authorizer := authorization.NewAuthorizer()
 	verifier := &provisioningTestVerifier{}
-	coordinator, err := credentiallifecycle.New(ledger, authorizer, provisioningTestDeleter{}, verifier)
+	deleter := &provisioningTestDeleter{}
+	coordinator, err := credentiallifecycle.New(ledger, authorizer, deleter, verifier)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +83,7 @@ func newProvisioningRPCFixture(t *testing.T) *provisioningRPCFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &provisioningRPCFixture{server: server, ledger: ledger, verifier: verifier}
+	return &provisioningRPCFixture{server: server, ledger: ledger, verifier: verifier, deleter: deleter}
 }
 
 func TestBeginCredentialProvisioningRPCUsesAuthenticatedWorkload(t *testing.T) {
@@ -185,5 +192,65 @@ func TestActivateCredentialProvisioningRPCRejectsWrongWorkloadAndHandle(t *testi
 	}
 	if _, err := f.server.ActivateCredentialProvisioning(testPrincipalContext(), request); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("wrong handle status = %v, want FailedPrecondition", status.Code(err))
+	}
+}
+
+
+func TestRevokeCredentialRPCWithdrawsOwnershipAndDeletesPayload(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		TtlSeconds: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := credentialledger.Key{
+		InstallationID: "installation-test",
+		WorkloadID: "ai-module",
+		Purpose: credentialkeys.PurposeAICredentialStorage,
+		CredentialRef: begin.GetCredentialRef(),
+	}
+	if _, err := f.server.RevokeCredential(testPrincipalContext(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: begin.GetCredentialRef(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := f.ledger.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateRevoked {
+		t.Fatalf("ownership state = %q, want revoked", record.State)
+	}
+	if f.deleter.calls != 1 || len(f.deleter.keys) != 1 || f.deleter.keys[0] != key {
+		t.Fatalf("payload deletion calls/keys = %d/%+v, want one deletion for %+v", f.deleter.calls, f.deleter.keys, key)
+	}
+	// Repeated revoke is safe and does not resurrect ownership.
+	if _, err := f.server.RevokeCredential(testPrincipalContext(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: begin.GetCredentialRef(),
+	}); err != nil {
+		t.Fatalf("idempotent revoke failed: %v", err)
+	}
+	if f.deleter.calls != 1 {
+		t.Fatalf("idempotent revoke repeated payload deletion %d times", f.deleter.calls)
+	}
+}
+
+func TestRevokeCredentialRPCRequiresAuthenticatedOwner(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	if _, err := f.server.RevokeCredential(context.Background(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: "cred_not_owned",
+	}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unauthenticated revoke status = %v, want Unauthenticated", status.Code(err))
+	}
+	if _, err := f.server.RevokeCredential(testPrincipalContext(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: "cred_not_owned",
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("unknown credential status = %v, want NotFound", status.Code(err))
 	}
 }

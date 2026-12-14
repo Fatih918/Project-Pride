@@ -28,6 +28,8 @@ type fakeCredentialKeyRPC struct {
 	beginResponse *cryptographypb.BeginCredentialProvisioningResponse
 	activateRequest *cryptographypb.ActivateCredentialProvisioningRequest
 	activateResponse *cryptographypb.ActivateCredentialProvisioningResponse
+	revokeRequest *cryptographypb.RevokeCredentialRequest
+	revokeResponse *cryptographypb.RevokeCredentialResponse
 	err error
 }
 
@@ -38,6 +40,10 @@ func (f *fakeCredentialKeyRPC) BeginCredentialProvisioning(_ context.Context, re
 func (f *fakeCredentialKeyRPC) ActivateCredentialProvisioning(_ context.Context, req *cryptographypb.ActivateCredentialProvisioningRequest, _ ...grpc.CallOption) (*cryptographypb.ActivateCredentialProvisioningResponse, error) {
 	f.activateRequest = req
 	return f.activateResponse, f.err
+}
+func (f *fakeCredentialKeyRPC) RevokeCredential(_ context.Context, req *cryptographypb.RevokeCredentialRequest, _ ...grpc.CallOption) (*cryptographypb.RevokeCredentialResponse, error) {
+	f.revokeRequest = req
+	return f.revokeResponse, f.err
 }
 func (f *fakeCredentialKeyRPC) WrapCredentialDEK(_ context.Context, req *cryptographypb.WrapCredentialDEKRequest, _ ...grpc.CallOption) (*cryptographypb.WrapCredentialDEKResponse, error) {
 	f.wrapRequest = req
@@ -249,5 +255,18 @@ func TestVerifyHostPeerCredentialsRejectsUnexpectedServerIdentity(t *testing.T) 
 	})
 	if !errors.Is(err, ErrCredentialKeyPeerAuthentication) {
 		t.Fatalf("unexpected server identity error = %v", err)
+	}
+}
+
+
+func TestHostKeyProviderRevokesHostOwnedCredential(t *testing.T) {
+	fake := &fakeCredentialKeyRPC{revokeResponse: &cryptographypb.RevokeCredentialResponse{}}
+	provider := &HostKeyProvider{client: fake}
+	if err := provider.RevokeCredential(context.Background(), "cred_host_issued"); err != nil {
+		t.Fatal(err)
+	}
+	if fake.revokeRequest.GetCredentialRef() != "cred_host_issued" ||
+		fake.revokeRequest.GetPurpose() != cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE {
+		t.Fatalf("unexpected revoke request: %+v", fake.revokeRequest)
 	}
 }
