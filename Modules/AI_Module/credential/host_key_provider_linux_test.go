@@ -24,9 +24,21 @@ type fakeCredentialKeyRPC struct {
 	wrapResponse *cryptographypb.WrapCredentialDEKResponse
 	unwrapResponse *cryptographypb.UnwrapCredentialDEKResponse
 	provisioningResponse *cryptographypb.WrapProvisioningCredentialDEKResponse
+	beginRequest *cryptographypb.BeginCredentialProvisioningRequest
+	beginResponse *cryptographypb.BeginCredentialProvisioningResponse
+	activateRequest *cryptographypb.ActivateCredentialProvisioningRequest
+	activateResponse *cryptographypb.ActivateCredentialProvisioningResponse
 	err error
 }
 
+func (f *fakeCredentialKeyRPC) BeginCredentialProvisioning(_ context.Context, req *cryptographypb.BeginCredentialProvisioningRequest, _ ...grpc.CallOption) (*cryptographypb.BeginCredentialProvisioningResponse, error) {
+	f.beginRequest = req
+	return f.beginResponse, f.err
+}
+func (f *fakeCredentialKeyRPC) ActivateCredentialProvisioning(_ context.Context, req *cryptographypb.ActivateCredentialProvisioningRequest, _ ...grpc.CallOption) (*cryptographypb.ActivateCredentialProvisioningResponse, error) {
+	f.activateRequest = req
+	return f.activateResponse, f.err
+}
 func (f *fakeCredentialKeyRPC) WrapCredentialDEK(_ context.Context, req *cryptographypb.WrapCredentialDEKRequest, _ ...grpc.CallOption) (*cryptographypb.WrapCredentialDEKResponse, error) {
 	f.wrapRequest = req
 	return f.wrapResponse, f.err
@@ -38,6 +50,45 @@ func (f *fakeCredentialKeyRPC) UnwrapCredentialDEK(_ context.Context, req *crypt
 func (f *fakeCredentialKeyRPC) WrapProvisioningCredentialDEK(_ context.Context, req *cryptographypb.WrapProvisioningCredentialDEKRequest, _ ...grpc.CallOption) (*cryptographypb.WrapProvisioningCredentialDEKResponse, error) {
 	f.provisioningRequest = req
 	return f.provisioningResponse, f.err
+}
+
+func TestHostKeyProviderBeginsAndActivatesHostIssuedCredential(t *testing.T) {
+	expires := time.Now().Add(5 * time.Minute)
+	fake := &fakeCredentialKeyRPC{
+		beginResponse: &cryptographypb.BeginCredentialProvisioningResponse{
+			CredentialRef: "cred_host_issued",
+			ProvisioningHandle: "one-time-handle",
+			ExpiresAtUnixMs: expires.UnixMilli(),
+		},
+		activateResponse: &cryptographypb.ActivateCredentialProvisioningResponse{},
+	}
+	provider := &HostKeyProvider{client: fake}
+	session, err := provider.BeginCredentialProvisioning(context.Background(), 5*time.Minute)
+	if err != nil { t.Fatal(err) }
+	if session.CredentialRef != "cred_host_issued" || session.Handle != "one-time-handle" || !session.ExpiresAt.Equal(time.UnixMilli(expires.UnixMilli()).UTC()) {
+		t.Fatalf("unexpected provisioning session: %#v", session)
+	}
+	if fake.beginRequest.GetPurpose() != cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE || fake.beginRequest.GetTtlSeconds() != 300 {
+		t.Fatalf("unexpected Begin request: %#v", fake.beginRequest)
+	}
+	if err := provider.ActivateCredentialProvisioning(context.Background(), session.CredentialRef, session.Handle); err != nil {
+		t.Fatal(err)
+	}
+	if fake.activateRequest.GetCredentialRef() != session.CredentialRef || fake.activateRequest.GetProvisioningHandle() != session.Handle {
+		t.Fatalf("activation did not reuse Host-issued session: %#v", fake.activateRequest)
+	}
+}
+
+func TestHostKeyProviderRejectsMalformedProvisioningSession(t *testing.T) {
+	fake := &fakeCredentialKeyRPC{beginResponse: &cryptographypb.BeginCredentialProvisioningResponse{
+		CredentialRef: "cred_host_issued",
+		ProvisioningHandle: "handle",
+		ExpiresAtUnixMs: time.Now().Add(-time.Minute).UnixMilli(),
+	}}
+	provider := &HostKeyProvider{client: fake}
+	if _, err := provider.BeginCredentialProvisioning(context.Background(), time.Minute); !errors.Is(err, ErrInvalidCredentialProvisioningSession) {
+		t.Fatalf("error = %v", err)
+	}
 }
 
 func TestHostKeyProviderWrapDEKUsesCanonicalContract(t *testing.T) {
@@ -125,6 +176,17 @@ type localHostKeyRPCServer struct {
 	cryptographypb.UnimplementedCredentialKeyServiceServer
 }
 
+func (localHostKeyRPCServer) BeginCredentialProvisioning(_ context.Context, req *cryptographypb.BeginCredentialProvisioningRequest) (*cryptographypb.BeginCredentialProvisioningResponse, error) {
+	return &cryptographypb.BeginCredentialProvisioningResponse{
+		CredentialRef: "cred_local_host",
+		ProvisioningHandle: "local-handle",
+		ExpiresAtUnixMs: time.Now().Add(time.Minute).UnixMilli(),
+	}, nil
+}
+func (localHostKeyRPCServer) ActivateCredentialProvisioning(_ context.Context, req *cryptographypb.ActivateCredentialProvisioningRequest) (*cryptographypb.ActivateCredentialProvisioningResponse, error) {
+	if req.GetCredentialRef() == "" || req.GetProvisioningHandle() == "" { return nil, status.Error(codes.InvalidArgument, "missing activation identity") }
+	return &cryptographypb.ActivateCredentialProvisioningResponse{}, nil
+}
 func (localHostKeyRPCServer) WrapCredentialDEK(_ context.Context, req *cryptographypb.WrapCredentialDEKRequest) (*cryptographypb.WrapCredentialDEKResponse, error) {
 	if len(req.GetDek()) != 32 { return nil, status.Error(codes.InvalidArgument, "bad DEK") }
 	return &cryptographypb.WrapCredentialDEKResponse{
