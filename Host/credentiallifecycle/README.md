@@ -68,13 +68,36 @@ PayloadDeleter.DeleteCredential must be idempotent. A crash can occur after
 payload deletion but before the final ledger transition; recovery will retry
 the deletion before marking the record revoked.
 
+## Host-issued credential references
+
+`BeginCredentialProvisioning` generates a fresh 128-bit random credential
+reference inside Host, then creates the pending ownership record and bounded
+provisioning attempt before returning the reference and handle to its trusted
+caller. Reference collisions are retried a bounded number of times; storage,
+validation, and entropy-source failures are returned without falling back to
+caller-supplied references.
+
+The lower-level `BeginProvisioning` method remains available for internal
+coordinator tests and trusted composition code that already has a canonical
+ownership key. New provisioning entry points must use
+`BeginCredentialProvisioning` so the AI Module cannot choose the reference
+that becomes the Host ownership identity.
+
 ## Explicit limitations
 
-This is still a Host-internal foundation, not a production provisioning RPC.
-It does not yet implement the dedicated provisioning-only DEK wrap operation,
-a durable request-fingerprint/idempotency journal for wrap replay, Host-side
-credential-reference generation, or production Host process composition.
-The next integration step must execute attempt validation and the initial DEK
-wrap as one coordinator-serialized operation; a validate-then-wrap sequence
-outside the coordinator is not safe. The Host must supply trusted Module
-verifier/deleter adapters before enabling credential lifecycle operations.
+This remains a Host-internal foundation, not a complete production
+provisioning workflow or Host process composition. Provisioning-scoped DEK
+wrapping and its durable operation-ID/request-fingerprint claim are
+implemented separately in `credentialkeys` and
+`ExecuteProvisioningWrap`. The claim prevents a different request from
+reusing an operation identity, but an identical retry re-executes wrapping
+and can produce a fresh nonce/ciphertext; it is not byte-identical response
+replay.
+
+The remaining integration work is to expose a trusted Host provisioning
+boundary, connect the AI Module's encrypted payload creation to the
+Host-issued reference and provisioning handle, verify the durable payload
+through the authenticated Module control plane, and activate ownership only
+after verification. The Host must supply trusted Module verifier/deleter
+adapters before enabling credential lifecycle operations. A validate-then-wrap
+sequence outside the coordinator is not safe.
