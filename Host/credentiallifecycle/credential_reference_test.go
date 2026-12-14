@@ -50,11 +50,15 @@ func TestBeginCredentialProvisioningIssuesHostReference(t *testing.T) {
 
 func TestBeginCredentialProvisioningGeneratesDistinctReferences(t *testing.T) {
 	f := newFixture(t)
-	first, err := f.coordinator.BeginCredentialProvisioning(context.Background(), f.key.InstallationID, f.key.WorkloadID, f.key.Purpose, time.Minute)
+	first, err := f.coordinator.BeginCredentialProvisioning(
+		context.Background(), f.key.InstallationID, f.key.WorkloadID, f.key.Purpose, time.Minute,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.coordinator.BeginCredentialProvisioning(context.Background(), f.key.InstallationID, f.key.WorkloadID, f.key.Purpose, time.Minute)
+	second, err := f.coordinator.BeginCredentialProvisioning(
+		context.Background(), f.key.InstallationID, f.key.WorkloadID, f.key.Purpose, time.Minute,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,12 +70,12 @@ func TestBeginCredentialProvisioningGeneratesDistinctReferences(t *testing.T) {
 func TestBeginCredentialProvisioningRejectsInvalidInputs(t *testing.T) {
 	f := newFixture(t)
 	tests := []struct {
-		name string
-		ctx context.Context
+		name           string
+		ctx            context.Context
 		installationID string
-		workloadID string
-		purpose uint32
-		ttl time.Duration
+		workloadID     string
+		purpose        uint32
+		ttl            time.Duration
 	}{
 		{name: "nil context", installationID: "installation-1", workloadID: "ai-module", purpose: f.key.Purpose, ttl: time.Minute},
 		{name: "empty installation", ctx: context.Background(), workloadID: "ai-module", purpose: f.key.Purpose, ttl: time.Minute},
