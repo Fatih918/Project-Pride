@@ -1,6 +1,7 @@
 package credential
 
 import (
+	cryptographypb "pride-ai-module/pride/cryptography/v1"
 	"bytes"
 	"context"
 	"errors"
@@ -99,4 +100,47 @@ func TestCredentialProvisioningServiceRejectsInvalidHostSession(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 	if payload.calls != 0 || host.activateCalls != 0 { t.Fatal("invalid Host session reached payload storage or activation") }
+}
+
+func TestCredentialProvisioningServiceEndToEndWithHostKeyProviderAndEncryptedStore(t *testing.T) {
+	expires := time.Now().Add(5 * time.Minute)
+	rpc := &fakeCredentialKeyRPC{
+		beginResponse: &cryptographypb.BeginCredentialProvisioningResponse{
+			CredentialRef: "cred_host_e2e",
+			ProvisioningHandle: "host-issued-handle",
+			ExpiresAtUnixMs: expires.UnixMilli(),
+		},
+		provisioningResponse: &cryptographypb.WrapProvisioningCredentialDEKResponse{
+			KeyId: "host-key-1",
+			WrappingNonce: bytes.Repeat([]byte{0x11}, credentialEnvelopeV1NonceSize),
+			WrappedDek: bytes.Repeat([]byte{0x22}, credentialEnvelopeV1WrappedDEKSize),
+		},
+		activateResponse: &cryptographypb.ActivateCredentialProvisioningResponse{},
+	}
+	host := &HostKeyProvider{client: rpc}
+	encryptor, err := NewEnvelopeV1Encryptor(host)
+	if err != nil { t.Fatal(err) }
+	raw := NewMemoryStore()
+	encrypted := NewEnvelopeEncryptedStore(raw, encryptor)
+	service, err := NewCredentialProvisioningService(host, encrypted, 5*time.Minute)
+	if err != nil { t.Fatal(err) }
+	service.random = bytes.NewReader(bytes.Repeat([]byte{0x33}, credentialEnvelopeV1DEKSize))
+
+	ref, err := service.Create(context.Background(), []byte("provider-secret"))
+	if err != nil { t.Fatal(err) }
+	if ref != "cred_host_e2e" { t.Fatalf("reference = %q", ref) }
+	if rpc.beginRequest == nil || rpc.provisioningRequest == nil || rpc.activateRequest == nil {
+		t.Fatal("provisioning did not call Begin, WrapProvisioning, and Activate")
+	}
+	if rpc.provisioningRequest.GetCredentialRef() != ref || rpc.provisioningRequest.GetProvisioningHandle() != "host-issued-handle" {
+		t.Fatalf("provisioning wrap did not use Host-issued identity: %#v", rpc.provisioningRequest)
+	}
+	stored, err := raw.Get(context.Background(), ref)
+	if err != nil { t.Fatal(err) }
+	parsed, err := ParseCredentialEnvelopeV1(stored.Value)
+	if err != nil { t.Fatal(err) }
+	if parsed.KeyID != "host-key-1" { t.Fatalf("stored key ID = %q", parsed.KeyID) }
+	if rpc.activateRequest.GetCredentialRef() != ref || rpc.activateRequest.GetProvisioningHandle() != "host-issued-handle" {
+		t.Fatal("activation did not use the same Host-issued reference and handle")
+	}
 }
