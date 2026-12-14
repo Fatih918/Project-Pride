@@ -23,6 +23,11 @@ The local `CredentialKeyService` exposes normal wrapping and unwrapping plus a n
   pending ownership attempt identified by its one-time provisioning handle and
   stable operation ID. This operation does not grant normal credential access
   and has no corresponding provisioning unwrap operation.
+- `RevokeCredential`: Host derives the caller's installation and workload from
+  authenticated local peer identity, then revokes only the exact matching
+  ownership tuple. Host durably withdraws authorization before asking the
+  Module adapter to delete the encrypted payload. Repeated requests are safe;
+  a failed deletion remains recoverable through the lifecycle coordinator.
 
 The DEK necessarily crosses the authenticated local IPC boundary because the
 AI Module performs payload AEAD. It is short-lived, never persisted in
@@ -159,3 +164,23 @@ The client clears its transient mutable DEK copies and clears the mutable unwrap
 HostKeyProvider configuration requires both ExpectedHostUID and ExpectedHostGID. Before any RPC is sent, the Linux client checks the connected socket peer with SO_PEERCRED and rejects a mismatched Host process identity. The expected UID/GID must come from trusted Host deployment configuration; they must not be learned from the socket itself.
 
 EncryptCredentialForProvisioning accepts a caller-owned 32-byte DEK. The caller must generate it with a CSPRNG, retain it only in mutable memory if retrying an uncertain operation, reuse the same DEK/handle/operation ID for that retry, and clear its original buffer when the operation is resolved. The method clears its internal copy. This is necessary because the Host ledger binds an operation ID to the fingerprint of the original DEK, while the Host currently re-executes an identical wrap retry with a fresh wrapping nonce rather than replaying a stored response.
+
+
+## 7. Credential revocation
+
+The AI Module may request revocation for a Host-issued credential reference
+using `RevokeCredential`. The request contains only the purpose and credential
+reference. It MUST NOT contain installation, workload, registration, or
+operator identity fields.
+
+Host constructs the ledger key from the authenticated local peer principal and
+the request's purpose/reference. A reference owned by another workload is
+indistinguishable from an unknown reference and MUST NOT be revoked. The
+lifecycle coordinator persists the revoking state, withdraws the complete
+authorization snapshot, deletes the Module-owned payload, and finalizes the
+revoked state. If deletion or finalization fails, the durable revoking record
+is retried by normal reconciliation. A repeated request for an already
+revoked reference is idempotent.
+
+This RPC is a workload-scoped lifecycle operation, not an administrative
+ownership-adoption or arbitrary credential-management API.
