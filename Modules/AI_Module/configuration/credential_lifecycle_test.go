@@ -210,3 +210,32 @@ func TestConfigurationCreateReportsHostRevocationFailure(t *testing.T) {
 		t.Fatalf("Create error = %v, want persistence and revocation errors", err)
 	}
 }
+
+
+func TestConfigurationCreateStoresHostIssuedCredentialReference(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	provisioner := &configurationProvisionerStub{ref: "cred_host_issued"}
+	service := NewConfigurationServiceWithProvisioner(store, nil, provisioner)
+
+	created, err := service.Create(ctx, CreateConfigurationRequest{
+		Name: "host-backed", Type: "remote", ImplementationRef: "test.provider",
+		Secret: []byte("provider-secret"),
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if created.CredentialRef != "cred_host_issued" {
+		t.Fatalf("credential ref = %q, want Host-issued ref", created.CredentialRef)
+	}
+	stored, err := store.GetByRef(ctx, created.Ref)
+	if err != nil {
+		t.Fatalf("GetByRef: %v", err)
+	}
+	if stored.CredentialRef != "cred_host_issued" {
+		t.Fatalf("persisted credential ref = %q, want Host-issued ref", stored.CredentialRef)
+	}
+	if provisioner.revokeCalls != 0 {
+		t.Fatalf("successful provisioning unexpectedly revoked %d times", provisioner.revokeCalls)
+	}
+}
