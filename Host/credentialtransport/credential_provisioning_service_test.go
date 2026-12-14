@@ -18,9 +18,14 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type provisioningTestDeleter struct{}
+type provisioningTestDeleter struct {
+	calls int
+	keys  []credentialledger.Key
+}
 
-func (provisioningTestDeleter) DeleteCredential(context.Context, credentialledger.Key) error {
+func (d *provisioningTestDeleter) DeleteCredential(_ context.Context, key credentialledger.Key) error {
+	d.calls++
+	d.keys = append(d.keys, key)
 	return nil
 }
 
@@ -43,6 +48,7 @@ type provisioningRPCFixture struct {
 	server *CredentialKeyServiceServer
 	ledger *credentialledger.SQLiteStore
 	verifier *provisioningTestVerifier
+	deleter *provisioningTestDeleter
 }
 
 func newProvisioningRPCFixture(t *testing.T) *provisioningRPCFixture {
@@ -59,7 +65,8 @@ func newProvisioningRPCFixture(t *testing.T) *provisioningRPCFixture {
 
 	authorizer := authorization.NewAuthorizer()
 	verifier := &provisioningTestVerifier{}
-	coordinator, err := credentiallifecycle.New(ledger, authorizer, provisioningTestDeleter{}, verifier)
+	deleter := &provisioningTestDeleter{}
+	coordinator, err := credentiallifecycle.New(ledger, authorizer, deleter, verifier)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +83,7 @@ func newProvisioningRPCFixture(t *testing.T) *provisioningRPCFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &provisioningRPCFixture{server: server, ledger: ledger, verifier: verifier}
+	return &provisioningRPCFixture{server: server, ledger: ledger, verifier: verifier, deleter: deleter}
 }
 
 func TestBeginCredentialProvisioningRPCUsesAuthenticatedWorkload(t *testing.T) {
@@ -217,12 +224,18 @@ func TestRevokeCredentialRPCWithdrawsOwnershipAndDeletesPayload(t *testing.T) {
 	if record.State != credentialledger.StateRevoked {
 		t.Fatalf("ownership state = %q, want revoked", record.State)
 	}
+	if f.deleter.calls != 1 || len(f.deleter.keys) != 1 || f.deleter.keys[0] != key {
+		t.Fatalf("payload deletion calls/keys = %d/%+v, want one deletion for %+v", f.deleter.calls, f.deleter.keys, key)
+	}
 	// Repeated revoke is safe and does not resurrect ownership.
 	if _, err := f.server.RevokeCredential(testPrincipalContext(), &cryptographypb.RevokeCredentialRequest{
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		CredentialRef: begin.GetCredentialRef(),
 	}); err != nil {
 		t.Fatalf("idempotent revoke failed: %v", err)
+	}
+	if f.deleter.calls != 1 {
+		t.Fatalf("idempotent revoke repeated payload deletion %d times", f.deleter.calls)
 	}
 }
 
