@@ -25,14 +25,14 @@ attempt expires, and Host reconciliation/startup recovery aborts it and
 idempotently deletes any payload that was stored. The Module does not grant
 itself ownership or fall back to normal DEK wrapping.
 
-An activation transport failure is an uncertain outcome: Host may have
-committed activation before the response was lost. The method returns the
-Host-issued reference together with an error so the caller can distinguish
-this from a successful creation. The caller MUST treat the reference as
-unusable until activation is confirmed. Host activation is idempotent for an
-already-active record, so an in-process caller retaining the same reference
-and handle can retry the activation RPC. The one-time handle and DEK are
-never persisted by the Module.
+Activation may have committed at Host even if the RPC response is lost. Since
+Host activation is idempotent for an already-active record, the Module makes
+one immediate retry using the same reference and handle while the caller
+context remains usable. If both attempts fail, the method returns the
+Host-issued reference together with an error; the caller MUST treat the
+reference as unusable until activation is confirmed by a higher-level
+reconciliation path. The Module does not persist the one-time handle or DEK.
+An interrupted pending attempt is handled by Host recovery.
 
 The provisioning wrap protocol binds a stable operation ID and request
 fingerprint, but does not replay byte-identical wrapped responses. This flow
