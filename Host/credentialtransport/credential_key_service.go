@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"pride-host/credentialkeys"
+	"pride-host/credentiallifecycle"
 	"pride-host/credentialledger"
 	cryptographypb "pride-host/credentialtransport/gen/pride/cryptography/v1"
 
@@ -19,6 +20,7 @@ type CredentialKeyServiceServer struct {
 	cryptographypb.UnimplementedCredentialKeyServiceServer
 	service *credentialkeys.Service
 	provisioning *credentialkeys.ProvisioningService
+	lifecycle *credentiallifecycle.Coordinator
 }
 
 func NewCredentialKeyServiceServer(service *credentialkeys.Service, provisioning ...*credentialkeys.ProvisioningService) (*CredentialKeyServiceServer, error) {
@@ -36,6 +38,27 @@ func NewCredentialKeyServiceServer(service *credentialkeys.Service, provisioning
 		server.provisioning = provisioning[0]
 	}
 	return server, nil
+}
+
+
+ 
+// NewCredentialKeyServiceServerWithLifecycle constructs the private credential
+// key RPC adapter with the Host-owned provisioning coordinator. The ordinary
+// constructor remains available for deployments/tests that expose only key
+// operations; provisioning RPCs fail closed unless this constructor is used.
+func NewCredentialKeyServiceServerWithLifecycle(
+	service *credentialkeys.Service,
+	provisioning *credentialkeys.ProvisioningService,
+	lifecycle *credentiallifecycle.Coordinator,
+) (*CredentialKeyServiceServer, error) {
+	if service == nil || provisioning == nil || lifecycle == nil {
+		return nil, errors.New("credential key, provisioning, and lifecycle services are required")
+	}
+	return &CredentialKeyServiceServer{
+		service: service,
+		provisioning: provisioning,
+		lifecycle: lifecycle,
+	}, nil
 }
 
 func (s *CredentialKeyServiceServer) WrapProvisioningCredentialDEK(ctx context.Context, req *cryptographypb.WrapProvisioningCredentialDEKRequest) (*cryptographypb.WrapProvisioningCredentialDEKResponse, error) {
