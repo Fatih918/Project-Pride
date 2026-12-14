@@ -36,9 +36,12 @@ Configuration management treats a returned reference plus an error as a
 partially completed Host-owned operation and requests Host revocation. If
 configuration persistence fails after provisioning succeeds, it also requests
 Host revocation rather than deleting the payload directly. Host revocation
-withdraws authorization before deleting the Module payload; a failed cleanup
-is surfaced alongside the original operation error and remains recoverable by
-Host lifecycle reconciliation. The Module does not persist the one-time
+withdraws authorization before deleting the Module payload. If Host has
+durably entered the revoking state but payload deletion fails, that cleanup
+remains recoverable by Host lifecycle reconciliation. If the revoke RPC itself
+has an uncertain transport outcome, the Module surfaces that uncertainty
+alongside the original operation error; a durable Module-side retry journal is
+not part of this milestone and remains a crash-recovery acceptance gap. The Module does not persist the one-time
 handle or DEK. An interrupted pending attempt is handled by Host recovery.
 
 The provisioning wrap protocol binds a stable operation ID and request
