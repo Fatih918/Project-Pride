@@ -3,9 +3,9 @@ package credential
 import "context"
 
 type EncryptedStore struct {
-	storage              Store
-	encryptor            Encryptor
-	credentialEncryptor  CredentialBoundEncryptor
+	storage             Store
+	encryptor           Encryptor
+	credentialEncryptor CredentialBoundEncryptor
 }
 
 func NewEncryptedStore(
@@ -74,6 +74,33 @@ func (s *EncryptedStore) Set(
 		Ref:   credential.Ref,
 		Value: ciphertext,
 	})
+}
+
+// VerifyPayload checks durable storage and the public structure of an Envelope
+// v1 record without unwrapping its DEK. This is safe before Host activates the
+// ownership grant: verification proves presence and parseability, not secret
+// authenticity or historical ownership.
+func (s *EncryptedStore) VerifyPayload(ctx context.Context, ref string) error {
+	if ctx == nil {
+		return ErrInvalidCredentialEnvelope
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s == nil || s.storage == nil || s.credentialEncryptor == nil {
+		return ErrUnsupportedCredentialEnvelope
+	}
+	if err := validateCredentialRef(ref); err != nil {
+		return err
+	}
+	stored, err := s.storage.Get(ctx, ref)
+	if err != nil {
+		return err
+	}
+	if _, err := ParseCredentialEnvelopeV1(stored.Value); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *EncryptedStore) Delete(
