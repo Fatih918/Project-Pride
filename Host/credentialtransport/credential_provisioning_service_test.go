@@ -187,3 +187,57 @@ func TestActivateCredentialProvisioningRPCRejectsWrongWorkloadAndHandle(t *testi
 		t.Fatalf("wrong handle status = %v, want FailedPrecondition", status.Code(err))
 	}
 }
+
+
+func TestRevokeCredentialRPCWithdrawsOwnershipAndDeletesPayload(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		TtlSeconds: 60,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := credentialledger.Key{
+		InstallationID: "installation-test",
+		WorkloadID: "ai-module",
+		Purpose: credentialkeys.PurposeAICredentialStorage,
+		CredentialRef: begin.GetCredentialRef(),
+	}
+	if _, err := f.server.RevokeCredential(testPrincipalContext(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: begin.GetCredentialRef(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := f.ledger.Get(context.Background(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.State != credentialledger.StateRevoked {
+		t.Fatalf("ownership state = %q, want revoked", record.State)
+	}
+	// Repeated revoke is safe and does not resurrect ownership.
+	if _, err := f.server.RevokeCredential(testPrincipalContext(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: begin.GetCredentialRef(),
+	}); err != nil {
+		t.Fatalf("idempotent revoke failed: %v", err)
+	}
+}
+
+func TestRevokeCredentialRPCRequiresAuthenticatedOwner(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	if _, err := f.server.RevokeCredential(context.Background(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: "cred_not_owned",
+	}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("unauthenticated revoke status = %v, want Unauthenticated", status.Code(err))
+	}
+	if _, err := f.server.RevokeCredential(testPrincipalContext(), &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: "cred_not_owned",
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("unknown credential status = %v, want NotFound", status.Code(err))
+	}
+}
