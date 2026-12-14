@@ -13,6 +13,7 @@ type provisioningHostStub struct {
 	session CredentialProvisioningSession
 	beginErr error
 	activateErr error
+	activateErrors []error
 	beginCalls int
 	activateCalls int
 	activatedRef string
@@ -28,6 +29,11 @@ func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, tt
 func (h *provisioningHostStub) ActivateCredentialProvisioning(_ context.Context, ref, handle string) error {
 	h.activateCalls++
 	h.activatedRef, h.activatedHandle = ref, handle
+	if len(h.activateErrors) > 0 {
+		err := h.activateErrors[0]
+		h.activateErrors = h.activateErrors[1:]
+		return err
+	}
 	return h.activateErr
 }
 
@@ -78,6 +84,22 @@ func TestCredentialProvisioningServiceDoesNotActivateAfterStoreFailure(t *testin
 	_, err := service.Create(context.Background(), []byte("secret"))
 	if !errors.Is(err, storeErr) { t.Fatalf("error = %v", err) }
 	if host.activateCalls != 0 { t.Fatal("Host activated credential without a durable payload") }
+}
+
+func TestCredentialProvisioningServiceRetriesUncertainActivationOnce(t *testing.T) {
+	host := &provisioningHostStub{
+		session: CredentialProvisioningSession{
+			CredentialRef: "cred_host_retry", Handle: "retry-handle", ExpiresAt: time.Now().Add(time.Minute),
+		},
+		activateErrors: []error{errors.New("response lost after Host commit"), nil},
+	}
+	payload := &provisioningPayloadStub{}
+	service, _ := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
+	ref, err := service.Create(context.Background(), []byte("secret"))
+	if err != nil { t.Fatal(err) }
+	if ref != "cred_host_retry" || host.activateCalls != 2 {
+		t.Fatalf("ref/calls = %q/%d", ref, host.activateCalls)
+	}
 }
 
 func TestCredentialProvisioningServiceReportsUncertainActivationReference(t *testing.T) {
