@@ -1,0 +1,52 @@
+# Host-owned AI credential provisioning
+
+The production Host-backed credential creation path is
+`credential.CredentialProvisioningService`. It must be composed with the
+HostKeyProvider and an Envelope v1 `EncryptedStore`. It follows this order:
+
+1. Call Host `BeginCredentialProvisioning`; accept only the Host-issued
+   credential reference, one-time handle, and future expiry.
+2. Generate one transient 32-byte DEK and a stable operation ID for this
+   attempt.
+3. Call the Host-only provisioning wrap operation and encrypt the provider
+   secret into Envelope v1.
+4. Persist the ciphertext using the backing store's atomic create-only
+   operation. A reference collision is an error; existing data is never
+   overwritten.
+5. Call Host `ActivateCredentialProvisioning`. Host verifies the exact
+   persisted Module payload over the private mTLS lifecycle connection before
+   publishing the active ownership grant.
+6. Clear the transient DEK before returning.
+
+## Failure and recovery semantics
+
+A failure after Begin leaves a pending Host record. The bounded provisioning
+attempt expires, and Host reconciliation/startup recovery aborts it and
+idempotently deletes any payload that was stored. The Module does not grant
+itself ownership or fall back to normal DEK wrapping.
+
+An activation transport failure is an uncertain outcome: Host may have
+committed activation before the response was lost. The method returns the
+Host-issued reference together with an error so the caller can distinguish
+this from a successful creation. The caller MUST treat the reference as
+unusable until activation is confirmed. Host activation is idempotent for an
+already-active record, so an in-process caller retaining the same reference
+and handle can retry the activation RPC. The one-time handle and DEK are
+never persisted by the Module.
+
+The provisioning wrap protocol binds a stable operation ID and request
+fingerprint, but does not replay byte-identical wrapped responses. This flow
+does not retry a wrap automatically. If a future transport retry is added,
+the caller must reuse the same DEK, handle, and operation ID for the exact
+same request. A restart loses the transient DEK and therefore requires Host
+pending-attempt recovery rather than reconstruction of the interrupted
+operation.
+
+## API boundary
+
+The older `credential.Service.Create` helper remains for compatibility with
+legacy/test compositions and locally managed stores. It generates a Module
+reference and MUST NOT be used by a Host-backed production composition. New
+Host-backed compositions must use `CredentialProvisioningService`. This PR
+adds the service boundary but does not create or modify the executable Host or
+AI Module composition root.
