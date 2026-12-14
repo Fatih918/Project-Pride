@@ -62,7 +62,11 @@ func TestEncryptedStoreVerifyPayloadRejectsMissingAndMalformedRecords(t *testing
 }
 
 func TestEncryptedStoreVerifyPayloadFailsClosedForLegacyEncryptor(t *testing.T) {
-	store := NewEncryptedStore(NewMemoryStore(), testEncryptor{})
+	encryptor, err := NewAESGCMEncryptor(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewEncryptedStore(NewMemoryStore(), encryptor)
 	if err := store.VerifyPayload(context.Background(), "cred_legacy"); !errors.Is(err, ErrUnsupportedCredentialEnvelope) {
 		t.Fatalf("legacy verification error = %v, want ErrUnsupportedCredentialEnvelope", err)
 	}
