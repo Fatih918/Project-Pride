@@ -141,3 +141,72 @@ func TestConfigurationCreateReportsCredentialRollbackFailure(t *testing.T) {
 		t.Fatalf("Create() error = %v, want rollback error", err)
 	}
 }
+
+
+type configurationProvisionerStub struct {
+	ref string
+	createErr error
+	revokeErr error
+	createCalls int
+	revokeCalls int
+	revokedRef string
+}
+
+func (p *configurationProvisionerStub) Create(_ context.Context, _ []byte) (string, error) {
+	p.createCalls++
+	return p.ref, p.createErr
+}
+func (p *configurationProvisionerStub) RevokeCredential(_ context.Context, ref string) error {
+	p.revokeCalls++
+	p.revokedRef = ref
+	return p.revokeErr
+}
+
+func TestConfigurationCreateUsesHostProvisionerAndRevokesOnPersistenceFailure(t *testing.T) {
+	ctx := context.Background()
+	persistenceErr := errors.New("configuration persistence failed")
+	store := &lifecycleConfigurationStore{MemoryStore: NewMemoryStore(), createErr: persistenceErr}
+	provisioner := &configurationProvisionerStub{ref: "cred_host_issued"}
+	service := NewConfigurationServiceWithProvisioner(store, nil, provisioner)
+
+	_, err := service.Create(ctx, CreateConfigurationRequest{
+		Name: "host-provisioned", Type: "remote", ImplementationRef: "test.provider",
+		Secret: []byte("secret"),
+	})
+	if !errors.Is(err, persistenceErr) { t.Fatalf("Create error = %v, want persistence error", err) }
+	if provisioner.createCalls != 1 { t.Fatalf("Host provisioning calls = %d, want 1", provisioner.createCalls) }
+	if provisioner.revokeCalls != 1 || provisioner.revokedRef != "cred_host_issued" {
+		t.Fatalf("Host revoke calls/ref = %d/%q", provisioner.revokeCalls, provisioner.revokedRef)
+	}
+}
+
+func TestConfigurationCreateRevokesPartialProvisioningFailure(t *testing.T) {
+	ctx := context.Background()
+	provisionErr := errors.New("activation outcome uncertain")
+	provisioner := &configurationProvisionerStub{ref: "cred_host_partial", createErr: provisionErr}
+	service := NewConfigurationServiceWithProvisioner(NewMemoryStore(), nil, provisioner)
+
+	_, err := service.Create(ctx, CreateConfigurationRequest{
+		Name: "partial", Type: "remote", ImplementationRef: "test.provider", Secret: []byte("secret"),
+	})
+	if !errors.Is(err, provisionErr) { t.Fatalf("Create error = %v, want provisioning error", err) }
+	if provisioner.revokeCalls != 1 || provisioner.revokedRef != "cred_host_partial" {
+		t.Fatalf("partial Host credential was not revoked: calls/ref=%d/%q", provisioner.revokeCalls, provisioner.revokedRef)
+	}
+}
+
+func TestConfigurationCreateReportsHostRevocationFailure(t *testing.T) {
+	ctx := context.Background()
+	persistenceErr := errors.New("configuration persistence failed")
+	revokeErr := errors.New("Host unavailable during revoke")
+	provisioner := &configurationProvisionerStub{ref: "cred_host_issued", revokeErr: revokeErr}
+	store := &lifecycleConfigurationStore{MemoryStore: NewMemoryStore(), createErr: persistenceErr}
+	service := NewConfigurationServiceWithProvisioner(store, nil, provisioner)
+
+	_, err := service.Create(ctx, CreateConfigurationRequest{
+		Name: "revoke-failure", Type: "remote", ImplementationRef: "test.provider", Secret: []byte("secret"),
+	})
+	if !errors.Is(err, persistenceErr) || !errors.Is(err, revokeErr) {
+		t.Fatalf("Create error = %v, want persistence and revocation errors", err)
+	}
+}
