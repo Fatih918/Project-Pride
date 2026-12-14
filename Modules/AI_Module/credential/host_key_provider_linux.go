@@ -38,6 +38,7 @@ type HostKeyProviderConfig struct {
 type credentialKeyRPC interface {
 	BeginCredentialProvisioning(context.Context, *cryptographypb.BeginCredentialProvisioningRequest, ...grpc.CallOption) (*cryptographypb.BeginCredentialProvisioningResponse, error)
 	ActivateCredentialProvisioning(context.Context, *cryptographypb.ActivateCredentialProvisioningRequest, ...grpc.CallOption) (*cryptographypb.ActivateCredentialProvisioningResponse, error)
+	RevokeCredential(context.Context, *cryptographypb.RevokeCredentialRequest, ...grpc.CallOption) (*cryptographypb.RevokeCredentialResponse, error)
 	WrapCredentialDEK(context.Context, *cryptographypb.WrapCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.WrapCredentialDEKResponse, error)
 	UnwrapCredentialDEK(context.Context, *cryptographypb.UnwrapCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.UnwrapCredentialDEKResponse, error)
 	WrapProvisioningCredentialDEK(context.Context, *cryptographypb.WrapProvisioningCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.WrapProvisioningCredentialDEKResponse, error)
@@ -304,4 +305,30 @@ func mapHostCredentialKeyError(err error, provisioning bool) error {
 	default:
 		return fmt.Errorf("%w: Host credential key RPC failed", ErrCredentialKeyUnavailable)
 	}
+}
+
+
+// RevokeCredential asks Host to revoke a reference owned by this authenticated
+// workload. The Host derives ownership identity from the Unix peer credentials.
+func (p *HostKeyProvider) RevokeCredential(ctx context.Context, credentialRef string) error {
+	if p == nil || p.client == nil {
+		return ErrCredentialKeyUnavailable
+	}
+	if ctx == nil {
+		return ErrCredentialKeyClientConfig
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := validateCredentialRef(credentialRef); err != nil {
+		return ErrInvalidCredentialProvisioningSession
+	}
+	_, err := p.client.RevokeCredential(ctx, &cryptographypb.RevokeCredentialRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: credentialRef,
+	})
+	if err != nil {
+		return mapHostProvisioningError(err)
+	}
+	return nil
 }
