@@ -73,7 +73,10 @@ func (s *CredentialProvisioningService) Create(ctx context.Context, secret []byt
 		return "", fmt.Errorf("begin Host credential provisioning: %w", err)
 	}
 	if session.CredentialRef == "" || session.Handle == "" || !session.ExpiresAt.After(time.Now()) {
-		return "", ErrInvalidCredentialProvisioningSession
+		// If Host returned a reference but an unusable session, preserve the
+		// reference so the configuration boundary can request owner-scoped
+		// revocation instead of silently abandoning the pending record.
+		return session.CredentialRef, ErrInvalidCredentialProvisioningSession
 	}
 
 	dek := make([]byte, credentialEnvelopeV1DEKSize)
