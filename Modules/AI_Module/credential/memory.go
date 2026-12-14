@@ -46,9 +46,23 @@ func (s *MemoryStore) Set(
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.credentials[credential.Ref] =
-		cloneCredential(credential)
+	s.credentials[credential.Ref] = cloneCredential(credential)
+	return nil
+}
 
+func (s *MemoryStore) SetIfAbsent(
+	ctx context.Context,
+	credential Credential,
+) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.credentials[credential.Ref]; exists {
+		return ErrAlreadyExists
+	}
+	s.credentials[credential.Ref] = cloneCredential(credential)
 	return nil
 }
 
@@ -68,26 +82,17 @@ func (s *MemoryStore) Delete(
 	}
 
 	delete(s.credentials, ref)
-
 	return nil
 }
 
-func cloneCredential(
-	credential Credential,
-) Credential {
+func cloneCredential(credential Credential) Credential {
 	result := credential
-
 	if credential.Value != nil {
-		result.Value = make(
-			[]byte,
-			len(credential.Value),
-		)
-
-		copy(
-			result.Value,
-			credential.Value,
-		)
+		result.Value = make([]byte, len(credential.Value))
+		copy(result.Value, credential.Value)
 	}
-
 	return result
 }
+
+var _ Store = (*MemoryStore)(nil)
+var _ CreateOnlyStore = (*MemoryStore)(nil)

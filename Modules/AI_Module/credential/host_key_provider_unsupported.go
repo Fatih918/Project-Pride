@@ -5,6 +5,7 @@ package credential
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 var (
@@ -29,6 +30,12 @@ func NewHostKeyProvider(context.Context, HostKeyProviderConfig) (*HostKeyProvide
 	return nil, ErrCredentialKeyClientConfig
 }
 func (*HostKeyProvider) Close() error { return nil }
+func (*HostKeyProvider) BeginCredentialProvisioning(context.Context, time.Duration) (CredentialProvisioningSession, error) {
+	return CredentialProvisioningSession{}, ErrCredentialKeyUnavailable
+}
+func (*HostKeyProvider) ActivateCredentialProvisioning(context.Context, string, string) error {
+	return ErrCredentialKeyUnavailable
+}
 func (*HostKeyProvider) WrapDEK(context.Context, string, []byte) (WrappedCredentialDEK, error) {
 	return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable
 }

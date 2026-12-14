@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	cryptographypb "pride-ai-module/pride/cryptography/v1"
@@ -35,6 +36,8 @@ type HostKeyProviderConfig struct {
 }
 
 type credentialKeyRPC interface {
+	BeginCredentialProvisioning(context.Context, *cryptographypb.BeginCredentialProvisioningRequest, ...grpc.CallOption) (*cryptographypb.BeginCredentialProvisioningResponse, error)
+	ActivateCredentialProvisioning(context.Context, *cryptographypb.ActivateCredentialProvisioningRequest, ...grpc.CallOption) (*cryptographypb.ActivateCredentialProvisioningResponse, error)
 	WrapCredentialDEK(context.Context, *cryptographypb.WrapCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.WrapCredentialDEKResponse, error)
 	UnwrapCredentialDEK(context.Context, *cryptographypb.UnwrapCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.UnwrapCredentialDEKResponse, error)
 	WrapProvisioningCredentialDEK(context.Context, *cryptographypb.WrapProvisioningCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.WrapProvisioningCredentialDEKResponse, error)
@@ -196,6 +199,87 @@ func (p *HostKeyProvider) WrapProvisioningDEK(ctx context.Context, credentialRef
 		Nonce: append([]byte(nil), response.GetWrappingNonce()...),
 		Ciphertext: append([]byte(nil), response.GetWrappedDek()...),
 	}, nil
+}
+
+// BeginCredentialProvisioning asks Host to create the pending ownership
+// record and issue the canonical credential reference and one-time handle.
+func (p *HostKeyProvider) BeginCredentialProvisioning(ctx context.Context, ttl time.Duration) (CredentialProvisioningSession, error) {
+	if p == nil || p.client == nil {
+		return CredentialProvisioningSession{}, ErrCredentialKeyUnavailable
+	}
+	if ctx == nil {
+		return CredentialProvisioningSession{}, ErrCredentialKeyClientConfig
+	}
+	if err := ctx.Err(); err != nil {
+		return CredentialProvisioningSession{}, err
+	}
+	if ttl < time.Second || ttl > DefaultCredentialProvisioningTTL || ttl%time.Second != 0 {
+		return CredentialProvisioningSession{}, ErrInvalidCredentialProvisioningSession
+	}
+	response, err := p.client.BeginCredentialProvisioning(ctx, &cryptographypb.BeginCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		TtlSeconds: uint32(ttl / time.Second),
+	})
+	if err != nil {
+		return CredentialProvisioningSession{}, mapHostProvisioningError(err)
+	}
+	if response == nil {
+		return CredentialProvisioningSession{}, ErrInvalidCredentialProvisioningSession
+	}
+	session := CredentialProvisioningSession{
+		CredentialRef: response.GetCredentialRef(),
+		Handle: response.GetProvisioningHandle(),
+		ExpiresAt: time.UnixMilli(response.GetExpiresAtUnixMs()).UTC(),
+	}
+	if session.CredentialRef == "" || session.Handle == "" || !session.ExpiresAt.After(time.Now()) {
+		return CredentialProvisioningSession{}, ErrInvalidCredentialProvisioningSession
+	}
+	return session, nil
+}
+
+// ActivateCredentialProvisioning asks Host to verify the durable Module
+// payload and publish the active ownership grant.
+func (p *HostKeyProvider) ActivateCredentialProvisioning(ctx context.Context, credentialRef, handle string) error {
+	if p == nil || p.client == nil {
+		return ErrCredentialKeyUnavailable
+	}
+	if ctx == nil {
+		return ErrCredentialKeyClientConfig
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := validateCredentialRef(credentialRef); err != nil || handle == "" {
+		return ErrInvalidCredentialProvisioningSession
+	}
+	_, err := p.client.ActivateCredentialProvisioning(ctx, &cryptographypb.ActivateCredentialProvisioningRequest{
+		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef: credentialRef,
+		ProvisioningHandle: handle,
+	})
+	if err != nil {
+		return mapHostProvisioningError(err)
+	}
+	return nil
+}
+
+func mapHostProvisioningError(err error) error {
+	switch status.Code(err) {
+	case codes.Canceled:
+		return context.Canceled
+	case codes.DeadlineExceeded:
+		return context.DeadlineExceeded
+	case codes.InvalidArgument:
+		return ErrInvalidCredentialProvisioningSession
+	case codes.Unauthenticated, codes.PermissionDenied:
+		return ErrCredentialKeyAuthorization
+	case codes.NotFound, codes.FailedPrecondition:
+		return ErrCredentialProvisioningRejected
+	case codes.Unavailable, codes.ResourceExhausted:
+		return ErrCredentialKeyUnavailable
+	default:
+		return fmt.Errorf("%w: Host provisioning RPC failed", ErrCredentialKeyUnavailable)
+	}
 }
 
 func mapHostCredentialKeyError(err error, provisioning bool) error {
