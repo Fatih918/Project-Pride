@@ -45,3 +45,10 @@ func (*HostKeyProvider) UnwrapDEK(context.Context, string, string, []byte, []byt
 func (*HostKeyProvider) WrapProvisioningDEK(context.Context, string, []byte, string, string) (WrappedCredentialDEK, error) {
 	return WrappedCredentialDEK{}, ErrCredentialKeyUnavailable
 }
+
+
+// RevokeCredential remains unavailable off Linux until a native authenticated
+// local IPC transport is implemented; it never falls back to TCP.
+func (*HostKeyProvider) RevokeCredential(context.Context, string) error {
+	return ErrCredentialKeyUnavailable
+}
