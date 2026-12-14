@@ -8,6 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
+var ErrPayloadVerificationUnavailable = errors.New("credential payload verification unavailable")
+
 type Service struct {
 	store Store
 }
@@ -129,4 +131,26 @@ func (s *Service) DeleteIdempotent(
 		return fmt.Errorf("delete credential idempotently: %w", err)
 	}
 	return nil
+}
+
+// VerifyPayload proves that an exact encrypted payload is durably stored and
+// structurally parseable without decrypting it. The underlying encrypted store
+// must explicitly implement this pre-activation verification contract.
+func (s *Service) VerifyPayload(ctx context.Context, ref string) error {
+	if ctx == nil {
+		return fmt.Errorf("context must not be nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if ref == "" || s == nil || s.store == nil {
+		return fmt.Errorf("credential payload verification request is invalid")
+	}
+	verifier, ok := s.store.(interface {
+		VerifyPayload(context.Context, string) error
+	})
+	if !ok {
+		return ErrPayloadVerificationUnavailable
+	}
+	return verifier.VerifyPayload(ctx, ref)
 }
