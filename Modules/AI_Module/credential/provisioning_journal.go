@@ -32,8 +32,8 @@ type ProvisioningJournalRecord struct {
 	UpdatedAt time.Time
 }
 
-// ProvisioningJournal persists only the Host-issued reference and coarse
-// lifecycle phase. It MUST NOT persist a provisioning handle, secret, DEK,
+// ProvisioningJournal persists only a random request ID, Host-issued reference,
+// and coarse lifecycle phase. It MUST NOT persist a provisioning handle, secret, DEK,
 // KEK, wrapped DEK, or provider request body.
 type ProvisioningJournal interface {
 	RecordIntent(context.Context, string) error
