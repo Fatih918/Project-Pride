@@ -580,10 +580,10 @@ status-query failure, or an invalid active payload fails startup closed.
 PR #326 tests the lost Activate response after Host commit, journal persistence
 across SQLite reopen, active-state recovery, and pending-state cleanup. These
 tests are deterministic Host-RPC contract tests, not live Unix-socket Host
-process tests. The pre-journal Begin response-loss window remains open because
-Begin does not yet accept a caller idempotency key or expose a scoped pending
-attempt listing. Do not mark all of M2.6 complete until that protocol gap and
-the broader lifecycle acceptance criteria are closed.
+process tests. PR #327 closes the pre-journal Begin response-loss window using
+a caller-stable request ID, Host-side idempotency mapping, and durable Module
+intent replay. Do not mark all of M2.6 complete until end-to-end management
+acceptance and supported deployment-profile gates are verified.
 
 
 ## 14. Pre-journal Host Begin crash window (PR #327)
@@ -601,9 +601,9 @@ canonical credential reference, and reconciled through the authoritative
 lifecycle status. Pending/revoking or unexpectedly active orphaned records are
 revoked and verified as revoked before the journal row is cleared. Expired or
 already-revoked attempts are returned without a usable handle and are safely
-reconciled. PR #327 CI and merge evidence remain pending; do not mark M2.6
-complete until the full integration acceptance and supported-platform gates
-are verified.
+reconciled. PR #327 merged to main at merge commit `ce90f26`; Host Credential
+Lifecycle and AI SDK Protocol workflows passed. The broader management-to-provider
+acceptance and supported-platform gates remain open.
 
 
 ## 15. Host provisioning management-to-provider acceptance (PR #328)
