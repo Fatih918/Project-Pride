@@ -132,5 +132,5 @@ type ProvisioningStore interface {
 // while preserving the original expiry; raw request IDs and handles are never
 // stored.
 type IdempotentProvisioningStore interface {
-	CreatePendingWithAttemptIdempotency(context.Context, Key, [32]byte, [32]byte, [32]byte, time.Time) (Record, time.Time, error)
+	CreatePendingWithAttemptIdempotency(context.Context, Key, [32]byte, [32]byte, [32]byte, time.Time) (Record, time.Time, bool, error)
 }
