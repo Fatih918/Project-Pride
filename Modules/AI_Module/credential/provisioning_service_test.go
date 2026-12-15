@@ -12,29 +12,29 @@ import (
 type provisioningHostStub struct {
 	session CredentialProvisioningSession
 	beginErr error
+	beginCalls int
+	lastRequestID string
 	activateErr error
 	activateErrors []error
-	beginCalls int
 	activateCalls int
 	activatedRef string
 	activatedHandle string
 	revokeErr error
 	revokeCalls int
 	revokedRef string
-	beginErr error
-	beginCalls int
-	lastRequestID string
 	status CredentialProvisioningState
 	statusErr error
 	statusCalls int
 }
 
-func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, ttl time.Duration, _ string) (CredentialProvisioningSession, error) {
+func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, ttl time.Duration, requestID string) (CredentialProvisioningSession,error) {
 	h.beginCalls++
-	if h.beginErr != nil { return CredentialProvisioningSession{}, h.beginErr }
-	if ttl != DefaultCredentialProvisioningTTL { return CredentialProvisioningSession{}, errors.New("unexpected provisioning TTL") }
-	return h.session, nil
+	h.lastRequestID=requestID
+	if h.beginErr!=nil{err:=h.beginErr;h.beginErr=nil;return CredentialProvisioningSession{},err}
+	if ttl!=DefaultCredentialProvisioningTTL{return CredentialProvisioningSession{},errors.New("unexpected provisioning TTL")}
+	return h.session,nil
 }
+
 func (h *provisioningHostStub) RevokeCredential(_ context.Context, ref string) error {
 	h.revokeCalls++
 	h.revokedRef = ref
@@ -72,7 +72,7 @@ func (s *provisioningPayloadStub) CreateForProvisioning(_ context.Context, ref s
 
 func TestCredentialProvisioningServiceRunsHostOwnedLifecycle(t *testing.T) {
 	host := &provisioningHostStub{session: CredentialProvisioningSession{
-		CredentialRef: "cred_host_issued", Handle: "one-time-handle", ExpiresAt: time.Now().Add(time.Minute),
+		CredentialRef: "cred_host_issued", State: CredentialProvisioningPending, Handle: "one-time-handle", ExpiresAt: time.Now().Add(time.Minute),
 	}}
 	payload := &provisioningPayloadStub{}
 	service, err := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
@@ -97,7 +97,7 @@ func TestCredentialProvisioningServiceRunsHostOwnedLifecycle(t *testing.T) {
 func TestCredentialProvisioningServiceDoesNotActivateAfterStoreFailure(t *testing.T) {
 	storeErr := errors.New("disk unavailable")
 	host := &provisioningHostStub{session: CredentialProvisioningSession{
-		CredentialRef: "cred_host_issued", Handle: "handle", ExpiresAt: time.Now().Add(time.Minute),
+		CredentialRef: "cred_host_issued", State: CredentialProvisioningPending, Handle: "handle", ExpiresAt: time.Now().Add(time.Minute),
 	}}
 	payload := &provisioningPayloadStub{err: storeErr}
 	service, _ := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
@@ -136,7 +136,7 @@ func TestCredentialProvisioningServiceReportsUncertainActivationReference(t *tes
 }
 
 func TestCredentialProvisioningServiceRejectsInvalidHostSession(t *testing.T) {
-	host := &provisioningHostStub{session: CredentialProvisioningSession{CredentialRef: "cred_missing_handle", ExpiresAt: time.Now().Add(time.Minute)}}
+	host := &provisioningHostStub{session: CredentialProvisioningSession{CredentialRef: "cred_missing_handle", State: CredentialProvisioningPending, ExpiresAt: time.Now().Add(time.Minute)}}
 	payload := &provisioningPayloadStub{}
 	service, _ := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
 	ref, err := service.Create(context.Background(), []byte("secret"))
@@ -156,6 +156,7 @@ func TestCredentialProvisioningServiceEndToEndWithHostKeyProviderAndEncryptedSto
 			CredentialRef: "cred_host_e2e",
 			ProvisioningHandle: "host-issued-handle",
 			ExpiresAtUnixMs: expires.UnixMilli(),
+			State: cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING,
 		},
 		provisioningResponse: &cryptographypb.WrapProvisioningCredentialDEKResponse{
 			KeyId: "host-key-1",
