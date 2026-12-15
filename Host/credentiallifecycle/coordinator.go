@@ -119,7 +119,7 @@ func (c *Coordinator) BeginProvisioningIdempotent(ctx context.Context,key creden
 	expiresAt:=time.Now().UTC().Add(ttl)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	record,expiry,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,fingerprint,handleHash,expiresAt)
+	record,expiry,handleLive,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,fingerprint,handleHash,expiresAt)
 	if err!=nil{return ProvisioningSession{},fmt.Errorf("reserve idempotent credential provisioning attempt: %w",err)}
 	if !handleLive { handle = "" }
 	return ProvisioningSession{CredentialRef:record.Key.CredentialRef,State:record.State,Handle:handle,ExpiresAt:expiry},nil
