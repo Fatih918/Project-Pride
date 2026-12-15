@@ -8,11 +8,6 @@ import (
 	"pride-ai-module/credential"
 )
 
-type bootstrapCredentialProvisioner interface {
-	Create(context.Context, []byte) (string, error)
-	RevokeCredential(context.Context, string) error
-}
-
 // newConfigurationManagementService binds the same HostKeyProvider used by
 // Envelope v1 storage to the Host provisioning flow. A nil Host provisioner
 // is possible only when the caller explicitly selected legacy compatibility
