@@ -168,8 +168,11 @@ func (s *CredentialProvisioningService) Recover(ctx context.Context) error {
 		case CredentialProvisioningPending,CredentialProvisioningRevoking:
 			if err:=s.host.RevokeCredential(ctx,record.CredentialRef);err!=nil{failures=append(failures,fmt.Errorf("revoke incomplete credential %q: %w",record.CredentialRef,err));continue}
 			finalState,err:=reader.GetCredentialProvisioningStatus(ctx,record.CredentialRef)
-			if err!=nil || finalState!=CredentialProvisioningRevoked{
-				failures=append(failures,fmt.Errorf("credential %q did not reach revoked state (state=%s): %w",record.CredentialRef,finalState,err));continue
+			if err!=nil {
+				failures=append(failures,fmt.Errorf("query final Host state for credential %q: %w",record.CredentialRef,err));continue
+			}
+			if finalState!=CredentialProvisioningRevoked {
+				failures=append(failures,fmt.Errorf("credential %q did not reach revoked state (state=%s)",record.CredentialRef,finalState));continue
 			}
 			if err:=s.journal.Complete(ctx,record.CredentialRef);err!=nil{failures=append(failures,err)}
 		case CredentialProvisioningRevoked:
