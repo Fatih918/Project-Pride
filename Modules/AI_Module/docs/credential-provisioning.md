@@ -61,6 +61,9 @@ Host-backed configuration services use
 `NewConfigurationServiceWithProvisioner`, passing the Host-backed
 `CredentialProvisioningService` and the credential resolver used to validate
 existing references. The legacy constructor remains for test/development
-compositions. This integration does not yet wire first-run executable
-bootstrap or create/modify the Host composition root; that is a separate
-roadmap step.
+compositions. The standalone AI Module executable now wires this service into first-run
+Gemini/OpenAI credential bootstrap (M2.6.3). The same HostKeyProvider instance
+backs both Envelope v1 storage and provisioning, so the Module does not open a
+second Host authority connection. Ollama first-run bootstrap has no credential
+secret and therefore does not create a Host credential. This does not add a
+public management RPC/UI or create/modify the Host composition root.
