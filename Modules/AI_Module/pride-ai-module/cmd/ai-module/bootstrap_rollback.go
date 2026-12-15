@@ -6,17 +6,19 @@ import (
 	"fmt"
 
 	"pride-ai-module/configuration"
-	"pride-ai-module/credential"
 )
 
+type bootstrapCredentialCleanup func(context.Context, string) error
+
 // rollbackInitialConfiguration removes a just-created configuration after
-// bootstrap selection fails. The credential is deleted only after the
-// configuration reference has been removed successfully.
+// bootstrap selection fails. Credential cleanup is delegated to the same
+// authority that created the credential: Host revocation in Host-backed mode,
+// or the explicit legacy service in compatibility mode.
 func rollbackInitialConfiguration(
 	configurations configuration.ConfigurationStore,
-	credentials *credential.Service,
 	created configuration.AIConfiguration,
 	cause error,
+	cleanupCredential bootstrapCredentialCleanup,
 ) error {
 	if configurations == nil {
 		return errors.Join(cause, errors.New("configuration store is nil during bootstrap rollback"))
@@ -33,13 +35,13 @@ func rollbackInitialConfiguration(
 	if created.CredentialRef == "" {
 		return cause
 	}
-	if credentials == nil {
+	if cleanupCredential == nil {
 		return errors.Join(
 			cause,
-			fmt.Errorf("credential service is nil while rolling back credential %q", created.CredentialRef),
+			fmt.Errorf("credential cleanup is unavailable while rolling back credential %q", created.CredentialRef),
 		)
 	}
-	if err := credentials.Delete(cleanupCtx, created.CredentialRef); err != nil {
+	if err := cleanupCredential(cleanupCtx, created.CredentialRef); err != nil {
 		return errors.Join(
 			cause,
 			fmt.Errorf("rollback initial AI credential %q: %w", created.CredentialRef, err),
