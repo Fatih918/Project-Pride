@@ -48,13 +48,14 @@ type bootstrapPayloadWriterStub struct {
 	calls int
 	ref string
 	secret []byte
+	storage *credential.MemoryStore
 }
 
-func (w *bootstrapPayloadWriterStub) CreateForProvisioning(_ context.Context, ref string, secret, _ []byte, _, _ string) error {
+func (w *bootstrapPayloadWriterStub) CreateForProvisioning(ctx context.Context, ref string, secret, _ []byte, _, _ string) error {
 	w.calls++
 	w.ref = ref
 	w.secret = append([]byte(nil), secret...)
-	return nil
+	return w.storage.SetIfAbsent(ctx, credential.Credential{Ref: ref, Value: secret})
 }
 
 func TestFirstRunBootstrapUsesHostProvisioningBeforePersistingConfiguration(t *testing.T) {
@@ -70,8 +71,9 @@ func TestFirstRunBootstrapUsesHostProvisioningBeforePersistingConfiguration(t *t
 	defer configurations.Close()
 
 	host := &bootstrapHostStub{ref: "cred_host_bootstrap", handle: "one-time-handle"}
-	payloadWriter := &bootstrapPayloadWriterStub{}
-	resolver := credential.NewService(credential.NewMemoryStore())
+	credentialStore := credential.NewMemoryStore()
+	payloadWriter := &bootstrapPayloadWriterStub{storage: credentialStore}
+	resolver := credential.NewService(credentialStore)
 	service, provisioner, err := newConfigurationManagementService(configurations, resolver, host, payloadWriter)
 	if err != nil {
 		t.Fatalf("compose Host-backed configuration service: %v", err)
