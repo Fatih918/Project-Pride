@@ -584,3 +584,23 @@ process tests. The pre-journal Begin response-loss window remains open because
 Begin does not yet accept a caller idempotency key or expose a scoped pending
 attempt listing. Do not mark all of M2.6 complete until that protocol gap and
 the broader lifecycle acceptance criteria are closed.
+
+
+## 14. Pre-journal Host Begin crash window (PR #327)
+
+PR #327 adds a durable AI Module `begin_intent` row before calling Host and
+adds a Host-scoped idempotency mapping for Begin requests. The mapping is
+scoped by authenticated installation, workload, and purpose; Host stores only
+the request-ID digest and request fingerprint. Replaying an identical request
+returns the same credential reference and rotates the one-time handle hash
+without extending the initial TTL. Reusing the request ID with changed
+parameters is rejected.
+
+On restart, an unresolved begin intent is replayed to Host, bound to the
+canonical credential reference, and reconciled through the authoritative
+lifecycle status. Pending/revoking or unexpectedly active orphaned records are
+revoked and verified as revoked before the journal row is cleared. Expired or
+already-revoked attempts are returned without a usable handle and are safely
+reconciled. PR #327 CI and merge evidence remain pending; do not mark M2.6
+complete until the full integration acceptance and supported-platform gates
+are verified.
