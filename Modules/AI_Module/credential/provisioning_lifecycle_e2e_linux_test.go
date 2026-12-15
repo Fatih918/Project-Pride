@@ -30,6 +30,7 @@ type provisioningLifecycleRPC struct {
 	nextRef   string
 	payload   func(string) ([]byte, error)
 	delete    func(string) error
+	revoked   map[string]bool
 }
 
 func newProvisioningLifecycleRPC() *provisioningLifecycleRPC {
@@ -37,6 +38,7 @@ func newProvisioningLifecycleRPC() *provisioningLifecycleRPC {
 		kek:     bytes.Repeat([]byte{0x6d}, 32),
 		pending: make(map[string]string),
 		active:  make(map[string]bool),
+		revoked: make(map[string]bool),
 		nextRef: "cred_host_lifecycle_e2e",
 	}
 }
@@ -111,16 +113,32 @@ func (h *provisioningLifecycleRPC) WrapCredentialDEK(_ context.Context, req *cry
 	}, nil
 }
 
+func (h *provisioningLifecycleRPC) GetCredentialProvisioningStatus(_ context.Context, req *cryptographypb.GetCredentialProvisioningStatusRequest, _ ...grpc.CallOption) (*cryptographypb.GetCredentialProvisioningStatusResponse,error) {
+	ref:=req.GetCredentialRef()
+	switch {
+	case h.active[ref]:
+		return &cryptographypb.GetCredentialProvisioningStatusResponse{State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE},nil
+	case h.pending[ref]!="":
+		return &cryptographypb.GetCredentialProvisioningStatusResponse{State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING},nil
+	case h.revoked[ref]:
+		return &cryptographypb.GetCredentialProvisioningStatusResponse{State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKED},nil
+	default:
+		return nil,status.Error(codes.NotFound,"credential not found")
+	}
+}
+
 func (h *provisioningLifecycleRPC) RevokeCredential(_ context.Context, req *cryptographypb.RevokeCredentialRequest, _ ...grpc.CallOption) (*cryptographypb.RevokeCredentialResponse, error) {
 	ref := req.GetCredentialRef()
-	if !h.active[ref] { return nil, status.Error(codes.NotFound, "credential is not active") }
-	// Host lifecycle ordering: withdraw the authorization grant before deleting
-	// the Module-owned encrypted payload. Failed deletion leaves authorization
-	// withdrawn and can be retried by Host reconciliation.
-	delete(h.active, ref)
-	if h.delete == nil { return nil, status.Error(codes.Unavailable, "payload deleter unavailable") }
-	if err := h.delete(ref); err != nil { return nil, status.Error(codes.Unavailable, "payload deletion failed") }
-	return &cryptographypb.RevokeCredentialResponse{}, nil
+	if h.revoked[ref] { return &cryptographypb.RevokeCredentialResponse{},nil }
+	if !h.active[ref] && h.pending[ref]=="" { return nil,status.Error(codes.NotFound,"credential not found") }
+	// Host lifecycle ordering: withdraw authorization before deleting payload.
+	delete(h.active,ref)
+	delete(h.pending,ref)
+	if h.delete!=nil {
+		if err:=h.delete(ref); err!=nil && !errors.Is(err,ErrNotFound) { return nil,status.Error(codes.Unavailable,"payload deletion failed") }
+	}
+	h.revoked[ref]=true
+	return &cryptographypb.RevokeCredentialResponse{},nil
 }
 
 func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *testing.T) {
