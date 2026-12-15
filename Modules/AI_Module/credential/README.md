@@ -13,3 +13,13 @@ composition; it remains only for compatibility with local/test/legacy stores.
 
 See [Host-owned AI credential provisioning](../docs/credential-provisioning.md)
 for lifecycle, failure, and recovery semantics.
+
+
+Host-backed production composition must use
+`NewCredentialProvisioningServiceWithJournal` with a durable
+`ProvisioningJournal`. The standalone executable opens the SQLite journal in
+the same database file as credential payloads and calls `Recover` before it
+serves requests. Journal records contain only a credential reference, phase,
+and timestamps. They never contain secrets, DEKs, KEKs, wrapped keys, or
+one-time provisioning handles. Recovery consults the authenticated Host status
+query and fails startup closed if lifecycle state cannot be reconciled.
