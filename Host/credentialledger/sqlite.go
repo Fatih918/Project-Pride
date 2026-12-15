@@ -415,10 +415,10 @@ func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
 			handleHash[:],now.UnixNano(),key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef,string(ProvisioningAttemptActive));err!=nil{
 			return Record{},time.Time{},false,fmt.Errorf("rotate idempotent provisioning handle: %w",err)
 		}
-		if err:=tx.Commit();err!=nil{return Record{},time.Time{},fmt.Errorf("commit idempotent provisioning replay: %w",err)}
+		if err:=tx.Commit();err!=nil{return Record{},time.Time{},false,fmt.Errorf("commit idempotent provisioning replay: %w",err)}
 		return record,existingExpiry,true,nil
 	}
-	if !errors.Is(err,sql.ErrNoRows){return Record{},time.Time{},fmt.Errorf("lookup provisioning idempotency key: %w",err)}
+	if !errors.Is(err,sql.ErrNoRows){return Record{},time.Time{},false,fmt.Errorf("lookup provisioning idempotency key: %w",err)}
 
 	result,err:=tx.ExecContext(ctx,`INSERT INTO credential_ownership
 		(installation_id,workload_id,purpose,credential_ref,state,revision,created_at_ns,updated_at_ns)
