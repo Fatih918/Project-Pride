@@ -34,7 +34,7 @@ func TestSQLiteProvisioningJournalPersistsOnlyLifecycleMetadata(t *testing.T) {
 		if err:=rows.Scan(&cid,&name,&typ,&notnull,&defaultValue,&pk);err!=nil{t.Fatal(err)}
 		columns=append(columns,name)
 	}
-	if len(columns)!=4 || columns[0]!="credential_ref" || columns[1]!="phase"{
+	if len(columns)!=5 || columns[0]!="request_id" || columns[1]!="credential_ref" || columns[2]!="phase"{
 		t.Fatalf("unexpected journal columns: %v",columns)
 	}
 }
@@ -60,4 +60,25 @@ func TestSQLiteProvisioningJournalRejectsCanceledContext(t *testing.T){
 	defer journal.Close()
 	canceled,cancel:=context.WithCancel(ctx);cancel()
 	if err:=journal.RecordPending(canceled,"cred_cancelled");!errors.Is(err,context.Canceled){t.Fatalf("error=%v, want context canceled",err)}
+}
+
+func TestSQLiteProvisioningJournalPersistsUnresolvedBeginIntent(t *testing.T){
+	ctx:=context.Background()
+	dsn:="file:"+filepath.ToSlash(filepath.Join(t.TempDir(),"intent.db"))
+	journal,err:=NewSQLiteProvisioningJournal(ctx,dsn);if err!=nil{t.Fatal(err)}
+	if err:=journal.RecordIntent(ctx,"stable-request-id");err!=nil{t.Fatal(err)}
+	if err:=journal.Close();err!=nil{t.Fatal(err)}
+	reopened,err:=NewSQLiteProvisioningJournal(ctx,dsn);if err!=nil{t.Fatal(err)}
+	defer reopened.Close()
+	records,err:=reopened.Incomplete(ctx);if err!=nil{t.Fatal(err)}
+	if len(records)!=1 || records[0].RequestID!="stable-request-id" || records[0].CredentialRef!="" || records[0].Phase!=ProvisioningPhaseBeginIntent{
+		t.Fatalf("unresolved intent after restart = %#v",records)
+	}
+	if err:=reopened.BindReference(ctx,"stable-request-id","cred_recovered");err!=nil{t.Fatal(err)}
+	records,err=reopened.Incomplete(ctx);if err!=nil{t.Fatal(err)}
+	if len(records)!=1 || records[0].CredentialRef!="cred_recovered" || records[0].Phase!=ProvisioningPhaseHostPending{
+		t.Fatalf("bound intent = %#v",records)
+	}
+	if err:=reopened.CompleteRequest(ctx,"stable-request-id");err!=nil{t.Fatal(err)}
+	records,err=reopened.Incomplete(ctx);if err!=nil || len(records)!=0{t.Fatalf("completed intent remains: %#v (%v)",records,err)}
 }
