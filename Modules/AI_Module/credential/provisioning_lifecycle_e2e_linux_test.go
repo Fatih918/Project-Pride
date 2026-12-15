@@ -188,7 +188,8 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 	clear(resolved)
 
 	// Revoke is Host-authoritative. The fake Host withdraws its grant first,
-	// then invokes the Module-owned idempotent payload deletion contract.	if err := provisioner.RevokeCredential(ctx, ref); err != nil {
+	// then invokes the Module-owned idempotent payload deletion contract.
+	if err := provisioner.RevokeCredential(ctx, ref); err != nil {
 		t.Fatalf("Host credential revocation: %v", err)
 	}
 	if hostRPC.active[ref] {
