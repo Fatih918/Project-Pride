@@ -117,6 +117,53 @@ func mapCredentialProvisioningError(err error) error {
 
 
 
+// GetCredentialProvisioningStatus reads lifecycle state only for the exact
+// credential tuple belonging to the authenticated workload. Identity is
+// derived exclusively from the local IPC principal.
+func (s *CredentialKeyServiceServer) GetCredentialProvisioningStatus(
+	ctx context.Context,
+	req *cryptographypb.GetCredentialProvisioningStatusRequest,
+) (*cryptographypb.GetCredentialProvisioningStatusResponse, error) {
+	if req == nil || req.GetCredentialRef() == "" {
+		return nil, status.Error(codes.InvalidArgument, "credential status request is invalid")
+	}
+	if s == nil || s.lifecycle == nil {
+		return nil, status.Error(codes.Unavailable, "credential lifecycle service is unavailable")
+	}
+	principal, ok := PrincipalFromContext(ctx)
+	if !ok || !validTransportPrincipal(principal) {
+		return nil, status.Error(codes.Unauthenticated, "Host workload authentication failed")
+	}
+	purpose, err := mapPurpose(req.GetPurpose())
+	if err != nil {
+		return nil, err
+	}
+	key := credentialledger.Key{
+		InstallationID: principal.InstallationID,
+		WorkloadID: principal.WorkloadID,
+		Purpose: purpose,
+		CredentialRef: req.GetCredentialRef(),
+	}
+	state, err := s.lifecycle.ProvisioningStatus(ctx, key)
+	if err != nil {
+		return nil, mapCredentialProvisioningError(err)
+	}
+	response := &cryptographypb.GetCredentialProvisioningStatusResponse{}
+	switch state {
+	case credentialledger.StatePending:
+		response.State = cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING
+	case credentialledger.StateActive:
+		response.State = cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE
+	case credentialledger.StateRevoking:
+		response.State = cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKING
+	case credentialledger.StateRevoked:
+		response.State = cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKED
+	default:
+		return nil, status.Error(codes.Internal, "credential lifecycle state is invalid")
+	}
+	return response, nil
+}
+
 // RevokeCredential revokes only the credential tuple belonging to the
 // authenticated workload. Installation and workload identity are derived
 // exclusively from the authenticated local IPC principal.
