@@ -92,6 +92,7 @@ func TestBeginCredentialProvisioningRPCUsesAuthenticatedWorkload(t *testing.T) {
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		TtlSeconds: 60,
 		RequestId: "test-begin-request",
+		RequestId: "test-begin-request",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -147,6 +148,7 @@ func TestBeginCredentialProvisioningRPCRejectsUnauthenticatedAndInvalidTTL(t *te
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		TtlSeconds: 60,
 		RequestId: "test-begin-request",
+		RequestId: "test-begin-request",
 	}
 	if _, err := f.server.BeginCredentialProvisioning(context.Background(), request); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("unauthenticated status = %v, want Unauthenticated", status.Code(err))
@@ -162,6 +164,7 @@ func TestActivateCredentialProvisioningRPCVerifiesPayloadBeforeActivation(t *tes
 	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		TtlSeconds: 60,
+		RequestId: "test-begin-request",
 		RequestId: "test-begin-request",
 	})
 	if err != nil {
@@ -212,6 +215,7 @@ func TestActivateCredentialProvisioningRPCRejectsWrongWorkloadAndHandle(t *testi
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		TtlSeconds: 60,
 		RequestId: "test-begin-request",
+		RequestId: "test-begin-request",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -232,6 +236,7 @@ func TestRevokeCredentialRPCWithdrawsOwnershipAndDeletesPayload(t *testing.T) {
 	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		TtlSeconds: 60,
+		RequestId: "test-begin-request",
 		RequestId: "test-begin-request",
 	})
 	if err != nil {
@@ -290,7 +295,8 @@ func TestRevokeCredentialRPCRequiresAuthenticatedOwner(t *testing.T) {
 
 func TestGetCredentialProvisioningStatusRPCIsOwnerScoped(t *testing.T) {
 	f := newProvisioningRPCFixture(t)
-	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE, TtlSeconds: 60, RequestId: "test-begin-request"})
+	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE, TtlSeconds: 60,
+		RequestId: "test-begin-request", RequestId: "test-begin-request"})
 	if err != nil { t.Fatal(err) }
 	request := &cryptographypb.GetCredentialProvisioningStatusRequest{Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE, CredentialRef: begin.GetCredentialRef()}
 	response, err := f.server.GetCredentialProvisioningStatus(testPrincipalContext(), request)
