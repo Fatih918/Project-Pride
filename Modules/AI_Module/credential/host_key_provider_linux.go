@@ -39,6 +39,7 @@ type credentialKeyRPC interface {
 	BeginCredentialProvisioning(context.Context, *cryptographypb.BeginCredentialProvisioningRequest, ...grpc.CallOption) (*cryptographypb.BeginCredentialProvisioningResponse, error)
 	ActivateCredentialProvisioning(context.Context, *cryptographypb.ActivateCredentialProvisioningRequest, ...grpc.CallOption) (*cryptographypb.ActivateCredentialProvisioningResponse, error)
 	RevokeCredential(context.Context, *cryptographypb.RevokeCredentialRequest, ...grpc.CallOption) (*cryptographypb.RevokeCredentialResponse, error)
+	GetCredentialProvisioningStatus(context.Context, *cryptographypb.GetCredentialProvisioningStatusRequest, ...grpc.CallOption) (*cryptographypb.GetCredentialProvisioningStatusResponse, error)
 	WrapCredentialDEK(context.Context, *cryptographypb.WrapCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.WrapCredentialDEKResponse, error)
 	UnwrapCredentialDEK(context.Context, *cryptographypb.UnwrapCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.UnwrapCredentialDEKResponse, error)
 	WrapProvisioningCredentialDEK(context.Context, *cryptographypb.WrapProvisioningCredentialDEKRequest, ...grpc.CallOption) (*cryptographypb.WrapProvisioningCredentialDEKResponse, error)
@@ -307,6 +308,33 @@ func mapHostCredentialKeyError(err error, provisioning bool) error {
 	}
 }
 
+
+// GetCredentialProvisioningStatus resolves an uncertain activation outcome
+// without requiring or persisting the one-time provisioning handle.
+func (p *HostKeyProvider) GetCredentialProvisioningStatus(ctx context.Context, ref string) (CredentialProvisioningState,error) {
+	if p==nil || p.client==nil{return "",ErrCredentialKeyUnavailable}
+	if ctx==nil{return "",ErrCredentialKeyClientConfig}
+	if err:=ctx.Err();err!=nil{return "",err}
+	if err:=validateCredentialRef(ref);err!=nil{return "",ErrInvalidCredentialProvisioningSession}
+	response,err:=p.client.GetCredentialProvisioningStatus(ctx,&cryptographypb.GetCredentialProvisioningStatusRequest{
+		Purpose:cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
+		CredentialRef:ref,
+	})
+	if err!=nil{return "",mapHostProvisioningError(err)}
+	if response==nil{return "",ErrCredentialKeyUnavailable}
+	switch response.GetState(){
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING:
+		return CredentialProvisioningPending,nil
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE:
+		return CredentialProvisioningActive,nil
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKING:
+		return CredentialProvisioningRevoking,nil
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKED:
+		return CredentialProvisioningRevoked,nil
+	default:
+		return "",ErrCredentialProvisioningUnavailable
+	}
+}
 
 // RevokeCredential asks Host to revoke a reference owned by this authenticated
 // workload. The Host derives ownership identity from the Unix peer credentials.
