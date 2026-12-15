@@ -288,8 +288,8 @@ Architecture invariants:
 - [x] Ensure payload collision cannot overwrite an existing credential and activation is never requested before durable payload insertion (PR #319).
 - [x] Wire Host provisioning into the standalone executable's first-run Gemini/OpenAI bootstrap; Host-backed composition uses the same HostKeyProvider for Envelope v1 storage and provisioning, while explicit legacy mode remains compatibility-only (M2.6.3).
 - [ ] Add integration coverage from management request through Host issuance, encrypted persistence, activation, reference resolution, and provider execution.
-- [ ] Expose an authenticated, owner-scoped Host lifecycle status query for pending/active/revoking/revoked credential references (implemented in Host PR #325; pending CI/merge; durable Module-side recovery journal remains open).
-- [ ] Verify the provisioning workflow across supported restart/crash points, including payload inserted before activation and uncertain activation outcomes.
+- [x] Expose an authenticated, owner-scoped Host lifecycle status query for pending/active/revoking/revoked credential references (Host PR #325 merged; Host and AI SDK Protocol CI passed).
+- [ ] Verify all provisioning restart/crash points, including the pre-journal Begin response-loss window. PR #326 adds durable Module journal recovery for post-reference pending/payload-persisted/uncertain-activation windows; CI and merge evidence pending.
 
 **Exit criteria:** Every production-created credential has a Host-issued reference and active Host ownership before it can be resolved for provider execution; uncertain outcomes are reconcilable after process restart.
 
