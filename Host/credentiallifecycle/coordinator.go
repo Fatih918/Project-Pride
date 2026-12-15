@@ -52,6 +52,7 @@ type PayloadVerifier interface {
 // dependency independently.
 type ProvisioningSession struct {
 	CredentialRef string
+	State credentialledger.State
 	Handle string
 	ExpiresAt time.Time
 }
@@ -94,7 +95,7 @@ func (c *Coordinator) BeginProvisioning(ctx context.Context, key credentialledge
 	if _, err := c.provisioningStore.CreatePendingWithAttempt(ctx, key, hash, expiresAt); err != nil {
 		return ProvisioningSession{}, fmt.Errorf("reserve credential provisioning attempt: %w", err)
 	}
-	return ProvisioningSession{Handle: handle, ExpiresAt: expiresAt}, nil
+	return ProvisioningSession{CredentialRef:key.CredentialRef,State:credentialledger.StatePending,Handle: handle, ExpiresAt: expiresAt}, nil
 }
 
 // BeginProvisioningIdempotent creates or resumes a pending attempt bound to
@@ -120,7 +121,8 @@ func (c *Coordinator) BeginProvisioningIdempotent(ctx context.Context,key creden
 	defer c.mu.Unlock()
 	record,expiry,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,fingerprint,handleHash,expiresAt)
 	if err!=nil{return ProvisioningSession{},fmt.Errorf("reserve idempotent credential provisioning attempt: %w",err)}
-	return ProvisioningSession{CredentialRef:record.Key.CredentialRef,Handle:handle,ExpiresAt:expiry},nil
+	if !handleLive { handle = "" }
+	return ProvisioningSession{CredentialRef:record.Key.CredentialRef,State:record.State,Handle:handle,ExpiresAt:expiry},nil
 }
 
 // validateProvisioningAttempt validates the exact pending tuple and one-time
