@@ -26,7 +26,7 @@ type provisioningHostStub struct {
 	statusCalls int
 }
 
-func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, ttl time.Duration) (CredentialProvisioningSession, error) {
+func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, ttl time.Duration, _ string) (CredentialProvisioningSession, error) {
 	h.beginCalls++
 	if h.beginErr != nil { return CredentialProvisioningSession{}, h.beginErr }
 	if ttl != DefaultCredentialProvisioningTTL { return CredentialProvisioningSession{}, errors.New("unexpected provisioning TTL") }
@@ -106,7 +106,7 @@ func TestCredentialProvisioningServiceDoesNotActivateAfterStoreFailure(t *testin
 func TestCredentialProvisioningServiceResolvesUncertainActivationFromHostStatus(t *testing.T) {
 	host := &provisioningHostStub{
 		session: CredentialProvisioningSession{
-			CredentialRef: "cred_host_retry", Handle: "retry-handle", ExpiresAt: time.Now().Add(time.Minute),
+			CredentialRef: "cred_host_retry", State: CredentialProvisioningPending, Handle: "retry-handle", ExpiresAt: time.Now().Add(time.Minute),
 		},
 		activateErr: errors.New("response lost after Host commit"),
 		status: CredentialProvisioningActive,
