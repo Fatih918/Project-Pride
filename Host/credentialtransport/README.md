@@ -144,3 +144,8 @@ remain on the kernel-authenticated Unix socket with the identity registry
 interceptor. They do not expose ledger identifiers supplied by callers,
 normal credential grants, or KEK material. Production process composition
 and AI Module client integration are intentionally separate follow-up work.
+
+
+## Owner-scoped provisioning status query
+
+GetCredentialProvisioningStatus returns only the durable lifecycle state for a credential reference owned by the authenticated local workload. It derives installation/workload identity from the authenticated Unix peer principal and returns NotFound for both unknown and foreign references. It does not require or return the one-time provisioning handle, and it does not grant key access. Consumers must treat only active as usable; all other states are non-usable.
