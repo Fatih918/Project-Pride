@@ -265,7 +265,7 @@ func TestGetCredentialProvisioningStatusRPCIsOwnerScoped(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if response.GetState() != cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING { t.Fatalf("state = %v, want pending", response.GetState()) }
 	if _, err := f.server.GetCredentialProvisioningStatus(context.Background(), request); status.Code(err) != codes.Unauthenticated { t.Fatalf("unauthenticated status = %v, want Unauthenticated", status.Code(err)) }
-	foreign := context.WithValue(testPrincipalContext(), principalContextKey{}, Principal{InstallationID:"installation-test", WorkloadID:"another-workload", RegistrationID:"registration-test"})
+	foreign := context.WithValue(context.Background(), principalContextKey{}, credentialkeys.Principal{RegistrationID:"11111111111111111111111111111111", InstallationID:"installation-test", WorkloadID:"another-workload"})
 	if _, err := f.server.GetCredentialProvisioningStatus(foreign, request); status.Code(err) != codes.NotFound { t.Fatalf("foreign workload status = %v, want NotFound", status.Code(err)) }
 }
 
