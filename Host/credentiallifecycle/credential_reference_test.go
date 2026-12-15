@@ -95,7 +95,7 @@ func TestBeginCredentialProvisioningRejectsInvalidInputs(t *testing.T) {
 
 
 func TestBeginCredentialProvisioningIdempotentReturnsSameReference(t *testing.T) {
-	f:=newCredentialReferenceFixture(t)
+	f:=newFixture(t)
 	first,err:=f.coordinator.BeginCredentialProvisioningIdempotent(context.Background(),"installation-test","ai-module",credentialkeys.PurposeAICredentialStorage,time.Minute,"stable-request-001")
 	if err!=nil{t.Fatal(err)}
 	second,err:=f.coordinator.BeginCredentialProvisioningIdempotent(context.Background(),"installation-test","ai-module",credentialkeys.PurposeAICredentialStorage,time.Minute,"stable-request-001")
