@@ -304,8 +304,7 @@ func TestSQLiteLedgerRollsBackOwnershipWhenHandleHashCollides(t *testing.T) {
 
 func TestSQLiteProvisioningIdempotencyReusesReferenceAndRotatesHandle(t *testing.T) {
 	ctx:=context.Background()
-	store,_:=openTestStore(t)
-	defer store.Close()
+	store,path:=openTestStore(t)
 	base:=testKey()
 	requestHash:=sha256.Sum256([]byte("stable-request-id"))
 	fingerprint:=sha256.Sum256([]byte("purpose=1;ttl_seconds=60"))
@@ -317,6 +316,9 @@ func TestSQLiteProvisioningIdempotencyReusesReferenceAndRotatesHandle(t *testing
 	first,firstExpiry,issued,err:=store.CreatePendingWithAttemptIdempotency(ctx,firstKey,requestHash,fingerprint,firstHandle,expiry)
 	if err!=nil{t.Fatal(err)}
 	if !issued || first.Key.CredentialRef!=firstKey.CredentialRef{t.Fatalf("first reservation = %+v issued=%v",first,issued)}
+	if err:=store.Close();err!=nil{t.Fatal(err)}
+	store,err=OpenSQLite(path);if err!=nil{t.Fatal(err)}
+	defer store.Close()
 	secondKey:=base
 	secondKey.CredentialRef="cred_idempotent_second"
 	second,secondExpiry,issued,err:=store.CreatePendingWithAttemptIdempotency(ctx,secondKey,requestHash,fingerprint,secondHandle,time.Now().Add(time.Minute))
