@@ -279,14 +279,14 @@ Architecture invariants:
 
 #### M2.6 — Host-issued credential provisioning
 
-**Status: Implemented across Host and AI Module; production management boundary is not yet wired.**
+**Status: Host provisioning is wired through standalone first-run bootstrap; public management and crash reconciliation remain open.**
 
 - [x] Issue canonical credential references from Host during provisioning (PR #316).
 - [x] Expose authenticated Host Begin/Activate provisioning RPCs and derive workload identity from the authenticated peer (PR #317).
 - [x] Verify Module payload presence and Envelope v1 structure over the private mTLS lifecycle channel before activation (PR #318).
 - [x] Add AI Module Host provisioning client and service: Begin → provisioning-scoped DEK wrap → create-only ciphertext persistence → Activate (PR #319).
 - [x] Ensure payload collision cannot overwrite an existing credential and activation is never requested before durable payload insertion (PR #319).
-- [ ] Wire the provisioning service into the actual credential-management boundary used by supported production composition; prohibit legacy local-reference creation in Host-backed production paths.
+- [x] Wire Host provisioning into the standalone executable's first-run Gemini/OpenAI bootstrap; Host-backed composition uses the same HostKeyProvider for Envelope v1 storage and provisioning, while explicit legacy mode remains compatibility-only (M2.6.3).
 - [ ] Add integration coverage from management request through Host issuance, encrypted persistence, activation, reference resolution, and provider execution.
 - [ ] Define reconciliation/query behavior when activation commits but the response is lost and the Module process exits before recording the result.
 - [ ] Verify the provisioning workflow across supported restart/crash points, including payload inserted before activation and uncertain activation outcomes.
