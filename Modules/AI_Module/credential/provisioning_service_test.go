@@ -132,7 +132,7 @@ func TestCredentialProvisioningServiceResolvesUncertainActivationFromHostStatus(
 func TestCredentialProvisioningServiceReportsUncertainActivationReference(t *testing.T) {
 	activationErr := errors.New("connection lost after request")
 	host := &provisioningHostStub{session: CredentialProvisioningSession{
-		CredentialRef: "cred_host_issued", Handle: "handle", ExpiresAt: time.Now().Add(time.Minute),
+		CredentialRef: "cred_host_issued", State: CredentialProvisioningPending, Handle: "handle", ExpiresAt: time.Now().Add(time.Minute),
 	}, activateErr: activationErr}
 	payload := &provisioningPayloadStub{}
 	service, _ := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
