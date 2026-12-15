@@ -30,6 +30,8 @@ type fakeCredentialKeyRPC struct {
 	activateResponse *cryptographypb.ActivateCredentialProvisioningResponse
 	revokeRequest *cryptographypb.RevokeCredentialRequest
 	revokeResponse *cryptographypb.RevokeCredentialResponse
+	statusRequest *cryptographypb.GetCredentialProvisioningStatusRequest
+	statusResponse *cryptographypb.GetCredentialProvisioningStatusResponse
 	err error
 }
 
@@ -44,6 +46,10 @@ func (f *fakeCredentialKeyRPC) ActivateCredentialProvisioning(_ context.Context,
 func (f *fakeCredentialKeyRPC) RevokeCredential(_ context.Context, req *cryptographypb.RevokeCredentialRequest, _ ...grpc.CallOption) (*cryptographypb.RevokeCredentialResponse, error) {
 	f.revokeRequest = req
 	return f.revokeResponse, f.err
+}
+func (f *fakeCredentialKeyRPC) GetCredentialProvisioningStatus(_ context.Context, req *cryptographypb.GetCredentialProvisioningStatusRequest, _ ...grpc.CallOption) (*cryptographypb.GetCredentialProvisioningStatusResponse,error) {
+	f.statusRequest=req
+	return f.statusResponse,f.err
 }
 func (f *fakeCredentialKeyRPC) WrapCredentialDEK(_ context.Context, req *cryptographypb.WrapCredentialDEKRequest, _ ...grpc.CallOption) (*cryptographypb.WrapCredentialDEKResponse, error) {
 	f.wrapRequest = req
@@ -193,6 +199,9 @@ func (localHostKeyRPCServer) ActivateCredentialProvisioning(_ context.Context, r
 	if req.GetCredentialRef() == "" || req.GetProvisioningHandle() == "" { return nil, status.Error(codes.InvalidArgument, "missing activation identity") }
 	return &cryptographypb.ActivateCredentialProvisioningResponse{}, nil
 }
+func (localHostKeyRPCServer) GetCredentialProvisioningStatus(_ context.Context, req *cryptographypb.GetCredentialProvisioningStatusRequest) (*cryptographypb.GetCredentialProvisioningStatusResponse,error) {
+	return &cryptographypb.GetCredentialProvisioningStatusResponse{State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING},nil
+}
 func (localHostKeyRPCServer) WrapCredentialDEK(_ context.Context, req *cryptographypb.WrapCredentialDEKRequest) (*cryptographypb.WrapCredentialDEKResponse, error) {
 	if len(req.GetDek()) != 32 { return nil, status.Error(codes.InvalidArgument, "bad DEK") }
 	return &cryptographypb.WrapCredentialDEKResponse{
@@ -268,5 +277,18 @@ func TestHostKeyProviderRevokesHostOwnedCredential(t *testing.T) {
 	if fake.revokeRequest.GetCredentialRef() != "cred_host_issued" ||
 		fake.revokeRequest.GetPurpose() != cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE {
 		t.Fatalf("unexpected revoke request: %+v", fake.revokeRequest)
+	}
+}
+
+func TestHostKeyProviderReadsOwnerScopedProvisioningStatus(t *testing.T) {
+	fake:=&fakeCredentialKeyRPC{statusResponse:&cryptographypb.GetCredentialProvisioningStatusResponse{
+		State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE,
+	}}
+	provider:=&HostKeyProvider{client:fake}
+	state,err:=provider.GetCredentialProvisioningStatus(context.Background(),"cred_status")
+	if err!=nil{t.Fatal(err)}
+	if state!=CredentialProvisioningActive{t.Fatalf("state=%q, want active",state)}
+	if fake.statusRequest.GetCredentialRef()!="cred_status" || fake.statusRequest.GetPurpose()!=cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE{
+		t.Fatalf("unexpected status request: %+v",fake.statusRequest)
 	}
 }
