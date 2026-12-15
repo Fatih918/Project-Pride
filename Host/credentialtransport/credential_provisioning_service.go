@@ -111,6 +111,8 @@ func mapCredentialProvisioningError(err error) error {
 	case errors.Is(err, credentiallifecycle.ErrInvalidRequest),
 		errors.Is(err, credentiallifecycle.ErrInvalidProvisioningTTL):
 		return status.Error(codes.InvalidArgument, "credential provisioning request is invalid")
+	case errors.Is(err, credentialledger.ErrProvisioningIdempotencyConflict):
+		return status.Error(codes.InvalidArgument, "credential provisioning request ID was reused with different parameters or a completed attempt")
 	case errors.Is(err, credentiallifecycle.ErrCredentialReferenceGeneration):
 		return status.Error(codes.Unavailable, "credential reference generation is unavailable")
 	case errors.Is(err, credentiallifecycle.ErrPayloadUnverified):
