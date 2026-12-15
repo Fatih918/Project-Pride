@@ -23,6 +23,7 @@ func (h *bootstrapHostStub) BeginCredentialProvisioning(_ context.Context, _ tim
 	h.beginCalls++
 	return credential.CredentialProvisioningSession{
 		CredentialRef: h.ref,
+		State: credential.CredentialProvisioningPending,
 		Handle: h.handle,
 		ExpiresAt: time.Now().Add(time.Minute),
 	}, nil
