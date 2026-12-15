@@ -166,10 +166,14 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 		if err != nil { return nil, err }
 		return payload.Value, nil
 	}
-	provisioner, err := NewCredentialProvisioningService(host, NewEnvelopeEncryptedStore(raw, mustEnvelopeEncryptor(t, host)), 5*time.Minute)
+	journal, err := NewSQLiteProvisioningJournal(ctx, dsn)
+	if err != nil { _ = raw.Close(); t.Fatalf("open provisioning journal: %v",err) }
+	provisioner, err := NewCredentialProvisioningServiceWithJournal(host, NewEnvelopeEncryptedStore(raw, mustEnvelopeEncryptor(t, host)), journal, 5*time.Minute)
 	if err != nil { _ = raw.Close(); t.Fatalf("create provisioning service: %v", err) }
 	ref, err := provisioner.Create(ctx, []byte("provider-secret-e2e"))
-	if err != nil { _ = raw.Close(); t.Fatalf("provision credential: %v", err) }
+	if err != nil { _ = journal.Close(); _ = raw.Close(); t.Fatalf("provision credential: %v", err) }
+	incomplete,err:=journal.Incomplete(ctx)
+	if err!=nil || len(incomplete)!=0 { _ = journal.Close(); _ = raw.Close(); t.Fatalf("successful provisioning left journal records: %v (%v)",incomplete,err) }
 	if ref != hostRPC.nextRef || !hostRPC.active[ref] {
 		_ = raw.Close()
 		t.Fatalf("Host did not activate issued reference: ref=%q active=%v", ref, hostRPC.active[ref])
@@ -185,11 +189,17 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 		t.Fatalf("persisted payload is not Envelope v1: %v", err)
 	}
 	if err := raw.Close(); err != nil { t.Fatalf("close SQLite for restart: %v", err) }
+	if err := journal.Close(); err != nil { t.Fatalf("close journal for restart: %v",err) }
 
 	// Reopen the same durable database and resolve through the production
 	// credential Service/Resolver path. The Host grant remains authoritative.
 	rawAfterRestart, serviceAfterRestart, resolverAfterRestart := openRuntime()
 	defer rawAfterRestart.Close()
+	journalAfterRestart,err:=NewSQLiteProvisioningJournal(ctx,dsn)
+	if err!=nil{t.Fatalf("reopen provisioning journal: %v",err)}
+	defer journalAfterRestart.Close()
+	provisionerAfterRestart,err:=NewCredentialProvisioningServiceWithJournal(host,NewEnvelopeEncryptedStore(rawAfterRestart,mustEnvelopeEncryptor(t,host)),journalAfterRestart,5*time.Minute)
+	if err!=nil{t.Fatalf("recreate provisioning service: %v",err)}
 	hostRPC.payload = func(ref string) ([]byte, error) {
 		payload, err := rawAfterRestart.Get(ctx, ref)
 		if err != nil { return nil, err }
@@ -198,6 +208,14 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 	hostRPC.delete = func(ref string) error {
 		return serviceAfterRestart.DeleteIdempotent(ctx, ref)
 	}
+	// Simulate process death after Host committed activation but before the
+	// Module removed its journal row. Recovery must trust Host status, verify
+	// the ciphertext envelope, and retain the usable credential.
+	if err:=journalAfterRestart.RecordPending(ctx,ref);err!=nil{t.Fatal(err)}
+	if err:=journalAfterRestart.MarkPayloadPersisted(ctx,ref);err!=nil{t.Fatal(err)}
+	if err:=provisionerAfterRestart.Recover(ctx);err!=nil{t.Fatalf("recover active provisioning after restart: %v",err)}
+	incomplete,err=journalAfterRestart.Incomplete(ctx)
+	if err!=nil || len(incomplete)!=0{t.Fatalf("active recovery left journal records: %v (%v)",incomplete,err)}
 	resolved, err := resolverAfterRestart.Resolve(ctx, ref)
 	if err != nil { t.Fatalf("resolve credential after restart: %v", err) }
 	if !bytes.Equal(resolved, []byte("provider-secret-e2e")) {
@@ -207,7 +225,7 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 
 	// Revoke is Host-authoritative. The fake Host withdraws its grant first,
 	// then invokes the Module-owned idempotent payload deletion contract.
-	if err := provisioner.RevokeCredential(ctx, ref); err != nil {
+	if err := provisionerAfterRestart.RevokeCredential(ctx, ref); err != nil {
 		t.Fatalf("Host credential revocation: %v", err)
 	}
 	if hostRPC.active[ref] {
