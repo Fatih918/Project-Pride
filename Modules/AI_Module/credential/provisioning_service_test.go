@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -38,6 +39,7 @@ func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, tt
 func (h *provisioningHostStub) RevokeCredential(_ context.Context, ref string) error {
 	h.revokeCalls++
 	h.revokedRef = ref
+	if h.revokeErr==nil { h.status=CredentialProvisioningRevoked }
 	return h.revokeErr
 }
 func (h *provisioningHostStub) GetCredentialProvisioningStatus(_ context.Context, _ string) (CredentialProvisioningState,error) {
@@ -68,6 +70,10 @@ func (s *provisioningPayloadStub) CreateForProvisioning(_ context.Context, ref s
 	s.ref, s.handle, s.operationID = ref, handle, operationID
 	s.secret, s.dek = append([]byte(nil), secret...), append([]byte(nil), dek...)
 	return s.err
+}
+func (s *provisioningPayloadStub) VerifyPayload(_ context.Context, ref string) error {
+	if s.ref!="" && s.ref!=ref{return ErrNotFound}
+	return nil
 }
 
 func TestCredentialProvisioningServiceRunsHostOwnedLifecycle(t *testing.T) {
@@ -204,4 +210,43 @@ func TestCredentialProvisioningServiceDelegatesRevocationToHost(t *testing.T) {
 	if host.revokeCalls != 1 || host.revokedRef != "cred_host_owned" {
 		t.Fatalf("Host revoke calls/ref = %d/%q", host.revokeCalls, host.revokedRef)
 	}
+}
+
+func TestCredentialProvisioningServiceRecoversLostBeginResponseAfterRestart(t *testing.T){
+	ctx:=context.Background()
+	dsn:="file:"+filepath.ToSlash(filepath.Join(t.TempDir(),"begin-recovery.db"))
+	journal,err:=NewSQLiteProvisioningJournal(ctx,dsn);if err!=nil{t.Fatal(err)}
+	host:=&provisioningHostStub{
+		beginErr:errors.New("Host committed Begin but response was lost"),
+		session:CredentialProvisioningSession{
+			CredentialRef:"cred_begin_lost_response",
+			State:CredentialProvisioningPending,
+			Handle:"rotated-after-retry",
+			ExpiresAt:time.Now().Add(time.Minute),
+		},
+	}
+	payload:=&provisioningPayloadStub{}
+	service,err:=NewCredentialProvisioningServiceWithJournal(host,payload,journal,DefaultCredentialProvisioningTTL)
+	if err!=nil{t.Fatal(err)}
+	if _,err:=service.Create(ctx,[]byte("secret"));err==nil{t.Fatal("expected simulated Begin transport failure")}
+	records,err:=journal.Incomplete(ctx);if err!=nil{t.Fatal(err)}
+	if len(records)!=1 || records[0].Phase!=ProvisioningPhaseBeginIntent || records[0].CredentialRef!=""{
+		t.Fatalf("journal did not retain unresolved Begin intent: %#v",records)
+	}
+	requestID:=records[0].RequestID
+	if err:=journal.Close();err!=nil{t.Fatal(err)}
+
+	reopened,err:=NewSQLiteProvisioningJournal(ctx,dsn);if err!=nil{t.Fatal(err)}
+	defer reopened.Close()
+	restarted,err:=NewCredentialProvisioningServiceWithJournal(host,payload,reopened,DefaultCredentialProvisioningTTL)
+	if err!=nil{t.Fatal(err)}
+	if err:=restarted.Recover(ctx);err!=nil{t.Fatalf("recover lost Begin response: %v",err)}
+	if host.beginCalls!=2 || host.lastRequestID!=requestID{
+		t.Fatalf("Begin retry calls/request ID = %d/%q, want 2/%q",host.beginCalls,host.lastRequestID,requestID)
+	}
+	if host.revokedRef!="cred_begin_lost_response" || host.status!=CredentialProvisioningRevoked{
+		t.Fatalf("unresolved Host Begin was not safely revoked: ref=%q state=%q",host.revokedRef,host.status)
+	}
+	records,err=reopened.Incomplete(ctx)
+	if err!=nil || len(records)!=0{t.Fatalf("recovery journal not cleared: %#v (%v)",records,err)}
 }
