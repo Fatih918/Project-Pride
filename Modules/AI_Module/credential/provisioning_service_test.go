@@ -21,6 +21,9 @@ type provisioningHostStub struct {
 	revokeErr error
 	revokeCalls int
 	revokedRef string
+	beginErr error
+	beginCalls int
+	lastRequestID string
 	status CredentialProvisioningState
 	statusErr error
 	statusCalls int
