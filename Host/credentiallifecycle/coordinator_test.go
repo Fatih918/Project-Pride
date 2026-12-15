@@ -385,3 +385,32 @@ func TestReconcileExpiresAndCleansPendingProvisioning(t *testing.T) {
 		t.Fatalf("expired handle remained valid: %v", err)
 	}
 }
+
+
+func TestProvisioningStatusReturnsDurableOwnershipState(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	state, err := f.coordinator.ProvisioningStatus(context.Background(), f.key)
+	if err != nil { t.Fatal(err) }
+	if state != credentialledger.StatePending { t.Fatalf("status = %q, want pending", state) }
+	f.verifier.err = nil
+	if err := f.coordinator.Activate(context.Background(), f.key, f.handle); err != nil { t.Fatal(err) }
+	state, err = f.coordinator.ProvisioningStatus(context.Background(), f.key)
+	if err != nil { t.Fatal(err) }
+	if state != credentialledger.StateActive { t.Fatalf("status = %q, want active", state) }
+	if err := f.coordinator.Revoke(context.Background(), f.key); err != nil { t.Fatal(err) }
+	state, err = f.coordinator.ProvisioningStatus(context.Background(), f.key)
+	if err != nil { t.Fatal(err) }
+	if state != credentialledger.StateRevoked { t.Fatalf("status = %q, want revoked", state) }
+}
+
+func TestProvisioningStatusRejectsUnknownOwnerAndCanceledContext(t *testing.T) {
+	f := newFixture(t)
+	f.createPending(t)
+	other := f.key
+	other.WorkloadID = "different-workload"
+	if _, err := f.coordinator.ProvisioningStatus(context.Background(), other); !errors.Is(err, credentialledger.ErrNotFound) { t.Fatalf("foreign workload status error = %v, want not found", err) }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := f.coordinator.ProvisioningStatus(ctx, f.key); !errors.Is(err, context.Canceled) { t.Fatalf("canceled status error = %v, want context canceled", err) }
+}

@@ -161,6 +161,29 @@ func (c *Coordinator) Activate(ctx context.Context, key credentialledger.Key, ha
 	return c.publishSnapshot(ctx)
 }
 
+// ProvisioningStatus returns the durable ownership state for an exact key.
+// Callers must derive installation and workload identity from an authenticated
+// Host principal before invoking this method. It does not expose attempt handles
+// or grant any credential-key capability.
+func (c *Coordinator) ProvisioningStatus(ctx context.Context, key credentialledger.Key) (credentialledger.State, error) {
+	if ctx == nil {
+		return "", ErrInvalidRequest
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if c == nil || !credentialledgerKeyValid(key) {
+		return "", ErrInvalidRequest
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	record, err := c.ledger.Get(ctx, key)
+	if err != nil {
+		return "", fmt.Errorf("get credential provisioning status: %w", err)
+	}
+	return record.State, nil
+}
+
 // Revoke persists revocation intent, withdraws runtime authorization, and
 // deletes the payload only after both steps are complete. A failed deletion
 // leaves a durable revoking tombstone that can be retried by Revoke or Reconcile.
