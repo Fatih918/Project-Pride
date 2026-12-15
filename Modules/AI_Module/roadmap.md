@@ -287,9 +287,9 @@ Architecture invariants:
 - [x] Add AI Module Host provisioning client and service: Begin → provisioning-scoped DEK wrap → create-only ciphertext persistence → Activate (PR #319).
 - [x] Ensure payload collision cannot overwrite an existing credential and activation is never requested before durable payload insertion (PR #319).
 - [x] Wire Host provisioning into the standalone executable's first-run Gemini/OpenAI bootstrap; Host-backed composition uses the same HostKeyProvider for Envelope v1 storage and provisioning, while explicit legacy mode remains compatibility-only (M2.6.3).
-- [ ] Add integration coverage from management request through Host issuance, encrypted persistence, activation, reference resolution, and provider execution.
+- [ ] Add and verify integration coverage from management request through Host issuance, encrypted persistence, activation, reference resolution, and provider execution (PR #328 adds the contract-level acceptance test; CI pending).
 - [x] Expose an authenticated, owner-scoped Host lifecycle status query for pending/active/revoking/revoked credential references (Host PR #325 merged; Host and AI SDK Protocol CI passed).
-- [ ] Verify all provisioning restart/crash points, including the pre-journal Begin response-loss window. PR #326 merged; durable Module journal recovery covers post-reference pending/payload-persisted/uncertain-activation windows. PR #327 adds pre-Begin intent/idempotency recovery; CI and merge evidence pending.
+- [x] Implement durable recovery for post-reference provisioning windows (PR #326 merged) and the pre-journal Begin response-loss window (PR #327 merged; Host Credential Lifecycle and AI SDK Protocol CI passed).
 
 **Exit criteria:** Every production-created credential has a Host-issued reference and active Host ownership before it can be resolved for provider execution; uncertain outcomes are reconcilable after process restart.
 
@@ -580,10 +580,10 @@ status-query failure, or an invalid active payload fails startup closed.
 PR #326 tests the lost Activate response after Host commit, journal persistence
 across SQLite reopen, active-state recovery, and pending-state cleanup. These
 tests are deterministic Host-RPC contract tests, not live Unix-socket Host
-process tests. The pre-journal Begin response-loss window remains open because
-Begin does not yet accept a caller idempotency key or expose a scoped pending
-attempt listing. Do not mark all of M2.6 complete until that protocol gap and
-the broader lifecycle acceptance criteria are closed.
+process tests. PR #327 closes the pre-journal Begin response-loss window using
+a caller-stable request ID, Host-side idempotency mapping, and durable Module
+intent replay. Do not mark all of M2.6 complete until end-to-end management
+acceptance and supported deployment-profile gates are verified.
 
 
 ## 14. Pre-journal Host Begin crash window (PR #327)
@@ -601,6 +601,22 @@ canonical credential reference, and reconciled through the authoritative
 lifecycle status. Pending/revoking or unexpectedly active orphaned records are
 revoked and verified as revoked before the journal row is cleared. Expired or
 already-revoked attempts are returned without a usable handle and are safely
-reconciled. PR #327 CI and merge evidence remain pending; do not mark M2.6
-complete until the full integration acceptance and supported-platform gates
-are verified.
+reconciled. PR #327 merged to main at merge commit `ce90f26`; Host Credential
+Lifecycle and AI SDK Protocol workflows passed. The broader management-to-provider
+acceptance and supported-platform gates remain open.
+
+
+## 15. Host provisioning management-to-provider acceptance (PR #328)
+
+PR #328 adds an AI Module integration acceptance test that starts at
+`ConfigurationService.Create` with a provider secret. It exercises Host-issued
+reference creation, provisioning-scoped DEK wrapping, Envelope v1 persistence,
+Host activation, configuration selection, credential resolution, and provider
+execution through the executor.
+
+The test asserts that the persisted payload is not plaintext, the provisioning
+journal is empty after successful provisioning, and the provider receives the
+expected decrypted credential. Its Host is an in-process contract test double;
+it does not prove real Host-process behavior, Unix-socket peer authentication,
+or cross-process deployment suitability. Keep M2.6 open until PR #328 CI and
+the remaining supported deployment-profile acceptance evidence pass.
