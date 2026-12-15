@@ -159,6 +159,7 @@ PRAGMA user_version = 3;
 		if _, err := db.Exec(wrapClaimSchema); err != nil {
 			return fmt.Errorf("migrate credential provisioning wrap claims: %w", err)
 		}
+		version = 3
 	}
 	if version == 3 {
 		const idempotencySchema = `
