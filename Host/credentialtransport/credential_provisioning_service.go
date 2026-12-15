@@ -35,16 +35,17 @@ func (s *CredentialKeyServiceServer) BeginCredentialProvisioning(
 	if err != nil {
 		return nil, err
 	}
-	if req.GetTtlSeconds() == 0 {
+	if req.GetTtlSeconds() == 0 || req.GetRequestId() == "" || len(req.GetRequestId()) > 128 {
 		return nil, status.Error(codes.InvalidArgument, "credential provisioning TTL is invalid")
 	}
 
-	session, err := s.lifecycle.BeginCredentialProvisioning(
+	session, err := s.lifecycle.BeginCredentialProvisioningIdempotent(
 		ctx,
 		principal.InstallationID,
 		principal.WorkloadID,
 		purpose,
 		time.Duration(req.GetTtlSeconds())*time.Second,
+		req.GetRequestId(),
 	)
 	if err != nil {
 		return nil, mapCredentialProvisioningError(err)
