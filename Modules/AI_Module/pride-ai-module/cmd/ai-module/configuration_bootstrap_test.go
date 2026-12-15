@@ -19,7 +19,7 @@ type bootstrapHostStub struct {
 	revokeErr error
 }
 
-func (h *bootstrapHostStub) BeginCredentialProvisioning(_ context.Context, _ time.Duration) (credential.CredentialProvisioningSession, error) {
+func (h *bootstrapHostStub) BeginCredentialProvisioning(_ context.Context, _ time.Duration, _ string) (credential.CredentialProvisioningSession, error) {
 	h.beginCalls++
 	return credential.CredentialProvisioningSession{
 		CredentialRef: h.ref,
