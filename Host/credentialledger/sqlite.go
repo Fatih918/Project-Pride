@@ -398,22 +398,22 @@ func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
 			WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
 			key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef))
 		if scanErr!=nil{return Record{},time.Time{},false,scanErr}
-		if record.State!=StatePending{return Record{},time.Time{},ErrProvisioningIdempotencyConflict}
+		if record.State!=StatePending{return record,time.Time{},false,nil}
 		var storedHandle []byte
 		var attemptState string
 		var created,expiry,updated int64
 		scanErr=tx.QueryRowContext(ctx,`SELECT handle_hash,state,created_at_ns,expires_at_ns,updated_at_ns
 			FROM credential_provisioning_attempts WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
 			key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef).Scan(&storedHandle,&attemptState,&created,&expiry,&updated)
-		if scanErr!=nil{return Record{},time.Time{},fmt.Errorf("read existing idempotent provisioning attempt: %w",scanErr)}
+		if scanErr!=nil{return Record{},time.Time{},false,fmt.Errorf("read existing idempotent provisioning attempt: %w",scanErr)}
 		existingExpiry:=time.Unix(0,expiry).UTC()
 		if attemptState!=string(ProvisioningAttemptActive) || !now.Before(existingExpiry) {
-			return Record{},time.Time{},ErrProvisioningAttemptExpired
+			return record,existingExpiry,false,nil
 		}
 		if _,err:=tx.ExecContext(ctx,`UPDATE credential_provisioning_attempts
 			SET handle_hash=?,updated_at_ns=? WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=? AND state=?`,
 			handleHash[:],now.UnixNano(),key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef,string(ProvisioningAttemptActive));err!=nil{
-			return Record{},time.Time{},fmt.Errorf("rotate idempotent provisioning handle: %w",err)
+			return Record{},time.Time{},false,fmt.Errorf("rotate idempotent provisioning handle: %w",err)
 		}
 		if err:=tx.Commit();err!=nil{return Record{},time.Time{},fmt.Errorf("commit idempotent provisioning replay: %w",err)}
 		return record,existingExpiry,true,nil
@@ -424,20 +424,20 @@ func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
 		(installation_id,workload_id,purpose,credential_ref,state,revision,created_at_ns,updated_at_ns)
 		VALUES(?,?,?,?,?,1,?,?) ON CONFLICT DO NOTHING`,
 		key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef,string(StatePending),now.UnixNano(),now.UnixNano())
-	if err!=nil{return Record{},time.Time{},fmt.Errorf("create idempotent pending ownership: %w",err)}
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("create idempotent pending ownership: %w",err)}
 	affected,err:=result.RowsAffected()
-	if err!=nil || affected!=1{return Record{},time.Time{},ErrConflict}
+	if err!=nil || affected!=1{return Record{},time.Time{},false,ErrConflict}
 	_,err=tx.ExecContext(ctx,`INSERT INTO credential_provisioning_attempts
 		(installation_id,workload_id,purpose,credential_ref,handle_hash,state,created_at_ns,expires_at_ns,updated_at_ns)
 		VALUES(?,?,?,?,?,?,?,?,?)`,
 		key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef,handleHash[:],string(ProvisioningAttemptActive),now.UnixNano(),expiresAt.UnixNano(),now.UnixNano())
-	if err!=nil{return Record{},time.Time{},fmt.Errorf("persist idempotent provisioning attempt: %w",err)}
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("persist idempotent provisioning attempt: %w",err)}
 	_,err=tx.ExecContext(ctx,`INSERT INTO credential_provisioning_idempotency
 		(installation_id,workload_id,purpose,request_hash,request_fingerprint,credential_ref,created_at_ns)
 		VALUES(?,?,?,?,?,?,?)`,
 		key.InstallationID,key.WorkloadID,key.Purpose,requestHash[:],fingerprint[:],key.CredentialRef,now.UnixNano())
-	if err!=nil{return Record{},time.Time{},fmt.Errorf("persist provisioning idempotency mapping: %w",err)}
-	if err:=tx.Commit();err!=nil{return Record{},time.Time{},fmt.Errorf("commit idempotent provisioning reservation: %w",err)}
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("persist provisioning idempotency mapping: %w",err)}
+	if err:=tx.Commit();err!=nil{return Record{},time.Time{},false,fmt.Errorf("commit idempotent provisioning reservation: %w",err)}
 	return Record{Key:key,State:StatePending,Revision:1,CreatedAt:now,UpdatedAt:now},expiresAt,true,nil
 }
 
