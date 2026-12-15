@@ -216,6 +216,19 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 	if err:=provisionerAfterRestart.Recover(ctx);err!=nil{t.Fatalf("recover active provisioning after restart: %v",err)}
 	incomplete,err=journalAfterRestart.Incomplete(ctx)
 	if err!=nil || len(incomplete)!=0{t.Fatalf("active recovery left journal records: %v (%v)",incomplete,err)}
+
+	// A process can also exit after journaling Host Begin but before payload
+	// persistence. Startup must revoke the pending Host record and clear it.
+	pendingRef:="cred_pending_after_crash"
+	hostRPC.pending[pendingRef]="transient-handle-not-journaled"
+	if err:=journalAfterRestart.RecordPending(ctx,pendingRef);err!=nil{t.Fatal(err)}
+	if err:=provisionerAfterRestart.Recover(ctx);err!=nil{t.Fatalf("recover pending provisioning after restart: %v",err)}
+	if !hostRPC.revoked[pendingRef] || hostRPC.pending[pendingRef]!=""{
+		t.Fatal("pending Host provisioning was not revoked during recovery")
+	}
+	incomplete,err=journalAfterRestart.Incomplete(ctx)
+	if err!=nil || len(incomplete)!=0{t.Fatalf("pending recovery left journal records: %v (%v)",incomplete,err)}
+
 	resolved, err := resolverAfterRestart.Resolve(ctx, ref)
 	if err != nil { t.Fatalf("resolve credential after restart: %v", err) }
 	if !bytes.Equal(resolved, []byte("provider-secret-e2e")) {
