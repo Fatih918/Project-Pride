@@ -101,3 +101,10 @@ through the authenticated Module control plane, and activate ownership only
 after verification. The Host must supply trusted Module verifier/deleter
 adapters before enabling credential lifecycle operations. A validate-then-wrap
 sequence outside the coordinator is not safe.
+
+
+## Owner-scoped provisioning status query
+
+The authenticated credential-key RPC exposes a read-only status query for an exact credential reference. The transport derives installation and workload identity from the authenticated local IPC principal; the caller cannot supply or override either identity. The query returns only the durable lifecycle state (pending, active, revoking, or revoked). It never returns the provisioning handle, handle hash, ledger metadata, authorization grants, or key material.
+
+This query is intended for recovery after an activation RPC has an uncertain transport outcome. Active proves Host committed ownership; pending means activation did not commit; revoking and revoked mean the credential must not be treated as usable. Unknown references and references belonging to another workload both return NotFound to avoid disclosing cross-workload existence. The query itself does not mutate lifecycle state or replace the Module durable recovery journal.
