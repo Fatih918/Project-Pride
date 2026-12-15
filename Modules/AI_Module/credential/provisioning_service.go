@@ -183,6 +183,10 @@ func (s *CredentialProvisioningService) Recover(ctx context.Context) error {
 			} else if state==CredentialProvisioningActive {
 				revokeErr:=s.host.RevokeCredential(ctx,record.CredentialRef)
 				if revokeErr!=nil{failures=append(failures,fmt.Errorf("active credential from unbound Begin intent %q could not be revoked: %w",record.RequestID,revokeErr));continue}
+				state,queryErr=reader.GetCredentialProvisioningStatus(ctx,record.CredentialRef)
+				if queryErr!=nil || state!=CredentialProvisioningRevoked {
+					failures=append(failures,fmt.Errorf("active credential from unbound Begin intent %q did not reach revoked state: state=%s err=%v",record.RequestID,state,queryErr));continue
+				}
 			} else if state!=CredentialProvisioningRevoked {
 				failures=append(failures,fmt.Errorf("recovered Begin intent %q has unknown state %q",record.RequestID,state));continue
 			}
