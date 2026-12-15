@@ -48,14 +48,17 @@ type bootstrapPayloadWriterStub struct {
 	calls int
 	ref string
 	secret []byte
-	storage *credential.MemoryStore
+	storage *credential.SQLiteStore
 }
 
 func (w *bootstrapPayloadWriterStub) CreateForProvisioning(ctx context.Context, ref string, secret, _ []byte, _, _ string) error {
 	w.calls++
 	w.ref = ref
 	w.secret = append([]byte(nil), secret...)
-	return w.storage.SetIfAbsent(ctx, credential.Credential{Ref: ref, Value: secret})
+	// The production encrypted store persists into the same SQLite database
+	// used by ConfigurationStore. The test writer stores an opaque marker;
+	// encryption behavior is covered by credential package tests.
+	return w.storage.SetIfAbsent(ctx, credential.Credential{Ref: ref, Value: []byte("test-encrypted-payload")})
 }
 
 func TestFirstRunBootstrapUsesHostProvisioningBeforePersistingConfiguration(t *testing.T) {
@@ -64,14 +67,20 @@ func TestFirstRunBootstrapUsesHostProvisioningBeforePersistingConfiguration(t *t
 	t.Setenv("GEMINI_API_KEY", "test-provider-secret")
 	t.Setenv("PRIDE_AI_GEMINI_MODEL", "test-model")
 
-	configurations, err := configuration.NewSQLiteStore(ctx, "file:"+t.TempDir()+"/bootstrap.db")
+	dsn := "file:" + t.TempDir() + "/bootstrap.db"
+	configurations, err := configuration.NewSQLiteStore(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer configurations.Close()
 
+	credentialStore, err := credential.NewSQLiteStore(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer credentialStore.Close()
+
 	host := &bootstrapHostStub{ref: "cred_host_bootstrap", handle: "one-time-handle"}
-	credentialStore := credential.NewMemoryStore()
 	payloadWriter := &bootstrapPayloadWriterStub{storage: credentialStore}
 	resolver := credential.NewService(credentialStore)
 	service, provisioner, err := newConfigurationManagementService(configurations, resolver, host, payloadWriter)
