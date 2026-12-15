@@ -51,6 +51,7 @@ type PayloadVerifier interface {
 // one coordinator for a ledger/authorizer pair and must not mutate either
 // dependency independently.
 type ProvisioningSession struct {
+	CredentialRef string
 	Handle string
 	ExpiresAt time.Time
 }
@@ -119,7 +120,7 @@ func (c *Coordinator) BeginProvisioningIdempotent(ctx context.Context,key creden
 	defer c.mu.Unlock()
 	record,expiry,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,fingerprint,handleHash,expiresAt)
 	if err!=nil{return ProvisioningSession{},fmt.Errorf("reserve idempotent credential provisioning attempt: %w",err)}
-	return ProvisioningSession{Handle:handle,ExpiresAt:expiry},nil
+	return ProvisioningSession{CredentialRef:record.Key.CredentialRef,Handle:handle,ExpiresAt:expiry},nil
 }
 
 // validateProvisioningAttempt validates the exact pending tuple and one-time
