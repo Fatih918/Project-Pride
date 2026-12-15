@@ -49,7 +49,6 @@ func (c *Coordinator) BeginCredentialProvisioningIdempotent(
 		if errors.Is(err,credentialledger.ErrConflict){continue}
 		if err!=nil{return CredentialProvisioningSession{},err}
 		key.CredentialRef=session.CredentialRef
-		key.CredentialRef=session.CredentialRef
 		return CredentialProvisioningSession{Key:key,ProvisioningSession:session},nil
 	}
 	return CredentialProvisioningSession{},fmt.Errorf("%w: exhausted credential reference collision retries",ErrCredentialReferenceGeneration)
