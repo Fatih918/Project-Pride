@@ -83,7 +83,10 @@ func TestFirstRunBootstrapUsesHostProvisioningBeforePersistingConfiguration(t *t
 	host := &bootstrapHostStub{ref: "cred_host_bootstrap", handle: "one-time-handle"}
 	payloadWriter := &bootstrapPayloadWriterStub{storage: credentialStore}
 	resolver := credential.NewService(credentialStore)
-	service, provisioner, err := newConfigurationManagementService(configurations, resolver, host, payloadWriter)
+	journal, err := credential.NewSQLiteProvisioningJournal(ctx, dsn)
+	if err != nil { t.Fatal(err) }
+	defer journal.Close()
+	service, provisioner, err := newConfigurationManagementServiceWithJournal(configurations, resolver, host, payloadWriter, journal)
 	if err != nil {
 		t.Fatalf("compose Host-backed configuration service: %v", err)
 	}
