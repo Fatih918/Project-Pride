@@ -92,7 +92,6 @@ func TestBeginCredentialProvisioningRPCUsesAuthenticatedWorkload(t *testing.T) {
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		TtlSeconds: 60,
 		RequestId: "test-begin-request",
-		RequestId: "test-begin-request",
 	})
 	if err != nil {
 		t.Fatal(err)
