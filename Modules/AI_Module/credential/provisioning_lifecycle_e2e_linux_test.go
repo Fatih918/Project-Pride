@@ -66,6 +66,7 @@ func (h *provisioningLifecycleRPC) BeginCredentialProvisioning(_ context.Context
 	h.pending[h.nextRef] = handle
 	return &cryptographypb.BeginCredentialProvisioningResponse{
 		CredentialRef: h.nextRef, ProvisioningHandle: handle,
+		State: cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING,
 		ExpiresAtUnixMs: time.Now().Add(time.Duration(req.GetTtlSeconds()) * time.Second).UnixMilli(),
 	}, nil
 }
