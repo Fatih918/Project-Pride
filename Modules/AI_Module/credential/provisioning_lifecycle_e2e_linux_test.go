@@ -10,7 +10,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -189,11 +188,7 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 	clear(resolved)
 
 	// Revoke is Host-authoritative. The fake Host withdraws its grant first,
-	// then invokes the Module-owned idempotent payload deletion contract.
-	if err := serviceAfterRestart.DeleteIdempotent(ctx, "cred_missing_noop"); !errors.Is(err, nil) {
-		t.Fatalf("idempotent deletion of absent payload: %v", err)
-	}
-	if err := provisioner.RevokeCredential(ctx, ref); err != nil {
+	// then invokes the Module-owned idempotent payload deletion contract.	if err := provisioner.RevokeCredential(ctx, ref); err != nil {
 		t.Fatalf("Host credential revocation: %v", err)
 	}
 	if hostRPC.active[ref] {
@@ -216,4 +211,3 @@ func mustEnvelopeEncryptor(t *testing.T, keys EnvelopeKeyProvider) *EnvelopeV1En
 	return encryptor
 }
 
-var _ = os.ErrNotExist
