@@ -44,3 +44,15 @@ must not be treated as production authorization by itself.
 Tests cover persistence across reopen, valid and invalid transitions, stale
 revision rejection, duplicate keys, tombstone retention, and unsafe path
 rejection.
+
+
+## Idempotent provisioning Begin
+
+The Host ledger binds a SHA-256 digest of the caller request ID to the
+authenticated installation/workload/purpose tuple and the generated credential
+reference. The raw request ID and one-time handle are not stored. Replaying the
+same request ID with an identical purpose/TTL returns the same reference and,
+while the pending attempt remains live, rotates the stored handle hash while
+preserving the original expiry. A completed or expired attempt returns its
+reference and state without issuing another usable handle. Reusing the request
+ID with different parameters is rejected.
