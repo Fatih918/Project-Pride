@@ -91,7 +91,21 @@ func run() error {
 	defer closeWithLog("credential database", credentialDatabase.Close)
 
 	credentialService := credential.NewService(encryptedCredentialStore)
-	if err := ensureInitialAIConfiguration(ctx, configurationStore, credentialService); err != nil {
+	var hostProvisioner credential.CredentialProvisioner
+	if credentialKeyProvider != nil {
+		hostProvisioner = credentialKeyProvider
+	}
+	configurationService, credentialProvisioner, err := newConfigurationManagementService(
+		configurationStore,
+		credentialService,
+		hostProvisioner,
+		encryptedCredentialStore,
+	)
+	if err != nil {
+		return fmt.Errorf("configure AI credential management: %w", err)
+	}
+	credentialCleanup := bootstrapCredentialCleanupFor(credentialProvisioner, credentialService)
+	if err := ensureInitialAIConfiguration(ctx, configurationStore, configurationService, credentialCleanup); err != nil {
 		return err
 	}
 
@@ -218,7 +232,8 @@ func run() error {
 func ensureInitialAIConfiguration(
 	ctx context.Context,
 	configurations *configuration.SQLiteStore,
-	credentials *credential.Service,
+	service *configuration.ConfigurationService,
+	cleanupCredential bootstrapCredentialCleanup,
 ) error {
 	_, err := configurations.GetActive(ctx)
 	if err == nil {
@@ -229,7 +244,6 @@ func ensureInitialAIConfiguration(
 	}
 
 	implementationRef := envOrDefault("PRIDE_AI_IMPLEMENTATION", geminiImplementation)
-	service := configuration.NewConfigurationService(configurations, credentials)
 
 	switch implementationRef {
 	case geminiImplementation:
@@ -255,9 +269,9 @@ func ensureInitialAIConfiguration(
 		if err := configurations.Select(ctx, created.Ref); err != nil {
 			return rollbackInitialConfiguration(
 				configurations,
-				credentials,
 				created,
 				fmt.Errorf("select initial Gemini configuration: %w", err),
+				cleanupCredential,
 			)
 		}
 		log.Printf("created initial Gemini configuration %s", created.Ref)
@@ -288,9 +302,9 @@ func ensureInitialAIConfiguration(
 		if err := configurations.Select(ctx, created.Ref); err != nil {
 			return rollbackInitialConfiguration(
 				configurations,
-				credentials,
 				created,
 				fmt.Errorf("select initial OpenAI configuration: %w", err),
+				cleanupCredential,
 			)
 		}
 		log.Printf("created initial OpenAI configuration %s", created.Ref)
@@ -315,9 +329,9 @@ func ensureInitialAIConfiguration(
 		if err := configurations.Select(ctx, created.Ref); err != nil {
 			return rollbackInitialConfiguration(
 				configurations,
-				credentials,
 				created,
 				fmt.Errorf("select initial Ollama configuration: %w", err),
+				cleanupCredential,
 			)
 		}
 		log.Printf("created initial Ollama configuration %s", created.Ref)
