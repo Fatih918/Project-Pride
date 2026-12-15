@@ -26,6 +26,23 @@ contains only the Host-issued credential reference, a bounded phase, and
 timestamps. It MUST NOT contain the one-time provisioning handle, provider
 secret, DEK, KEK, wrapped DEK, or provider request body.
 
+Before calling Host Begin, the Module writes a durable `begin_intent`
+journal row containing a random request ID. The request ID is not a bearer
+secret. Host scopes its SHA-256 digest to the authenticated installation,
+workload, and purpose, and atomically binds it to one generated credential
+reference. Replaying the same request ID with the same parameters returns that
+same reference and rotates the one-time handle hash without extending the
+original expiry. Reusing the request ID with different parameters is rejected.
+Host never persists the raw request ID or provisioning handle.
+
+If the Begin response is lost after Host commits, startup recovery replays the
+same request ID. It obtains the same reference, binds it to the journal, checks
+the Host lifecycle state, and revokes the incomplete attempt before clearing
+the journal. If the attempt is already expired, active, revoking, or revoked,
+Host returns the same reference and lifecycle state without issuing a usable
+handle; recovery then performs state-appropriate reconciliation. The request
+ID remains durable until the journal record is completed.
+
 The Module records the Host-issued reference immediately after Begin and
 before writing the payload. It advances the journal after the encrypted payload
 has been durably inserted. The journal is removed only after Host activation
