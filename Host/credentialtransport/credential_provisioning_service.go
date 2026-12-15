@@ -50,10 +50,22 @@ func (s *CredentialKeyServiceServer) BeginCredentialProvisioning(
 	if err != nil {
 		return nil, mapCredentialProvisioningError(err)
 	}
+	state:=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_UNSPECIFIED
+	switch session.State {
+	case credentialledger.StatePending:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING
+	case credentialledger.StateActive:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE
+	case credentialledger.StateRevoking:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKING
+	case credentialledger.StateRevoked:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKED
+	}
 	return &cryptographypb.BeginCredentialProvisioningResponse{
 		CredentialRef: session.Key.CredentialRef,
 		ProvisioningHandle: session.Handle,
 		ExpiresAtUnixMs: session.ExpiresAt.UnixMilli(),
+		State: state,
 	}, nil
 }
 
