@@ -31,6 +31,7 @@ type provisioningLifecycleRPC struct {
 	payload   func(string) ([]byte, error)
 	delete    func(string) error
 	revoked   map[string]bool
+	activationResponseLost bool
 }
 
 func newProvisioningLifecycleRPC() *provisioningLifecycleRPC {
@@ -39,6 +40,7 @@ func newProvisioningLifecycleRPC() *provisioningLifecycleRPC {
 		pending: make(map[string]string),
 		active:  make(map[string]bool),
 		revoked: make(map[string]bool),
+		activationResponseLost: true,
 		nextRef: "cred_host_lifecycle_e2e",
 	}
 }
@@ -89,6 +91,10 @@ func (h *provisioningLifecycleRPC) ActivateCredentialProvisioning(_ context.Cont
 	}
 	h.active[ref] = true
 	delete(h.pending, ref)
+	if h.activationResponseLost {
+		h.activationResponseLost=false
+		return nil,status.Error(codes.Unavailable,"simulated lost activation response after Host commit")
+	}
 	return &cryptographypb.ActivateCredentialProvisioningResponse{}, nil
 }
 
