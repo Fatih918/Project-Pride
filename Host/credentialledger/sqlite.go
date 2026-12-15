@@ -370,17 +370,17 @@ func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
 	key Key,
 	requestHash, fingerprint, handleHash [32]byte,
 	expiresAt time.Time,
-) (Record,time.Time,error) {
+) (Record,time.Time,bool,error) {
 	if s==nil || s.db==nil || !validKey(key) || zeroHandleHash(requestHash) || zeroHandleHash(fingerprint) || zeroHandleHash(handleHash) {
-		return Record{},time.Time{},ErrInvalidRecord
+		return Record{},time.Time{},false,ErrInvalidRecord
 	}
 	now:=time.Now().UTC()
 	expiresAt=expiresAt.UTC()
 	if !expiresAt.After(now) || expiresAt.Sub(now)>MaxProvisioningAttemptTTL {
-		return Record{},time.Time{},ErrInvalidProvisioningAttempt
+		return Record{},time.Time{},false,ErrInvalidProvisioningAttempt
 	}
 	tx,err:=s.db.BeginTx(ctx,nil)
-	if err!=nil{return Record{},time.Time{},fmt.Errorf("begin idempotent provisioning reservation: %w",err)}
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("begin idempotent provisioning reservation: %w",err)}
 	defer func(){_ = tx.Rollback()}()
 
 	var storedFingerprint []byte
@@ -391,13 +391,13 @@ func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
 		key.InstallationID,key.WorkloadID,key.Purpose,requestHash[:]).Scan(&storedFingerprint,&ref)
 	if err==nil {
 		if len(storedFingerprint)!=32 || subtle.ConstantTimeCompare(storedFingerprint,fingerprint[:])!=1 {
-			return Record{},time.Time{},ErrProvisioningIdempotencyConflict
+			return Record{},time.Time{},false,ErrProvisioningIdempotencyConflict
 		}
 		key.CredentialRef=ref
 		record,scanErr:=scanRecord(tx.QueryRowContext(ctx,selectRecord+`
 			WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
 			key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef))
-		if scanErr!=nil{return Record{},time.Time{},scanErr}
+		if scanErr!=nil{return Record{},time.Time{},false,scanErr}
 		if record.State!=StatePending{return Record{},time.Time{},ErrProvisioningIdempotencyConflict}
 		var storedHandle []byte
 		var attemptState string
@@ -416,7 +416,7 @@ func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
 			return Record{},time.Time{},fmt.Errorf("rotate idempotent provisioning handle: %w",err)
 		}
 		if err:=tx.Commit();err!=nil{return Record{},time.Time{},fmt.Errorf("commit idempotent provisioning replay: %w",err)}
-		return record,existingExpiry,nil
+		return record,existingExpiry,true,nil
 	}
 	if !errors.Is(err,sql.ErrNoRows){return Record{},time.Time{},fmt.Errorf("lookup provisioning idempotency key: %w",err)}
 
@@ -438,7 +438,7 @@ func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
 		key.InstallationID,key.WorkloadID,key.Purpose,requestHash[:],fingerprint[:],key.CredentialRef,now.UnixNano())
 	if err!=nil{return Record{},time.Time{},fmt.Errorf("persist provisioning idempotency mapping: %w",err)}
 	if err:=tx.Commit();err!=nil{return Record{},time.Time{},fmt.Errorf("commit idempotent provisioning reservation: %w",err)}
-	return Record{Key:key,State:StatePending,Revision:1,CreatedAt:now,UpdatedAt:now},expiresAt,nil
+	return Record{Key:key,State:StatePending,Revision:1,CreatedAt:now,UpdatedAt:now},expiresAt,true,nil
 }
 
 // GetProvisioningAttempt validates the presented handle hash and expiry. The
