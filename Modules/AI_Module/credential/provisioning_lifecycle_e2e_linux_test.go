@@ -232,6 +232,16 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 	if !hostRPC.revoked[pendingRef] || hostRPC.pending[pendingRef]!=""{
 		t.Fatal("pending Host provisioning was not revoked during recovery")
 	}
+
+	// Also cover the crash window after ciphertext persistence but before Host
+	// activation: Host revocation must remove the Module-owned payload.
+	pendingWithPayload:="cred_pending_payload_after_crash"
+	hostRPC.pending[pendingWithPayload]="another-transient-handle"
+	if err:=rawAfterRestart.SetIfAbsent(ctx,Credential{Ref:pendingWithPayload,Value:[]byte("opaque-ciphertext")});err!=nil{t.Fatal(err)}
+	if err:=journalAfterRestart.RecordPending(ctx,pendingWithPayload);err!=nil{t.Fatal(err)}
+	if err:=journalAfterRestart.MarkPayloadPersisted(ctx,pendingWithPayload);err!=nil{t.Fatal(err)}
+	if err:=provisionerAfterRestart.Recover(ctx);err!=nil{t.Fatalf("recover persisted pending payload: %v",err)}
+	if _,err:=rawAfterRestart.Get(ctx,pendingWithPayload);!errors.Is(err,ErrNotFound){t.Fatalf("pending payload after recovery: %v",err)}
 	incomplete,err=journalAfterRestart.Incomplete(ctx)
 	if err!=nil || len(incomplete)!=0{t.Fatalf("pending recovery left journal records: %v (%v)",incomplete,err)}
 
