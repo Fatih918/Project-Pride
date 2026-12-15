@@ -92,3 +92,15 @@ func TestBeginCredentialProvisioningRejectsInvalidInputs(t *testing.T) {
 		})
 	}
 }
+
+
+func TestBeginCredentialProvisioningIdempotentReturnsSameReference(t *testing.T) {
+	f:=newFixture(t)
+	first,err:=f.coordinator.BeginCredentialProvisioningIdempotent(context.Background(),"installation-test","ai-module",credentialkeys.PurposeAICredentialStorage,time.Minute,"stable-request-001")
+	if err!=nil{t.Fatal(err)}
+	second,err:=f.coordinator.BeginCredentialProvisioningIdempotent(context.Background(),"installation-test","ai-module",credentialkeys.PurposeAICredentialStorage,time.Minute,"stable-request-001")
+	if err!=nil{t.Fatal(err)}
+	if first.Key.CredentialRef!=second.Key.CredentialRef{t.Fatalf("reference changed across retries: %q != %q",first.Key.CredentialRef,second.Key.CredentialRef)}
+	if first.Handle==second.Handle || second.Handle==""{t.Fatal("idempotent retry did not rotate the one-time handle")}
+	if first.ExpiresAt!=second.ExpiresAt{t.Fatalf("retry changed expiry: %v != %v",first.ExpiresAt,second.ExpiresAt)}
+}

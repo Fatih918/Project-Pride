@@ -71,16 +71,17 @@ func TestHostKeyProviderBeginsAndActivatesHostIssuedCredential(t *testing.T) {
 			CredentialRef: "cred_host_issued",
 			ProvisioningHandle: "one-time-handle",
 			ExpiresAtUnixMs: expires.UnixMilli(),
+			State: cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING,
 		},
 		activateResponse: &cryptographypb.ActivateCredentialProvisioningResponse{},
 	}
 	provider := &HostKeyProvider{client: fake}
-	session, err := provider.BeginCredentialProvisioning(context.Background(), 5*time.Minute)
+	session, err := provider.BeginCredentialProvisioning(context.Background(), 5*time.Minute, "request-id-001")
 	if err != nil { t.Fatal(err) }
 	if session.CredentialRef != "cred_host_issued" || session.Handle != "one-time-handle" || !session.ExpiresAt.Equal(time.UnixMilli(expires.UnixMilli()).UTC()) {
 		t.Fatalf("unexpected provisioning session: %#v", session)
 	}
-	if fake.beginRequest.GetPurpose() != cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE || fake.beginRequest.GetTtlSeconds() != 300 {
+	if fake.beginRequest.GetPurpose() != cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE || fake.beginRequest.GetTtlSeconds() != 300 || fake.beginRequest.GetRequestId() != "request-id-001" {
 		t.Fatalf("unexpected Begin request: %#v", fake.beginRequest)
 	}
 	if err := provider.ActivateCredentialProvisioning(context.Background(), session.CredentialRef, session.Handle); err != nil {
@@ -98,7 +99,7 @@ func TestHostKeyProviderRejectsMalformedProvisioningSession(t *testing.T) {
 		ExpiresAtUnixMs: time.Now().Add(-time.Minute).UnixMilli(),
 	}}
 	provider := &HostKeyProvider{client: fake}
-	if _, err := provider.BeginCredentialProvisioning(context.Background(), time.Minute); !errors.Is(err, ErrInvalidCredentialProvisioningSession) {
+	if _, err := provider.BeginCredentialProvisioning(context.Background(), time.Minute, "request-id-invalid"); !errors.Is(err, ErrInvalidCredentialProvisioningSession) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -193,6 +194,7 @@ func (localHostKeyRPCServer) BeginCredentialProvisioning(_ context.Context, req 
 		CredentialRef: "cred_local_host",
 		ProvisioningHandle: "local-handle",
 		ExpiresAtUnixMs: time.Now().Add(time.Minute).UnixMilli(),
+		State: cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING,
 	}, nil
 }
 func (localHostKeyRPCServer) ActivateCredentialProvisioning(_ context.Context, req *cryptographypb.ActivateCredentialProvisioningRequest) (*cryptographypb.ActivateCredentialProvisioningResponse, error) {

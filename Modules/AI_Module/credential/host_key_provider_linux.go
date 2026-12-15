@@ -205,7 +205,7 @@ func (p *HostKeyProvider) WrapProvisioningDEK(ctx context.Context, credentialRef
 
 // BeginCredentialProvisioning asks Host to create the pending ownership
 // record and issue the canonical credential reference and one-time handle.
-func (p *HostKeyProvider) BeginCredentialProvisioning(ctx context.Context, ttl time.Duration) (CredentialProvisioningSession, error) {
+func (p *HostKeyProvider) BeginCredentialProvisioning(ctx context.Context, ttl time.Duration, requestID string) (CredentialProvisioningSession, error) {
 	if p == nil || p.client == nil {
 		return CredentialProvisioningSession{}, ErrCredentialKeyUnavailable
 	}
@@ -215,12 +215,13 @@ func (p *HostKeyProvider) BeginCredentialProvisioning(ctx context.Context, ttl t
 	if err := ctx.Err(); err != nil {
 		return CredentialProvisioningSession{}, err
 	}
-	if ttl < time.Second || ttl > DefaultCredentialProvisioningTTL || ttl%time.Second != 0 {
+	if ttl < time.Second || ttl > DefaultCredentialProvisioningTTL || ttl%time.Second != 0 || requestID == "" {
 		return CredentialProvisioningSession{}, ErrInvalidCredentialProvisioningSession
 	}
 	response, err := p.client.BeginCredentialProvisioning(ctx, &cryptographypb.BeginCredentialProvisioningRequest{
 		Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE,
 		TtlSeconds: uint32(ttl / time.Second),
+		RequestId: requestID,
 	})
 	if err != nil {
 		return CredentialProvisioningSession{}, mapHostProvisioningError(err)
@@ -233,10 +234,20 @@ func (p *HostKeyProvider) BeginCredentialProvisioning(ctx context.Context, ttl t
 		Handle: response.GetProvisioningHandle(),
 		ExpiresAt: time.UnixMilli(response.GetExpiresAtUnixMs()).UTC(),
 	}
-	if session.CredentialRef == "" || session.Handle == "" || !session.ExpiresAt.After(time.Now()) {
-		return CredentialProvisioningSession{}, ErrInvalidCredentialProvisioningSession
+	switch response.GetState() {
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING:
+		session.State=CredentialProvisioningPending
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE:
+		session.State=CredentialProvisioningActive
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKING:
+		session.State=CredentialProvisioningRevoking
+	case cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKED:
+		session.State=CredentialProvisioningRevoked
+	default:
+		return CredentialProvisioningSession{},ErrInvalidCredentialProvisioningSession
 	}
-	return session, nil
+	if session.CredentialRef=="" {return CredentialProvisioningSession{},ErrInvalidCredentialProvisioningSession}
+	return session,nil
 }
 
 // ActivateCredentialProvisioning asks Host to verify the durable Module

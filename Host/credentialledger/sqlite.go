@@ -89,7 +89,7 @@ func migrate(db *sql.DB) error {
 	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("read credential ledger schema version: %w", err)
 	}
-	if version > 3 {
+	if version > 4 {
 		return fmt.Errorf("unsupported credential ledger schema version %d", version)
 	}
 	if version == 0 {
@@ -158,6 +158,27 @@ PRAGMA user_version = 3;
 `
 		if _, err := db.Exec(wrapClaimSchema); err != nil {
 			return fmt.Errorf("migrate credential provisioning wrap claims: %w", err)
+		}
+		version = 3
+	}
+	if version == 3 {
+		const idempotencySchema = `
+CREATE TABLE credential_provisioning_idempotency (
+    installation_id TEXT NOT NULL,
+    workload_id TEXT NOT NULL,
+    purpose INTEGER NOT NULL,
+    request_hash BLOB NOT NULL CHECK (length(request_hash) = 32),
+    request_fingerprint BLOB NOT NULL CHECK (length(request_fingerprint) = 32),
+    credential_ref TEXT NOT NULL,
+    created_at_ns INTEGER NOT NULL,
+    PRIMARY KEY (installation_id, workload_id, purpose, request_hash),
+    FOREIGN KEY (installation_id, workload_id, purpose, credential_ref)
+      REFERENCES credential_ownership(installation_id, workload_id, purpose, credential_ref)
+);
+PRAGMA user_version = 4;
+`
+		if _, err := db.Exec(idempotencySchema); err != nil {
+			return fmt.Errorf("migrate credential provisioning idempotency: %w", err)
 		}
 	}
 	return nil
@@ -338,6 +359,87 @@ func (s *SQLiteStore) CreatePendingWithAttempt(ctx context.Context, key Key, han
 	if err != nil { return Record{}, fmt.Errorf("persist credential provisioning attempt: %w", err) }
 	if err := tx.Commit(); err != nil { return Record{}, fmt.Errorf("commit credential provisioning reservation: %w", err) }
 	return Record{Key: key, State: StatePending, Revision: 1, CreatedAt: now, UpdatedAt: now}, nil
+}
+
+// CreatePendingWithAttemptIdempotency atomically creates or reopens a
+// pending attempt for a scoped request digest. A replay returns the original
+// credential reference and rotates the handle hash, so a lost Begin response
+// can be retried without persisting a bearer handle. The original expiry is
+// never extended.
+func (s *SQLiteStore) CreatePendingWithAttemptIdempotency(
+	ctx context.Context,
+	key Key,
+	requestHash, fingerprint, handleHash [32]byte,
+	expiresAt time.Time,
+) (Record,time.Time,bool,error) {
+	if s==nil || s.db==nil || !validKey(key) || zeroHandleHash(requestHash) || zeroHandleHash(fingerprint) || zeroHandleHash(handleHash) {
+		return Record{},time.Time{},false,ErrInvalidRecord
+	}
+	now:=time.Now().UTC()
+	expiresAt=expiresAt.UTC()
+	if !expiresAt.After(now) || expiresAt.Sub(now)>MaxProvisioningAttemptTTL {
+		return Record{},time.Time{},false,ErrInvalidProvisioningAttempt
+	}
+	tx,err:=s.db.BeginTx(ctx,nil)
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("begin idempotent provisioning reservation: %w",err)}
+	defer func(){_ = tx.Rollback()}()
+
+	var storedFingerprint []byte
+	var ref string
+	err=tx.QueryRowContext(ctx,`SELECT request_fingerprint,credential_ref
+		FROM credential_provisioning_idempotency
+		WHERE installation_id=? AND workload_id=? AND purpose=? AND request_hash=?`,
+		key.InstallationID,key.WorkloadID,key.Purpose,requestHash[:]).Scan(&storedFingerprint,&ref)
+	if err==nil {
+		if len(storedFingerprint)!=32 || subtle.ConstantTimeCompare(storedFingerprint,fingerprint[:])!=1 {
+			return Record{},time.Time{},false,ErrProvisioningIdempotencyConflict
+		}
+		key.CredentialRef=ref
+		record,scanErr:=scanRecord(tx.QueryRowContext(ctx,selectRecord+`
+			WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
+			key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef))
+		if scanErr!=nil{return Record{},time.Time{},false,scanErr}
+		if record.State!=StatePending{return record,time.Time{},false,nil}
+		var storedHandle []byte
+		var attemptState string
+		var created,expiry,updated int64
+		scanErr=tx.QueryRowContext(ctx,`SELECT handle_hash,state,created_at_ns,expires_at_ns,updated_at_ns
+			FROM credential_provisioning_attempts WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=?`,
+			key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef).Scan(&storedHandle,&attemptState,&created,&expiry,&updated)
+		if scanErr!=nil{return Record{},time.Time{},false,fmt.Errorf("read existing idempotent provisioning attempt: %w",scanErr)}
+		existingExpiry:=time.Unix(0,expiry).UTC()
+		if attemptState!=string(ProvisioningAttemptActive) || !now.Before(existingExpiry) {
+			return record,existingExpiry,false,nil
+		}
+		if _,err:=tx.ExecContext(ctx,`UPDATE credential_provisioning_attempts
+			SET handle_hash=?,updated_at_ns=? WHERE installation_id=? AND workload_id=? AND purpose=? AND credential_ref=? AND state=?`,
+			handleHash[:],now.UnixNano(),key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef,string(ProvisioningAttemptActive));err!=nil{
+			return Record{},time.Time{},false,fmt.Errorf("rotate idempotent provisioning handle: %w",err)
+		}
+		if err:=tx.Commit();err!=nil{return Record{},time.Time{},false,fmt.Errorf("commit idempotent provisioning replay: %w",err)}
+		return record,existingExpiry,true,nil
+	}
+	if !errors.Is(err,sql.ErrNoRows){return Record{},time.Time{},false,fmt.Errorf("lookup provisioning idempotency key: %w",err)}
+
+	result,err:=tx.ExecContext(ctx,`INSERT INTO credential_ownership
+		(installation_id,workload_id,purpose,credential_ref,state,revision,created_at_ns,updated_at_ns)
+		VALUES(?,?,?,?,?,1,?,?) ON CONFLICT DO NOTHING`,
+		key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef,string(StatePending),now.UnixNano(),now.UnixNano())
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("create idempotent pending ownership: %w",err)}
+	affected,err:=result.RowsAffected()
+	if err!=nil || affected!=1{return Record{},time.Time{},false,ErrConflict}
+	_,err=tx.ExecContext(ctx,`INSERT INTO credential_provisioning_attempts
+		(installation_id,workload_id,purpose,credential_ref,handle_hash,state,created_at_ns,expires_at_ns,updated_at_ns)
+		VALUES(?,?,?,?,?,?,?,?,?)`,
+		key.InstallationID,key.WorkloadID,key.Purpose,key.CredentialRef,handleHash[:],string(ProvisioningAttemptActive),now.UnixNano(),expiresAt.UnixNano(),now.UnixNano())
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("persist idempotent provisioning attempt: %w",err)}
+	_,err=tx.ExecContext(ctx,`INSERT INTO credential_provisioning_idempotency
+		(installation_id,workload_id,purpose,request_hash,request_fingerprint,credential_ref,created_at_ns)
+		VALUES(?,?,?,?,?,?,?)`,
+		key.InstallationID,key.WorkloadID,key.Purpose,requestHash[:],fingerprint[:],key.CredentialRef,now.UnixNano())
+	if err!=nil{return Record{},time.Time{},false,fmt.Errorf("persist provisioning idempotency mapping: %w",err)}
+	if err:=tx.Commit();err!=nil{return Record{},time.Time{},false,fmt.Errorf("commit idempotent provisioning reservation: %w",err)}
+	return Record{Key:key,State:StatePending,Revision:1,CreatedAt:now,UpdatedAt:now},expiresAt,true,nil
 }
 
 // GetProvisioningAttempt validates the presented handle hash and expiry. The

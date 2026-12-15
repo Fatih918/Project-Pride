@@ -19,10 +19,11 @@ type bootstrapHostStub struct {
 	revokeErr error
 }
 
-func (h *bootstrapHostStub) BeginCredentialProvisioning(_ context.Context, _ time.Duration) (credential.CredentialProvisioningSession, error) {
+func (h *bootstrapHostStub) BeginCredentialProvisioning(_ context.Context, _ time.Duration, _ string) (credential.CredentialProvisioningSession, error) {
 	h.beginCalls++
 	return credential.CredentialProvisioningSession{
 		CredentialRef: h.ref,
+		State: credential.CredentialProvisioningPending,
 		Handle: h.handle,
 		ExpiresAt: time.Now().Add(time.Minute),
 	}, nil

@@ -258,7 +258,7 @@ PRAGMA user_version = 1;
 	defer store.Close()
 	var version int
 	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil { t.Fatal(err) }
-	if version != 3 { t.Fatalf("schema version=%d, want 3", version) }
+	if version != 4 { t.Fatalf("schema version=%d, want 4", version) }
 	var tableCount int
 	if err := store.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='credential_provisioning_attempts'").Scan(&tableCount); err != nil { t.Fatal(err) }
 	if tableCount != 1 { t.Fatal("provisioning attempt table missing after migration") }
@@ -299,4 +299,51 @@ func TestSQLiteLedgerRollsBackOwnershipWhenHandleHashCollides(t *testing.T) {
 	if _, err := store.Get(ctx, secondKey); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("failed reservation left an ownership row behind: %v", err)
 	}
+}
+
+
+func TestSQLiteProvisioningIdempotencyReusesReferenceAndRotatesHandle(t *testing.T) {
+	ctx:=context.Background()
+	store,path:=openTestStore(t)
+	base:=testKey()
+	requestHash:=sha256.Sum256([]byte("stable-request-id"))
+	fingerprint:=sha256.Sum256([]byte("purpose=1;ttl_seconds=60"))
+	firstHandle:=sha256.Sum256([]byte("first-handle"))
+	secondHandle:=sha256.Sum256([]byte("second-handle"))
+	firstKey:=base
+	firstKey.CredentialRef="cred_idempotent_first"
+	expiry:=time.Now().UTC().Add(time.Minute)
+	first,firstExpiry,issued,err:=store.CreatePendingWithAttemptIdempotency(ctx,firstKey,requestHash,fingerprint,firstHandle,expiry)
+	if err!=nil{t.Fatal(err)}
+	if !issued || first.Key.CredentialRef!=firstKey.CredentialRef{t.Fatalf("first reservation = %+v issued=%v",first,issued)}
+	if err:=store.Close();err!=nil{t.Fatal(err)}
+	store,err=OpenSQLite(path);if err!=nil{t.Fatal(err)}
+	defer store.Close()
+	secondKey:=base
+	secondKey.CredentialRef="cred_idempotent_second"
+	second,secondExpiry,issued,err:=store.CreatePendingWithAttemptIdempotency(ctx,secondKey,requestHash,fingerprint,secondHandle,time.Now().Add(time.Minute))
+	if err!=nil{t.Fatal(err)}
+	if !issued || second.Key.CredentialRef!=first.Key.CredentialRef{t.Fatalf("retry did not reuse original reference: %+v",second)}
+	if !secondExpiry.Equal(firstExpiry){t.Fatalf("retry extended expiry: %v != %v",secondExpiry,firstExpiry)}
+	if _,err:=store.GetProvisioningAttempt(ctx,second.Key,secondHandle,time.Now());err!=nil{t.Fatalf("latest handle not accepted: %v",err)}
+	if _,err:=store.GetProvisioningAttempt(ctx,first.Key,firstHandle,time.Now());!errors.Is(err,ErrProvisioningAttemptNotFound){t.Fatalf("superseded handle accepted: %v",err)}
+}
+
+func TestSQLiteProvisioningIdempotencyRejectsChangedRequestAndPreservesCompletedState(t *testing.T) {
+	ctx:=context.Background()
+	store,_:=openTestStore(t)
+	defer store.Close()
+	key:=testKey()
+	requestHash:=sha256.Sum256([]byte("stable-request-id"))
+	fingerprint:=sha256.Sum256([]byte("purpose=1;ttl_seconds=60"))
+	handle:=sha256.Sum256([]byte("handle"))
+	if _,_,_,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,fingerprint,handle,time.Now().Add(time.Minute));err!=nil{t.Fatal(err)}
+	changed:=sha256.Sum256([]byte("purpose=1;ttl_seconds=120"))
+	if _,_,_,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,changed,sha256.Sum256([]byte("new-handle")),time.Now().Add(time.Minute));!errors.Is(err,ErrProvisioningIdempotencyConflict){t.Fatalf("changed request error=%v",err)}
+	record,err:=store.Get(ctx,key);if err!=nil{t.Fatal(err)}
+	record,err=store.Transition(ctx,key,StatePending,record.Revision,StateRevoking);if err!=nil{t.Fatal(err)}
+	record,err=store.Transition(ctx,key,StateRevoking,record.Revision,StateRevoked);if err!=nil{t.Fatal(err)}
+	got,_,issued,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,fingerprint,sha256.Sum256([]byte("third-handle")),time.Now().Add(time.Minute))
+	if err!=nil{t.Fatal(err)}
+	if issued || got.State!=StateRevoked{t.Fatalf("completed idempotency key was reissued: state=%s issued=%v",got.State,issued)}
 }

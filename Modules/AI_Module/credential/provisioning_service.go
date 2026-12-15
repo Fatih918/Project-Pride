@@ -21,6 +21,7 @@ const DefaultCredentialProvisioningTTL = 10 * time.Minute
 
 type CredentialProvisioningSession struct {
 	CredentialRef string
+	State CredentialProvisioningState
 	Handle string
 	ExpiresAt time.Time
 }
@@ -41,7 +42,7 @@ type CredentialProvisioningStatusReader interface {
 // CredentialProvisioner is the narrow AI Module client contract for Host
 // reference issuance, activation, status resolution and revocation.
 type CredentialProvisioner interface {
-	BeginCredentialProvisioning(ctx context.Context, ttl time.Duration) (CredentialProvisioningSession, error)
+	BeginCredentialProvisioning(ctx context.Context, ttl time.Duration, requestID string) (CredentialProvisioningSession, error)
 	ActivateCredentialProvisioning(ctx context.Context, credentialRef, handle string) error
 	RevokeCredential(ctx context.Context, credentialRef string) error
 }
@@ -86,16 +87,26 @@ func (s *CredentialProvisioningService) Create(ctx context.Context,secret []byte
 	if err:=ctx.Err();err!=nil{return "",err}
 	if s==nil || s.host==nil || s.store==nil || len(secret)==0{return "",ErrCredentialProvisioningUnavailable}
 
-	session,err:=s.host.BeginCredentialProvisioning(ctx,s.ttl)
+	requestID:=uuid.NewString()
+	if s.journal!=nil {
+		if err:=s.journal.RecordIntent(ctx,requestID);err!=nil{return "",fmt.Errorf("persist credential provisioning intent: %w",err)}
+	}
+	session,err:=s.host.BeginCredentialProvisioning(ctx,s.ttl,requestID)
 	if err!=nil{return "",fmt.Errorf("begin Host credential provisioning: %w",err)}
-	if session.CredentialRef=="" || session.Handle=="" || !session.ExpiresAt.After(time.Now()){
-		return session.CredentialRef,ErrInvalidCredentialProvisioningSession
+	if session.CredentialRef=="" {
+		return "",fmt.Errorf("%w: Host returned no credential reference",ErrInvalidCredentialProvisioningSession)
 	}
 	if s.journal!=nil {
-		if err:=s.journal.RecordPending(ctx,session.CredentialRef);err!=nil {
+		if err:=s.journal.BindReference(ctx,requestID,session.CredentialRef);err!=nil {
 			cleanupErr:=s.host.RevokeCredential(context.Background(),session.CredentialRef)
-			return session.CredentialRef,errors.Join(fmt.Errorf("record credential provisioning recovery state: %w",err),cleanupErr)
+			if cleanupErr==nil{cleanupErr=s.journal.CompleteRequest(context.Background(),requestID)}
+			return session.CredentialRef,errors.Join(fmt.Errorf("bind Host credential reference to recovery intent: %w",err),cleanupErr)
 		}
+	}
+	if session.State!=CredentialProvisioningPending || session.Handle=="" || !session.ExpiresAt.After(time.Now()){
+		cleanupErr:=s.host.RevokeCredential(context.Background(),session.CredentialRef)
+		if cleanupErr==nil && s.journal!=nil{cleanupErr=s.journal.CompleteRequest(context.Background(),requestID)}
+		return session.CredentialRef,errors.Join(ErrInvalidCredentialProvisioningSession,cleanupErr)
 	}
 
 	dek:=make([]byte,credentialEnvelopeV1DEKSize)
@@ -155,6 +166,33 @@ func (s *CredentialProvisioningService) Recover(ctx context.Context) error {
 	var failures []error
 	for _,record:=range records{
 		if err:=ctx.Err();err!=nil{return errors.Join(append(failures,err)...)}
+		if record.Phase==ProvisioningPhaseBeginIntent {
+			session,beginErr:=s.host.BeginCredentialProvisioning(ctx,s.ttl,record.RequestID)
+			if beginErr!=nil{failures=append(failures,fmt.Errorf("resolve Host Begin intent %q: %w",record.RequestID,beginErr));continue}
+			if session.CredentialRef==""{failures=append(failures,fmt.Errorf("Host returned no reference for Begin intent %q",record.RequestID));continue}
+			if bindErr:=s.journal.BindReference(ctx,record.RequestID,session.CredentialRef);bindErr!=nil{failures=append(failures,fmt.Errorf("bind recovered Host reference for intent %q: %w",record.RequestID,bindErr));continue}
+			record.CredentialRef=session.CredentialRef
+			state,queryErr:=reader.GetCredentialProvisioningStatus(ctx,record.CredentialRef)
+			if queryErr!=nil{failures=append(failures,fmt.Errorf("query Host state for recovered Begin intent %q: %w",record.RequestID,queryErr));continue}
+			if state==CredentialProvisioningPending || state==CredentialProvisioningRevoking {
+				if revokeErr:=s.host.RevokeCredential(ctx,record.CredentialRef);revokeErr!=nil{failures=append(failures,fmt.Errorf("revoke recovered Begin intent %q: %w",record.RequestID,revokeErr));continue}
+				state,queryErr=reader.GetCredentialProvisioningStatus(ctx,record.CredentialRef)
+				if queryErr!=nil || state!=CredentialProvisioningRevoked {
+					failures=append(failures,fmt.Errorf("recovered Begin intent %q did not reach revoked state: state=%s err=%v",record.RequestID,state,queryErr));continue
+				}
+			} else if state==CredentialProvisioningActive {
+				revokeErr:=s.host.RevokeCredential(ctx,record.CredentialRef)
+				if revokeErr!=nil{failures=append(failures,fmt.Errorf("active credential from unbound Begin intent %q could not be revoked: %w",record.RequestID,revokeErr));continue}
+				state,queryErr=reader.GetCredentialProvisioningStatus(ctx,record.CredentialRef)
+				if queryErr!=nil || state!=CredentialProvisioningRevoked {
+					failures=append(failures,fmt.Errorf("active credential from unbound Begin intent %q did not reach revoked state: state=%s err=%v",record.RequestID,state,queryErr));continue
+				}
+			} else if state!=CredentialProvisioningRevoked {
+				failures=append(failures,fmt.Errorf("recovered Begin intent %q has unknown state %q",record.RequestID,state));continue
+			}
+			if completeErr:=s.journal.CompleteRequest(ctx,record.RequestID);completeErr!=nil{failures=append(failures,completeErr)}
+			continue
+		}
 		state,err:=reader.GetCredentialProvisioningStatus(ctx,record.CredentialRef)
 		if err!=nil{failures=append(failures,fmt.Errorf("query Host status for credential %q: %w",record.CredentialRef,err));continue}
 		switch state{

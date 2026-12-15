@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"strings"
 	"time"
 
 	"pride-host/authorization"
@@ -50,6 +51,8 @@ type PayloadVerifier interface {
 // one coordinator for a ledger/authorizer pair and must not mutate either
 // dependency independently.
 type ProvisioningSession struct {
+	CredentialRef string
+	State credentialledger.State
 	Handle string
 	ExpiresAt time.Time
 }
@@ -92,7 +95,34 @@ func (c *Coordinator) BeginProvisioning(ctx context.Context, key credentialledge
 	if _, err := c.provisioningStore.CreatePendingWithAttempt(ctx, key, hash, expiresAt); err != nil {
 		return ProvisioningSession{}, fmt.Errorf("reserve credential provisioning attempt: %w", err)
 	}
-	return ProvisioningSession{Handle: handle, ExpiresAt: expiresAt}, nil
+	return ProvisioningSession{CredentialRef:key.CredentialRef,State:credentialledger.StatePending,Handle: handle, ExpiresAt: expiresAt}, nil
+}
+
+// BeginProvisioningIdempotent creates or resumes a pending attempt bound to
+// a stable caller request ID. A replay returns the same credential reference
+// and rotates the one-time handle hash without extending the original TTL.
+func (c *Coordinator) BeginProvisioningIdempotent(ctx context.Context,key credentialledger.Key,ttl time.Duration,requestID string)(ProvisioningSession,error){
+	if ctx==nil || c==nil || !credentialledgerKeyValid(key) || requestID=="" || len(requestID)>128 || strings.TrimSpace(requestID)!=requestID {
+		return ProvisioningSession{},ErrInvalidRequest
+	}
+	if err:=ctx.Err();err!=nil{return ProvisioningSession{},err}
+	if ttl<=0 || ttl>MaxProvisioningTTL{return ProvisioningSession{},ErrInvalidProvisioningTTL}
+	store,ok:=c.provisioningStore.(credentialledger.IdempotentProvisioningStore)
+	if !ok{return ProvisioningSession{},ErrInvalidDependency}
+	raw:=make([]byte,32)
+	if _,err:=rand.Read(raw);err!=nil{return ProvisioningSession{},fmt.Errorf("generate credential provisioning handle: %w",err)}
+	handle:=base64.RawURLEncoding.EncodeToString(raw)
+	handleHash:=sha256.Sum256(raw)
+	clear(raw)
+	requestHash:=sha256.Sum256([]byte(requestID))
+	fingerprint:=sha256.Sum256([]byte(fmt.Sprintf("purpose=%d;ttl_seconds=%d",key.Purpose,int64(ttl/time.Second))))
+	expiresAt:=time.Now().UTC().Add(ttl)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	record,expiry,handleLive,err:=store.CreatePendingWithAttemptIdempotency(ctx,key,requestHash,fingerprint,handleHash,expiresAt)
+	if err!=nil{return ProvisioningSession{},fmt.Errorf("reserve idempotent credential provisioning attempt: %w",err)}
+	if !handleLive { handle = "" }
+	return ProvisioningSession{CredentialRef:record.Key.CredentialRef,State:record.State,Handle:handle,ExpiresAt:expiry},nil
 }
 
 // validateProvisioningAttempt validates the exact pending tuple and one-time

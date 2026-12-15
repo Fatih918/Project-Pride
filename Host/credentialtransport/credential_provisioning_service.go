@@ -35,24 +35,37 @@ func (s *CredentialKeyServiceServer) BeginCredentialProvisioning(
 	if err != nil {
 		return nil, err
 	}
-	if req.GetTtlSeconds() == 0 {
+	if req.GetTtlSeconds() == 0 || req.GetRequestId() == "" || len(req.GetRequestId()) > 128 {
 		return nil, status.Error(codes.InvalidArgument, "credential provisioning TTL is invalid")
 	}
 
-	session, err := s.lifecycle.BeginCredentialProvisioning(
+	session, err := s.lifecycle.BeginCredentialProvisioningIdempotent(
 		ctx,
 		principal.InstallationID,
 		principal.WorkloadID,
 		purpose,
 		time.Duration(req.GetTtlSeconds())*time.Second,
+		req.GetRequestId(),
 	)
 	if err != nil {
 		return nil, mapCredentialProvisioningError(err)
+	}
+	state:=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_UNSPECIFIED
+	switch session.State {
+	case credentialledger.StatePending:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING
+	case credentialledger.StateActive:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE
+	case credentialledger.StateRevoking:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKING
+	case credentialledger.StateRevoked:
+		state=cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKED
 	}
 	return &cryptographypb.BeginCredentialProvisioningResponse{
 		CredentialRef: session.Key.CredentialRef,
 		ProvisioningHandle: session.Handle,
 		ExpiresAtUnixMs: session.ExpiresAt.UnixMilli(),
+		State: state,
 	}, nil
 }
 
@@ -98,6 +111,8 @@ func mapCredentialProvisioningError(err error) error {
 	case errors.Is(err, credentiallifecycle.ErrInvalidRequest),
 		errors.Is(err, credentiallifecycle.ErrInvalidProvisioningTTL):
 		return status.Error(codes.InvalidArgument, "credential provisioning request is invalid")
+	case errors.Is(err, credentialledger.ErrProvisioningIdempotencyConflict):
+		return status.Error(codes.InvalidArgument, "credential provisioning request ID was reused with different parameters or a completed attempt")
 	case errors.Is(err, credentiallifecycle.ErrCredentialReferenceGeneration):
 		return status.Error(codes.Unavailable, "credential reference generation is unavailable")
 	case errors.Is(err, credentiallifecycle.ErrPayloadUnverified):
