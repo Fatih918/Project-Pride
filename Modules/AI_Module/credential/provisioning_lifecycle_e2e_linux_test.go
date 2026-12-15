@@ -30,6 +30,8 @@ type provisioningLifecycleRPC struct {
 	nextRef   string
 	payload   func(string) ([]byte, error)
 	delete    func(string) error
+	revoked   map[string]bool
+	activationResponseLost bool
 }
 
 func newProvisioningLifecycleRPC() *provisioningLifecycleRPC {
@@ -37,6 +39,8 @@ func newProvisioningLifecycleRPC() *provisioningLifecycleRPC {
 		kek:     bytes.Repeat([]byte{0x6d}, 32),
 		pending: make(map[string]string),
 		active:  make(map[string]bool),
+		revoked: make(map[string]bool),
+		activationResponseLost: true,
 		nextRef: "cred_host_lifecycle_e2e",
 	}
 }
@@ -87,6 +91,10 @@ func (h *provisioningLifecycleRPC) ActivateCredentialProvisioning(_ context.Cont
 	}
 	h.active[ref] = true
 	delete(h.pending, ref)
+	if h.activationResponseLost {
+		h.activationResponseLost=false
+		return nil,status.Error(codes.Unavailable,"simulated lost activation response after Host commit")
+	}
 	return &cryptographypb.ActivateCredentialProvisioningResponse{}, nil
 }
 
@@ -111,16 +119,32 @@ func (h *provisioningLifecycleRPC) WrapCredentialDEK(_ context.Context, req *cry
 	}, nil
 }
 
+func (h *provisioningLifecycleRPC) GetCredentialProvisioningStatus(_ context.Context, req *cryptographypb.GetCredentialProvisioningStatusRequest, _ ...grpc.CallOption) (*cryptographypb.GetCredentialProvisioningStatusResponse,error) {
+	ref:=req.GetCredentialRef()
+	switch {
+	case h.active[ref]:
+		return &cryptographypb.GetCredentialProvisioningStatusResponse{State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_ACTIVE},nil
+	case h.pending[ref]!="":
+		return &cryptographypb.GetCredentialProvisioningStatusResponse{State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING},nil
+	case h.revoked[ref]:
+		return &cryptographypb.GetCredentialProvisioningStatusResponse{State:cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_REVOKED},nil
+	default:
+		return nil,status.Error(codes.NotFound,"credential not found")
+	}
+}
+
 func (h *provisioningLifecycleRPC) RevokeCredential(_ context.Context, req *cryptographypb.RevokeCredentialRequest, _ ...grpc.CallOption) (*cryptographypb.RevokeCredentialResponse, error) {
 	ref := req.GetCredentialRef()
-	if !h.active[ref] { return nil, status.Error(codes.NotFound, "credential is not active") }
-	// Host lifecycle ordering: withdraw the authorization grant before deleting
-	// the Module-owned encrypted payload. Failed deletion leaves authorization
-	// withdrawn and can be retried by Host reconciliation.
-	delete(h.active, ref)
-	if h.delete == nil { return nil, status.Error(codes.Unavailable, "payload deleter unavailable") }
-	if err := h.delete(ref); err != nil { return nil, status.Error(codes.Unavailable, "payload deletion failed") }
-	return &cryptographypb.RevokeCredentialResponse{}, nil
+	if h.revoked[ref] { return &cryptographypb.RevokeCredentialResponse{},nil }
+	if !h.active[ref] && h.pending[ref]=="" { return nil,status.Error(codes.NotFound,"credential not found") }
+	// Host lifecycle ordering: withdraw authorization before deleting payload.
+	delete(h.active,ref)
+	delete(h.pending,ref)
+	if h.delete!=nil {
+		if err:=h.delete(ref); err!=nil && !errors.Is(err,ErrNotFound) { return nil,status.Error(codes.Unavailable,"payload deletion failed") }
+	}
+	h.revoked[ref]=true
+	return &cryptographypb.RevokeCredentialResponse{},nil
 }
 
 func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *testing.T) {
@@ -148,10 +172,14 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 		if err != nil { return nil, err }
 		return payload.Value, nil
 	}
-	provisioner, err := NewCredentialProvisioningService(host, NewEnvelopeEncryptedStore(raw, mustEnvelopeEncryptor(t, host)), 5*time.Minute)
+	journal, err := NewSQLiteProvisioningJournal(ctx, dsn)
+	if err != nil { _ = raw.Close(); t.Fatalf("open provisioning journal: %v",err) }
+	provisioner, err := NewCredentialProvisioningServiceWithJournal(host, NewEnvelopeEncryptedStore(raw, mustEnvelopeEncryptor(t, host)), journal, 5*time.Minute)
 	if err != nil { _ = raw.Close(); t.Fatalf("create provisioning service: %v", err) }
 	ref, err := provisioner.Create(ctx, []byte("provider-secret-e2e"))
-	if err != nil { _ = raw.Close(); t.Fatalf("provision credential: %v", err) }
+	if err != nil { _ = journal.Close(); _ = raw.Close(); t.Fatalf("provision credential: %v", err) }
+	incomplete,err:=journal.Incomplete(ctx)
+	if err!=nil || len(incomplete)!=0 { _ = journal.Close(); _ = raw.Close(); t.Fatalf("successful provisioning left journal records: %v (%v)",incomplete,err) }
 	if ref != hostRPC.nextRef || !hostRPC.active[ref] {
 		_ = raw.Close()
 		t.Fatalf("Host did not activate issued reference: ref=%q active=%v", ref, hostRPC.active[ref])
@@ -167,11 +195,17 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 		t.Fatalf("persisted payload is not Envelope v1: %v", err)
 	}
 	if err := raw.Close(); err != nil { t.Fatalf("close SQLite for restart: %v", err) }
+	if err := journal.Close(); err != nil { t.Fatalf("close journal for restart: %v",err) }
 
 	// Reopen the same durable database and resolve through the production
 	// credential Service/Resolver path. The Host grant remains authoritative.
 	rawAfterRestart, serviceAfterRestart, resolverAfterRestart := openRuntime()
 	defer rawAfterRestart.Close()
+	journalAfterRestart,err:=NewSQLiteProvisioningJournal(ctx,dsn)
+	if err!=nil{t.Fatalf("reopen provisioning journal: %v",err)}
+	defer journalAfterRestart.Close()
+	provisionerAfterRestart,err:=NewCredentialProvisioningServiceWithJournal(host,NewEnvelopeEncryptedStore(rawAfterRestart,mustEnvelopeEncryptor(t,host)),journalAfterRestart,5*time.Minute)
+	if err!=nil{t.Fatalf("recreate provisioning service: %v",err)}
 	hostRPC.payload = func(ref string) ([]byte, error) {
 		payload, err := rawAfterRestart.Get(ctx, ref)
 		if err != nil { return nil, err }
@@ -180,6 +214,37 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 	hostRPC.delete = func(ref string) error {
 		return serviceAfterRestart.DeleteIdempotent(ctx, ref)
 	}
+	// Simulate process death after Host committed activation but before the
+	// Module removed its journal row. Recovery must trust Host status, verify
+	// the ciphertext envelope, and retain the usable credential.
+	if err:=journalAfterRestart.RecordPending(ctx,ref);err!=nil{t.Fatal(err)}
+	if err:=journalAfterRestart.MarkPayloadPersisted(ctx,ref);err!=nil{t.Fatal(err)}
+	if err:=provisionerAfterRestart.Recover(ctx);err!=nil{t.Fatalf("recover active provisioning after restart: %v",err)}
+	incomplete,err=journalAfterRestart.Incomplete(ctx)
+	if err!=nil || len(incomplete)!=0{t.Fatalf("active recovery left journal records: %v (%v)",incomplete,err)}
+
+	// A process can also exit after journaling Host Begin but before payload
+	// persistence. Startup must revoke the pending Host record and clear it.
+	pendingRef:="cred_pending_after_crash"
+	hostRPC.pending[pendingRef]="transient-handle-not-journaled"
+	if err:=journalAfterRestart.RecordPending(ctx,pendingRef);err!=nil{t.Fatal(err)}
+	if err:=provisionerAfterRestart.Recover(ctx);err!=nil{t.Fatalf("recover pending provisioning after restart: %v",err)}
+	if !hostRPC.revoked[pendingRef] || hostRPC.pending[pendingRef]!=""{
+		t.Fatal("pending Host provisioning was not revoked during recovery")
+	}
+
+	// Also cover the crash window after ciphertext persistence but before Host
+	// activation: Host revocation must remove the Module-owned payload.
+	pendingWithPayload:="cred_pending_payload_after_crash"
+	hostRPC.pending[pendingWithPayload]="another-transient-handle"
+	if err:=rawAfterRestart.SetIfAbsent(ctx,Credential{Ref:pendingWithPayload,Value:[]byte("opaque-ciphertext")});err!=nil{t.Fatal(err)}
+	if err:=journalAfterRestart.RecordPending(ctx,pendingWithPayload);err!=nil{t.Fatal(err)}
+	if err:=journalAfterRestart.MarkPayloadPersisted(ctx,pendingWithPayload);err!=nil{t.Fatal(err)}
+	if err:=provisionerAfterRestart.Recover(ctx);err!=nil{t.Fatalf("recover persisted pending payload: %v",err)}
+	if _,err:=rawAfterRestart.Get(ctx,pendingWithPayload);!errors.Is(err,ErrNotFound){t.Fatalf("pending payload after recovery: %v",err)}
+	incomplete,err=journalAfterRestart.Incomplete(ctx)
+	if err!=nil || len(incomplete)!=0{t.Fatalf("pending recovery left journal records: %v (%v)",incomplete,err)}
+
 	resolved, err := resolverAfterRestart.Resolve(ctx, ref)
 	if err != nil { t.Fatalf("resolve credential after restart: %v", err) }
 	if !bytes.Equal(resolved, []byte("provider-secret-e2e")) {
@@ -189,7 +254,7 @@ func TestHostCredentialProvisioningPersistsResolvesAfterRestartAndRevokes(t *tes
 
 	// Revoke is Host-authoritative. The fake Host withdraws its grant first,
 	// then invokes the Module-owned idempotent payload deletion contract.
-	if err := provisioner.RevokeCredential(ctx, ref); err != nil {
+	if err := provisionerAfterRestart.RevokeCredential(ctx, ref); err != nil {
 		t.Fatalf("Host credential revocation: %v", err)
 	}
 	if hostRPC.active[ref] {

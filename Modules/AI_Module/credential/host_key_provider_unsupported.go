@@ -47,6 +47,12 @@ func (*HostKeyProvider) WrapProvisioningDEK(context.Context, string, []byte, str
 }
 
 
+// GetCredentialProvisioningStatus remains unavailable off Linux until a
+// native authenticated local IPC transport is implemented.
+func (*HostKeyProvider) GetCredentialProvisioningStatus(context.Context,string)(CredentialProvisioningState,error){
+	return "",ErrCredentialKeyUnavailable
+}
+
 // RevokeCredential remains unavailable off Linux until a native authenticated
 // local IPC transport is implemented; it never falls back to TCP.
 func (*HostKeyProvider) RevokeCredential(context.Context, string) error {

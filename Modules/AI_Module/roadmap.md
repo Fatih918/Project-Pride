@@ -288,8 +288,8 @@ Architecture invariants:
 - [x] Ensure payload collision cannot overwrite an existing credential and activation is never requested before durable payload insertion (PR #319).
 - [x] Wire Host provisioning into the standalone executable's first-run Gemini/OpenAI bootstrap; Host-backed composition uses the same HostKeyProvider for Envelope v1 storage and provisioning, while explicit legacy mode remains compatibility-only (M2.6.3).
 - [ ] Add integration coverage from management request through Host issuance, encrypted persistence, activation, reference resolution, and provider execution.
-- [ ] Expose an authenticated, owner-scoped Host lifecycle status query for pending/active/revoking/revoked credential references (implemented in Host PR #325; pending CI/merge; durable Module-side recovery journal remains open).
-- [ ] Verify the provisioning workflow across supported restart/crash points, including payload inserted before activation and uncertain activation outcomes.
+- [x] Expose an authenticated, owner-scoped Host lifecycle status query for pending/active/revoking/revoked credential references (Host PR #325 merged; Host and AI SDK Protocol CI passed).
+- [ ] Verify all provisioning restart/crash points, including the pre-journal Begin response-loss window. PR #326 adds durable Module journal recovery for post-reference pending/payload-persisted/uncertain-activation windows; CI and merge evidence pending.
 
 **Exit criteria:** Every production-created credential has a Host-issued reference and active Host ownership before it can be resolved for provider execution; uncertain outcomes are reconcilable after process restart.
 
@@ -561,3 +561,26 @@ The v1 codec and protocol are implementation foundations, not production key
 management. They do not provision or persist KEKs, select a platform keystore,
 migrate legacy records, rotate KEKs, or back up/restore key material. CI and
 merge evidence are required before the protocol/codec gates are marked complete.
+
+
+## 13. Host credential provisioning crash recovery (PR #326)
+
+PR #326 adds a Module-owned SQLite provisioning journal containing only the
+Host-issued credential reference, lifecycle phase, and timestamps. The
+Host-backed standalone composition opens the journal in the same database file
+as encrypted credential payloads and runs recovery before first-run bootstrap
+or request serving.
+
+Recovery queries Host's owner-scoped lifecycle status. Active records are
+retained only when the encrypted payload has a structurally valid Envelope v1
+record; pending and revoking records are sent through Host revocation and must
+reach revoked; revoked records are removed from the journal. Unknown state,
+status-query failure, or an invalid active payload fails startup closed.
+
+PR #326 tests the lost Activate response after Host commit, journal persistence
+across SQLite reopen, active-state recovery, and pending-state cleanup. These
+tests are deterministic Host-RPC contract tests, not live Unix-socket Host
+process tests. The pre-journal Begin response-loss window remains open because
+Begin does not yet accept a caller idempotency key or expose a scoped pending
+attempt listing. Do not mark all of M2.6 complete until that protocol gap and
+the broader lifecycle acceptance criteria are closed.

@@ -20,37 +20,59 @@ HostKeyProvider and an Envelope v1 `EncryptedStore`. It follows this order:
 
 ## Failure and recovery semantics
 
-A failure after Begin leaves a pending Host record. The bounded provisioning
-attempt expires, and Host reconciliation/startup recovery aborts it and
-idempotently deletes any payload that was stored. The Module does not grant
-itself ownership or fall back to normal DEK wrapping.
+The Host-backed production composition requires a SQLite provisioning journal
+stored in the same database file as the Module credential payloads. The journal
+contains only the Host-issued credential reference, a bounded phase, and
+timestamps. It MUST NOT contain the one-time provisioning handle, provider
+secret, DEK, KEK, wrapped DEK, or provider request body.
 
-Activation may have committed at Host even if the RPC response is lost. Since
-Host activation is idempotent for an already-active record, the Module makes
-one immediate retry using the same reference and handle while the caller
-context remains usable. If both attempts fail, the method returns the
-Host-issued reference together with an error; the caller MUST treat the
-reference as unusable until activation is confirmed or revoked.
+The Module records the Host-issued reference immediately after Begin and
+before writing the payload. It advances the journal after the encrypted payload
+has been durably inserted. The journal is removed only after Host activation
+is confirmed or Host revocation is confirmed. A failed journal write prevents
+activation and triggers best-effort Host revocation.
+
+Activation may have committed at Host even if the RPC response is lost. The
+Module queries the owner-scoped Host lifecycle status by credential reference;
+it does not persist or replay the one-time handle. If Host reports active, the
+Module verifies that a structurally valid Envelope v1 payload is still
+durable, then completes the journal. If Host reports pending, the Module asks
+Host to revoke and verifies the final revoked state. Revoking is retried through
+the idempotent Host revocation path. Revoked records are safe to remove from
+the journal. Unknown states, Host query failures, or an active record with a
+missing/invalid payload fail closed and keep the recovery marker unless Host
+revocation completes.
+
+Startup recovery runs before first-run configuration bootstrap and before the
+AI Module begins serving requests. Recovery errors abort startup rather than
+allowing the runtime to proceed with unresolved credential ownership. This
+provides restart reconciliation for the window after the Module has persisted
+the Host reference. It does not make the Module the lifecycle authority: Host
+remains authoritative for ownership, authorization, and revocation.
+
+There is one remaining boundary: BeginCredentialProvisioning does not yet
+accept a caller idempotency key or expose a workload-scoped pending-attempt
+listing. A process crash after Host creates a pending record but before the
+Module receives/persists its reference cannot be correlated by this journal.
+The bounded Host provisioning TTL and Host startup recovery remain the
+fallback for that narrow pre-journal window. Closing it requires a Host
+protocol change and is not claimed by this PR.
 
 Configuration management treats a returned reference plus an error as a
 partially completed Host-owned operation and requests Host revocation. If
 configuration persistence fails after provisioning succeeds, it also requests
 Host revocation rather than deleting the payload directly. Host revocation
 withdraws authorization before deleting the Module payload. If Host has
-durably entered the revoking state but payload deletion fails, that cleanup
-remains recoverable by Host lifecycle reconciliation. If the revoke RPC itself
-has an uncertain transport outcome, the Module surfaces that uncertainty
-alongside the original operation error; a durable Module-side retry journal is
-not part of this milestone and remains a crash-recovery acceptance gap. The Module does not persist the one-time
-handle or DEK. An interrupted pending attempt is handled by Host recovery.
+durably entered the revoking state but payload deletion fails, cleanup remains
+recoverable by Host lifecycle reconciliation. The Module does not persist the
+one-time handle or DEK. An interrupted pending attempt is handled by the
+durable journal and Host reconciliation when its reference has been recorded.
 
 The provisioning wrap protocol binds a stable operation ID and request
 fingerprint, but does not replay byte-identical wrapped responses. This flow
-does not retry a wrap automatically. If a future transport retry is added,
-the caller must reuse the same DEK, handle, and operation ID for the exact
-same request. A restart loses the transient DEK and therefore requires Host
-pending-attempt recovery rather than reconstruction of the interrupted
-operation.
+does not retry a wrap automatically. A restart loses the transient DEK and
+therefore requires Host pending-attempt recovery rather than reconstruction of
+the interrupted operation.
 
 ## API boundary
 

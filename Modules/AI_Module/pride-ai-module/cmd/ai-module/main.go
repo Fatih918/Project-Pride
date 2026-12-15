@@ -95,16 +95,28 @@ func run() error {
 	if credentialKeyProvider != nil {
 		hostProvisioner = credentialKeyProvider
 	}
-	configurationService, credentialProvisioner, err := newConfigurationManagementService(
+	var provisioningJournal *credential.SQLiteProvisioningJournal
+	if hostProvisioner != nil {
+		provisioningJournal, err = credential.NewSQLiteProvisioningJournal(ctx, dsn)
+		if err != nil { return fmt.Errorf("open credential provisioning recovery journal: %w",err) }
+		defer closeWithLog("credential provisioning journal",provisioningJournal.Close)
+	}
+	configurationService, credentialProvisioner, err := newConfigurationManagementServiceWithJournal(
 		configurationStore,
 		credentialService,
 		hostProvisioner,
 		encryptedCredentialStore,
+		provisioningJournal,
 	)
 	if err != nil {
 		return fmt.Errorf("configure AI credential management: %w", err)
 	}
 	credentialCleanup := bootstrapCredentialCleanupFor(credentialProvisioner, credentialService)
+	if credentialProvisioner != nil {
+		if err := credentialProvisioner.Recover(ctx); err != nil {
+			return fmt.Errorf("recover Host credential provisioning before accepting work: %w",err)
+		}
+	}
 	if err := ensureInitialAIConfiguration(ctx, configurationStore, configurationService, credentialCleanup); err != nil {
 		return err
 	}
