@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -22,7 +21,7 @@ const (
 func newEncryptedCredentialStore(
 	ctx context.Context,
 	dsn string,
-) (*credential.EncryptedStore, *credential.SQLiteStore, io.Closer, error) {
+) (*credential.EncryptedStore, *credential.SQLiteStore, *credential.HostKeyProvider, error) {
 	providerMode := selectedCredentialKeyProviderMode()
 
 	switch providerMode {
