@@ -30,9 +30,19 @@ Host activation is idempotent for an already-active record, the Module makes
 one immediate retry using the same reference and handle while the caller
 context remains usable. If both attempts fail, the method returns the
 Host-issued reference together with an error; the caller MUST treat the
-reference as unusable until activation is confirmed by a higher-level
-reconciliation path. The Module does not persist the one-time handle or DEK.
-An interrupted pending attempt is handled by Host recovery.
+reference as unusable until activation is confirmed or revoked.
+
+Configuration management treats a returned reference plus an error as a
+partially completed Host-owned operation and requests Host revocation. If
+configuration persistence fails after provisioning succeeds, it also requests
+Host revocation rather than deleting the payload directly. Host revocation
+withdraws authorization before deleting the Module payload. If Host has
+durably entered the revoking state but payload deletion fails, that cleanup
+remains recoverable by Host lifecycle reconciliation. If the revoke RPC itself
+has an uncertain transport outcome, the Module surfaces that uncertainty
+alongside the original operation error; a durable Module-side retry journal is
+not part of this milestone and remains a crash-recovery acceptance gap. The Module does not persist the one-time
+handle or DEK. An interrupted pending attempt is handled by Host recovery.
 
 The provisioning wrap protocol binds a stable operation ID and request
 fingerprint, but does not replay byte-identical wrapped responses. This flow
@@ -47,6 +57,10 @@ operation.
 The older `credential.Service.Create` helper remains for compatibility with
 legacy/test compositions and locally managed stores. It generates a Module
 reference and MUST NOT be used by a Host-backed production composition. New
-Host-backed compositions must use `CredentialProvisioningService`. This PR
-adds the service boundary but does not create or modify the executable Host or
-AI Module composition root.
+Host-backed configuration services use
+`NewConfigurationServiceWithProvisioner`, passing the Host-backed
+`CredentialProvisioningService` and the credential resolver used to validate
+existing references. The legacy constructor remains for test/development
+compositions. This integration does not yet wire first-run executable
+bootstrap or create/modify the Host composition root; that is a separate
+roadmap step.

@@ -18,6 +18,9 @@ type provisioningHostStub struct {
 	activateCalls int
 	activatedRef string
 	activatedHandle string
+	revokeErr error
+	revokeCalls int
+	revokedRef string
 }
 
 func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, ttl time.Duration) (CredentialProvisioningSession, error) {
@@ -25,6 +28,11 @@ func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, tt
 	if h.beginErr != nil { return CredentialProvisioningSession{}, h.beginErr }
 	if ttl != DefaultCredentialProvisioningTTL { return CredentialProvisioningSession{}, errors.New("unexpected provisioning TTL") }
 	return h.session, nil
+}
+func (h *provisioningHostStub) RevokeCredential(_ context.Context, ref string) error {
+	h.revokeCalls++
+	h.revokedRef = ref
+	return h.revokeErr
 }
 func (h *provisioningHostStub) ActivateCredentialProvisioning(_ context.Context, ref, handle string) error {
 	h.activateCalls++
@@ -118,8 +126,12 @@ func TestCredentialProvisioningServiceRejectsInvalidHostSession(t *testing.T) {
 	host := &provisioningHostStub{session: CredentialProvisioningSession{CredentialRef: "cred_missing_handle", ExpiresAt: time.Now().Add(time.Minute)}}
 	payload := &provisioningPayloadStub{}
 	service, _ := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
-	if _, err := service.Create(context.Background(), []byte("secret")); !errors.Is(err, ErrInvalidCredentialProvisioningSession) {
+	ref, err := service.Create(context.Background(), []byte("secret"))
+	if !errors.Is(err, ErrInvalidCredentialProvisioningSession) {
 		t.Fatalf("error = %v", err)
+	}
+	if ref != "cred_missing_handle" {
+		t.Fatalf("invalid-session cleanup reference = %q, want Host-issued reference", ref)
 	}
 	if payload.calls != 0 || host.activateCalls != 0 { t.Fatal("invalid Host session reached payload storage or activation") }
 }
@@ -164,5 +176,18 @@ func TestCredentialProvisioningServiceEndToEndWithHostKeyProviderAndEncryptedSto
 	if parsed.KeyID != "host-key-1" { t.Fatalf("stored key ID = %q", parsed.KeyID) }
 	if rpc.activateRequest.GetCredentialRef() != ref || rpc.activateRequest.GetProvisioningHandle() != "host-issued-handle" {
 		t.Fatal("activation did not use the same Host-issued reference and handle")
+	}
+}
+
+
+func TestCredentialProvisioningServiceDelegatesRevocationToHost(t *testing.T) {
+	host := &provisioningHostStub{}
+	service, err := NewCredentialProvisioningService(host, &provisioningPayloadStub{}, DefaultCredentialProvisioningTTL)
+	if err != nil { t.Fatal(err) }
+	if err := service.RevokeCredential(context.Background(), "cred_host_owned"); err != nil {
+		t.Fatal(err)
+	}
+	if host.revokeCalls != 1 || host.revokedRef != "cred_host_owned" {
+		t.Fatalf("Host revoke calls/ref = %d/%q", host.revokeCalls, host.revokedRef)
 	}
 }

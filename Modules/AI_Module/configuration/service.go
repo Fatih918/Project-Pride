@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -13,6 +14,10 @@ import (
 type ConfigurationService struct {
 	store             ConfigurationStore
 	credentialService *credential.Service
+	credentialProvisioner interface {
+		Create(context.Context, []byte) (string, error)
+		RevokeCredential(context.Context, string) error
+	}
 }
 
 func NewConfigurationService(
@@ -104,21 +109,25 @@ func (s *ConfigurationService) Create(
 	}
 
 	if len(request.Secret) > 0 {
-		if s.credentialService == nil {
-			return AIConfiguration{}, fmt.Errorf(
-				"credential service must not be nil",
-			)
+		if s.credentialProvisioner == nil && s.credentialService == nil {
+			return AIConfiguration{}, fmt.Errorf("credential creation service must not be nil")
 		}
 
-		ref, err := s.credentialService.Create(
-			ctx,
-			request.Secret,
-		)
+		var ref string
+		var err error
+		if s.credentialProvisioner != nil {
+			ref, err = s.credentialProvisioner.Create(ctx, request.Secret)
+		} else {
+			ref, err = s.credentialService.Create(ctx, request.Secret)
+		}
 		if err != nil {
-			return AIConfiguration{}, fmt.Errorf(
-				"create credential: %w",
-				err,
-			)
+			createErr := fmt.Errorf("create credential: %w", err)
+			if s.credentialProvisioner != nil && ref != "" {
+				if revokeErr := s.revokeProvisionedCredential(ref); revokeErr != nil {
+					createErr = errors.Join(createErr, fmt.Errorf("rollback partially provisioned credential %q: %w", ref, revokeErr))
+				}
+			}
+			return AIConfiguration{}, createErr
 		}
 
 		credentialRef = ref
@@ -130,11 +139,12 @@ func (s *ConfigurationService) Create(
 			return cause
 		}
 
-		if err := s.credentialService.Delete(context.Background(), credentialRef); err != nil {
-			return errors.Join(
-				cause,
-				fmt.Errorf("rollback created credential %q: %w", credentialRef, err),
-			)
+		if s.credentialProvisioner != nil {
+			if err := s.revokeProvisionedCredential(credentialRef); err != nil {
+				return errors.Join(cause, fmt.Errorf("revoke Host-owned credential %q: %w", credentialRef, err))
+			}
+		} else if err := s.credentialService.Delete(context.Background(), credentialRef); err != nil {
+			return errors.Join(cause, fmt.Errorf("rollback created credential %q: %w", credentialRef, err))
 		}
 
 		return cause
@@ -240,4 +250,32 @@ func cloneMap(
 	}
 
 	return result
+}
+
+
+// NewConfigurationServiceWithProvisioner uses Host-issued credential
+// provisioning for newly supplied secrets while retaining the Module
+// credential service for resolving existing references. Host provisioning
+// must be supplied explicitly; the legacy constructor remains for tests and
+// non-Host development compositions.
+func NewConfigurationServiceWithProvisioner(
+	store ConfigurationStore,
+	credentialService *credential.Service,
+	provisioner interface {
+		Create(context.Context, []byte) (string, error)
+		RevokeCredential(context.Context, string) error
+	},
+) *ConfigurationService {
+	return &ConfigurationService{
+		store: store,
+		credentialService: credentialService,
+		credentialProvisioner: provisioner,
+	}
+}
+
+
+func (s *ConfigurationService) revokeProvisionedCredential(ref string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.credentialProvisioner.RevokeCredential(ctx, ref)
 }
