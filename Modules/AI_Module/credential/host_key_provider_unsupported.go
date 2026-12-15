@@ -30,7 +30,7 @@ func NewHostKeyProvider(context.Context, HostKeyProviderConfig) (*HostKeyProvide
 	return nil, ErrCredentialKeyClientConfig
 }
 func (*HostKeyProvider) Close() error { return nil }
-func (*HostKeyProvider) BeginCredentialProvisioning(context.Context, time.Duration) (CredentialProvisioningSession, error) {
+func (*HostKeyProvider) BeginCredentialProvisioning(context.Context, time.Duration, string) (CredentialProvisioningSession, error) {
 	return CredentialProvisioningSession{}, ErrCredentialKeyUnavailable
 }
 func (*HostKeyProvider) ActivateCredentialProvisioning(context.Context, string, string) error {
