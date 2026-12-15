@@ -254,3 +254,22 @@ func TestRevokeCredentialRPCRequiresAuthenticatedOwner(t *testing.T) {
 		t.Fatalf("unknown credential status = %v, want NotFound", status.Code(err))
 	}
 }
+
+
+func TestGetCredentialProvisioningStatusRPCIsOwnerScoped(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	begin, err := f.server.BeginCredentialProvisioning(testPrincipalContext(), &cryptographypb.BeginCredentialProvisioningRequest{Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE, TtlSeconds: 60})
+	if err != nil { t.Fatal(err) }
+	request := &cryptographypb.GetCredentialProvisioningStatusRequest{Purpose: cryptographypb.CredentialKeyPurpose_CREDENTIAL_KEY_PURPOSE_AI_CREDENTIAL_STORAGE, CredentialRef: begin.GetCredentialRef()}
+	response, err := f.server.GetCredentialProvisioningStatus(testPrincipalContext(), request)
+	if err != nil { t.Fatal(err) }
+	if response.GetState() != cryptographypb.CredentialProvisioningState_CREDENTIAL_PROVISIONING_STATE_PENDING { t.Fatalf("state = %v, want pending", response.GetState()) }
+	if _, err := f.server.GetCredentialProvisioningStatus(context.Background(), request); status.Code(err) != codes.Unauthenticated { t.Fatalf("unauthenticated status = %v, want Unauthenticated", status.Code(err)) }
+	foreign := context.WithValue(testPrincipalContext(), principalContextKey{}, Principal{InstallationID:"installation-test", WorkloadID:"another-workload", RegistrationID:"registration-test"})
+	if _, err := f.server.GetCredentialProvisioningStatus(foreign, request); status.Code(err) != codes.NotFound { t.Fatalf("foreign workload status = %v, want NotFound", status.Code(err)) }
+}
+
+func TestGetCredentialProvisioningStatusRPCRejectsInvalidRequest(t *testing.T) {
+	f := newProvisioningRPCFixture(t)
+	if _, err := f.server.GetCredentialProvisioningStatus(testPrincipalContext(), nil); status.Code(err) != codes.InvalidArgument { t.Fatalf("nil request status = %v, want InvalidArgument", status.Code(err)) }
+}
