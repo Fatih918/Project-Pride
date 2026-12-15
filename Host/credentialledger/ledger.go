@@ -22,6 +22,7 @@ var (
 	ErrProvisioningAttemptExpired = errors.New("credential provisioning attempt expired")
 	ErrProvisioningAttemptInvalidated = errors.New("credential provisioning attempt invalidated")
 	ErrInvalidProvisioningAttempt = errors.New("invalid credential provisioning attempt")
+	ErrProvisioningIdempotencyConflict = errors.New("credential provisioning idempotency conflict")
 )
 
 type State string
@@ -123,4 +124,13 @@ type ProvisioningStore interface {
 	InvalidateProvisioningAttempt(context.Context, Key) error
 	ListAbandonedProvisioningRecords(context.Context, time.Time) ([]Key, error)
 	ClaimProvisioningWrap(context.Context, Key, [32]byte, time.Time, string, [32]byte) error
+}
+
+
+// IdempotentProvisioningStore binds a caller-generated request digest to one
+// Host-issued credential reference. Replays rotate the one-time handle hash
+// while preserving the original expiry; raw request IDs and handles are never
+// stored.
+type IdempotentProvisioningStore interface {
+	CreatePendingWithAttemptIdempotency(context.Context, Key, [32]byte, [32]byte, [32]byte, time.Time) (Record, time.Time, error)
 }
