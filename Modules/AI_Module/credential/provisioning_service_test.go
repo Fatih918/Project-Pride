@@ -21,6 +21,9 @@ type provisioningHostStub struct {
 	revokeErr error
 	revokeCalls int
 	revokedRef string
+	status CredentialProvisioningState
+	statusErr error
+	statusCalls int
 }
 
 func (h *provisioningHostStub) BeginCredentialProvisioning(_ context.Context, ttl time.Duration) (CredentialProvisioningSession, error) {
@@ -33,6 +36,12 @@ func (h *provisioningHostStub) RevokeCredential(_ context.Context, ref string) e
 	h.revokeCalls++
 	h.revokedRef = ref
 	return h.revokeErr
+}
+func (h *provisioningHostStub) GetCredentialProvisioningStatus(_ context.Context, _ string) (CredentialProvisioningState,error) {
+	h.statusCalls++
+	if h.statusErr!=nil{return "",h.statusErr}
+	if h.status==""{return CredentialProvisioningPending,nil}
+	return h.status,nil
 }
 func (h *provisioningHostStub) ActivateCredentialProvisioning(_ context.Context, ref, handle string) error {
 	h.activateCalls++
@@ -94,19 +103,20 @@ func TestCredentialProvisioningServiceDoesNotActivateAfterStoreFailure(t *testin
 	if host.activateCalls != 0 { t.Fatal("Host activated credential without a durable payload") }
 }
 
-func TestCredentialProvisioningServiceRetriesUncertainActivationOnce(t *testing.T) {
+func TestCredentialProvisioningServiceResolvesUncertainActivationFromHostStatus(t *testing.T) {
 	host := &provisioningHostStub{
 		session: CredentialProvisioningSession{
 			CredentialRef: "cred_host_retry", Handle: "retry-handle", ExpiresAt: time.Now().Add(time.Minute),
 		},
-		activateErrors: []error{errors.New("response lost after Host commit"), nil},
+		activateErr: errors.New("response lost after Host commit"),
+		status: CredentialProvisioningActive,
 	}
 	payload := &provisioningPayloadStub{}
 	service, _ := NewCredentialProvisioningService(host, payload, DefaultCredentialProvisioningTTL)
 	ref, err := service.Create(context.Background(), []byte("secret"))
 	if err != nil { t.Fatal(err) }
-	if ref != "cred_host_retry" || host.activateCalls != 2 {
-		t.Fatalf("ref/calls = %q/%d", ref, host.activateCalls)
+	if ref != "cred_host_retry" || host.activateCalls != 1 || host.statusCalls != 1 {
+		t.Fatalf("ref/activate/status calls = %q/%d/%d", ref, host.activateCalls,host.statusCalls)
 	}
 }
 
