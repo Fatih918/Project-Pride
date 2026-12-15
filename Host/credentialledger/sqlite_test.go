@@ -258,7 +258,7 @@ PRAGMA user_version = 1;
 	defer store.Close()
 	var version int
 	if err := store.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil { t.Fatal(err) }
-	if version != 3 { t.Fatalf("schema version=%d, want 3", version) }
+	if version != 4 { t.Fatalf("schema version=%d, want 4", version) }
 	var tableCount int
 	if err := store.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='credential_provisioning_attempts'").Scan(&tableCount); err != nil { t.Fatal(err) }
 	if tableCount != 1 { t.Fatal("provisioning attempt table missing after migration") }
