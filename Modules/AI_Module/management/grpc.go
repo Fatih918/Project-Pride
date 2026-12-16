@@ -132,10 +132,19 @@ func (s *GRPCServer) CreateConfiguration(
 	ctx context.Context,
 	req *aimanagementpb.CreateConfigurationRequest,
 ) (*aimanagementpb.CreateConfigurationResponse, error) {
-	if s == nil || s.manager == nil {
+	if s == nil {
+		return nil, status.Error(codes.Unavailable, "configuration management is unavailable")
+	}
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "configuration create request is invalid")
+	}
+	// Clear secret bytes on every exit path, including validation and
+	// availability failures.
+	defer clear(req.CredentialSecret)
+	if s.manager == nil {
 		return nil, status.Error(codes.Unavailable, "configuration mutation is unavailable")
 	}
-	if req == nil || strings.TrimSpace(req.GetName()) == "" ||
+	if strings.TrimSpace(req.GetName()) == "" ||
 		strings.TrimSpace(req.GetType()) == "" ||
 		strings.TrimSpace(req.GetImplementationRef()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "configuration name, type, and implementation are required")
@@ -155,8 +164,6 @@ func (s *GRPCServer) CreateConfiguration(
 		}
 	}
 
-	// Do not retain the inbound secret buffer beyond this RPC.
-	defer clear(req.CredentialSecret)
 	item, err := s.manager.CreateHostManaged(ctx, configuration.CreateConfigurationRequest{
 		Name: req.GetName(),
 		Type: req.GetType(),
