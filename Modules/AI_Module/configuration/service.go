@@ -198,7 +198,7 @@ func (s *ConfigurationService) CreateHostManaged(
 	if s == nil {
 		return AIConfiguration{}, fmt.Errorf("configuration service must not be nil")
 	}
-	if len(request.Secret) > 0 && s.credentialProvisioner == nil {
+	if (len(request.Secret) > 0 || request.CredentialRef != "") && s.credentialProvisioner == nil {
 		return AIConfiguration{}, ErrHostCredentialProvisionerUnavailable
 	}
 	return s.Create(ctx, request)
