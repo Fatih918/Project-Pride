@@ -169,3 +169,87 @@ func TestProductionProvisioningPersistsEncryptedPayloadAcrossProcessBoundary(t *
 	if err != nil { t.Fatalf("read child acceptance result: %v", err) }
 	if len(refBytes) == 0 { t.Fatal("AI Module child returned an empty credential reference") }
 }
+
+
+func TestProductionHostProvisioningToProviderExecutionAcrossProcesses(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
+	defer cancel()
+	repoRoot, err := filepath.Abs("../..")
+	if err != nil { t.Fatal(err) }
+	moduleDir := filepath.Join(repoRoot, "Modules", "AI_Module")
+	if _, err := os.Stat(filepath.Join(moduleDir, "go.mod")); err != nil { t.Skipf("AI Module workspace unavailable: %v", err) }
+
+	root := t.TempDir()
+	socketDir := filepath.Join(root, "socket")
+	if err := os.Mkdir(socketDir, 0o710); err != nil { t.Fatal(err) }
+	dirInfo, err := os.Stat(socketDir)
+	if err != nil { t.Fatal(err) }
+	dirStat := dirInfo.Sys().(*syscall.Stat_t)
+	socket := filepath.Join(socketDir, "host.sock")
+	base, err := ipc.ListenCredentialSocket(ipc.UnixSocketConfig{Path:socket, OwnerUID:dirStat.Uid, GroupGID:dirStat.Gid})
+	if err != nil { t.Fatalf("listen Host credential socket: %v", err) }
+	defer base.Close()
+
+	dbPath := filepath.Join(root, "ai-module.db")
+	secret := []byte("cross-process-provider-execution-secret")
+	ledgerDir := filepath.Join(root, "host-ledger")
+	if err := os.Mkdir(ledgerDir, 0o700); err != nil { t.Fatal(err) }
+	ledger, err := credentialledger.OpenSQLite(filepath.Join(ledgerDir, "ownership.db"))
+	if err != nil { t.Fatalf("open Host ownership ledger: %v", err) }
+	defer ledger.Close()
+	authorizer := authorization.NewAuthorizer()
+	coordinator, err := credentiallifecycle.New(ledger, authorizer, encryptedPayloadProcessDeleter{}, sqliteEnvelopePayloadVerifier{databasePath:dbPath, secret:secret})
+	if err != nil { t.Fatal(err) }
+	keyDir := filepath.Join(root, "host-keys")
+	if err := os.Mkdir(keyDir, 0o700); err != nil { t.Fatal(err) }
+	keyStore, err := keystore.NewLinuxFileStore(keyDir, os.Getuid())
+	if err != nil { t.Fatalf("open Host Linux KEK store: %v", err) }
+	defer keyStore.Close()
+	initial, err := keyStore.Rotate(ctx)
+	if err != nil { t.Fatalf("initialize Host KEK: %v", err) }
+	clear(initial.Material)
+	keyService, err := credentialkeys.NewService(keyStore, authorizer)
+	if err != nil { t.Fatal(err) }
+	provisioning, err := credentialkeys.NewProvisioningService(keyStore, coordinator)
+	if err != nil { t.Fatal(err) }
+	handler, err := credentialtransport.NewCredentialKeyServiceServerWithLifecycle(keyService, provisioning, coordinator)
+	if err != nil { t.Fatal(err) }
+
+	registry := identity.NewRegistry()
+	listener := &realPayloadProcessListener{Listener:base, registry:registry, registered:make(chan error,1)}
+	server := grpc.NewServer(
+		grpc.Creds(credentialtransport.NewUnixPeerCredentials()),
+		grpc.UnaryInterceptor(credentialtransport.UnaryServerInterceptor(registry)),
+		grpc.StreamInterceptor(credentialtransport.StreamServerInterceptor(registry)),
+	)
+	cryptographypb.RegisterCredentialKeyServiceServer(server, handler)
+	go func(){ _ = server.Serve(listener) }()
+	defer server.Stop()
+
+	resultPath := filepath.Join(root, "execution.ref")
+	cmd := exec.CommandContext(ctx, "go", "test", "./integration", "-run", "^TestRealProcessHostProvisioningToProviderExecutionHelper$", "-count=1")
+	cmd.Dir = moduleDir
+	cmd.Env = append(os.Environ(),
+		"PRIDE_REAL_EXECUTION_PROCESS_HELPER=1",
+		"PRIDE_REAL_PAYLOAD_HOST_SOCKET="+socket,
+		"PRIDE_REAL_PAYLOAD_DB="+dbPath,
+		"PRIDE_REAL_PAYLOAD_RESULT="+resultPath,
+		"PRIDE_REAL_PAYLOAD_SECRET="+string(secret),
+		"PRIDE_REAL_PAYLOAD_HOST_UID="+strconv.Itoa(os.Getuid()),
+		"PRIDE_REAL_PAYLOAD_HOST_GID="+strconv.Itoa(os.Getgid()),
+	)
+	output, runErr := cmd.CombinedOutput()
+	select {
+	case registrationErr := <-listener.registered:
+		if registrationErr != nil {
+			if registrationErr.Error() == "test process is in root cgroup" { t.Skip("Host correctly rejects workloads in the root cgroup") }
+			t.Fatalf("register child using kernel peer credentials: %v\\n%s", registrationErr, output)
+		}
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for child process registration: %s", output)
+	}
+	if runErr != nil { t.Fatalf("AI Module management-to-provider execution failed: %v\\n%s", runErr, output) }
+	ref, err := os.ReadFile(resultPath)
+	if err != nil { t.Fatalf("read child execution result: %v", err) }
+	if len(ref)==0 { t.Fatal("AI Module child returned an empty credential reference") }
+}
