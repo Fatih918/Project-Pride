@@ -2,7 +2,6 @@ package configuration
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 )
@@ -69,8 +68,3 @@ func (s *SQLiteStore) ListPage(
 }
 
 var _ ConfigurationLister = (*SQLiteStore)(nil)
-
-// Keep database/sql referenced here as a compile-time reminder that this
-// implementation deliberately uses a bounded database query, not GetByRef
-// loops that could materialize arbitrary connection parameter maps.
-var _ = (*sql.DB)(nil)
