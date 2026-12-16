@@ -1,5 +1,7 @@
 syntax = "proto3";
 
+import "google/protobuf/struct.proto";
+
 package pride.ai.management.v1;
 
 option go_package = "pride-ai-module/pride/ai/management/v1;aimanagementpb";
@@ -17,6 +19,13 @@ service ManagementControlPlaneService {
 
   // Returns metadata for one configuration reference, never provider secrets.
   rpc GetConfiguration(GetConfigurationRequest) returns (GetConfigurationResponse);
+
+  // Creates a disabled configuration. Secret material is a dedicated field
+  // and is accepted only from the authenticated Host control plane.
+  rpc CreateConfiguration(CreateConfigurationRequest) returns (CreateConfigurationResponse);
+
+  // Selects an existing configuration as the active configuration.
+  rpc SelectConfiguration(SelectConfigurationRequest) returns (SelectConfigurationResponse);
 }
 
 message GetProtocolInfoRequest {}
@@ -59,4 +68,27 @@ message ConfigurationMetadata {
   // True when credential_ref is non-empty; this does not verify payload
   // availability or Host lifecycle state.
   bool has_credential = 7;
+}
+
+message CreateConfigurationRequest {
+  string name = 1;
+  string type = 2;
+  string implementation_ref = 3;
+  google.protobuf.Struct connection_parameters = 4;
+  // Reuse an existing opaque Host-issued credential reference, or provide
+  // credential_secret for Host-backed provisioning. They are mutually exclusive.
+  string credential_ref = 5;
+  bytes credential_secret = 6;
+}
+
+message CreateConfigurationResponse {
+  ConfigurationMetadata configuration = 1;
+}
+
+message SelectConfigurationRequest {
+  string configuration_ref = 1;
+}
+
+message SelectConfigurationResponse {
+  ConfigurationMetadata configuration = 1;
 }
