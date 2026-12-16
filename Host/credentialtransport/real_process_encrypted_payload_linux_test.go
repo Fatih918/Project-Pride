@@ -4,6 +4,7 @@ package credentialtransport_test
 
 import (
 	"context"
+	"bytes"
 	"database/sql"
 	"errors"
 	"net"
