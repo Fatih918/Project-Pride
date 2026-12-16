@@ -64,8 +64,8 @@ func TestCreateConfigurationUsesHostProvisioningAndReturnsOnlyMetadata(t *testin
 	if provisioner.createCalls != 1 || !bytes.Equal(provisioner.createdSecret, secret) {
 		t.Fatalf("Host provisioner calls=%d secret=%q", provisioner.createCalls, provisioner.createdSecret)
 	}
-	if len(request.GetCredentialSecret()) != 0 {
-		t.Fatal("request secret buffer was not cleared after handling")
+	if !bytes.Equal(request.GetCredentialSecret(), make([]byte, len(secret))) {
+		t.Fatal("request secret buffer was not zeroed after handling")
 	}
 
 	stored, err := store.GetByRef(ctx, metadata.GetConfigurationRef())
