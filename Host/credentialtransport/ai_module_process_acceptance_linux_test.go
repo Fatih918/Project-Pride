@@ -89,8 +89,11 @@ func TestProductionHostKeyProviderProvisioningAcrossModulesAndProcesses(t *testi
 	base, err := ipc.ListenCredentialSocket(ipc.UnixSocketConfig{Path:socket, OwnerUID:dirStat.Uid, GroupGID:dirStat.Gid})
 	if err != nil { t.Fatalf("listen Host credential socket: %v", err) }
 
-	marker := filepath.Join(t.TempDir(), "payload.persisted")
-	ledger, err := credentialledger.OpenSQLite(filepath.Join(t.TempDir(), "ownership.db"))
+	markerDir := t.TempDir()
+	marker := filepath.Join(markerDir, "payload.persisted")
+	ledgerDir := t.TempDir()
+	if err := os.Chmod(ledgerDir, 0o700); err != nil { t.Fatal(err) }
+	ledger, err := credentialledger.OpenSQLite(filepath.Join(ledgerDir, "ownership.db"))
 	if err != nil { t.Fatal(err) }
 	defer ledger.Close()
 	authorizer := authorization.NewAuthorizer()
@@ -101,7 +104,9 @@ func TestProductionHostKeyProviderProvisioningAcrossModulesAndProcesses(t *testi
 	keyStore, err := keystore.NewLinuxFileStore(keyDir, os.Getuid())
 	if err != nil { t.Fatalf("open Host-owned Linux KEK store: %v", err) }
 	defer keyStore.Close()
-	if _, err := keyStore.Rotate(ctx); err != nil { t.Fatalf("initialize Host KEK: %v", err) }
+	initialKey, err := keyStore.Rotate(ctx)
+	if err != nil { t.Fatalf("initialize Host KEK: %v", err) }
+	clear(initialKey.Material)
 	keyService, err := credentialkeys.NewService(keyStore, authorizer)
 	if err != nil { t.Fatal(err) }
 	provisioning, err := credentialkeys.NewProvisioningService(keyStore, coordinator)
