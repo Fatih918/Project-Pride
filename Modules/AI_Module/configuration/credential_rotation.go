@@ -97,7 +97,16 @@ func (s *CredentialRotationService) Rotate(
 
 	newRef, err := s.createCredential(ctx, newSecret)
 	if err != nil {
-		return AIConfiguration{}, fmt.Errorf("create rotated credential: %w", err)
+		createErr := fmt.Errorf("create rotated credential: %w", err)
+		if newRef != "" {
+			if cleanupErr := s.revokeOrDelete(newRef); cleanupErr != nil {
+				return AIConfiguration{}, errors.Join(createErr, fmt.Errorf("revoke partially provisioned credential %q: %w", newRef, cleanupErr))
+			}
+		}
+		return AIConfiguration{}, createErr
+	}
+	if newRef == "" {
+		return AIConfiguration{}, errors.New("credential rotation provisioner returned an empty reference")
 	}
 
 	if err := s.store.ReplaceCredentialRef(ctx, configurationRef, expectedCredentialRef, newRef); err != nil {
