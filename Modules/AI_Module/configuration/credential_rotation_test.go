@@ -168,3 +168,30 @@ func TestHostBackedCredentialRotationReturnsCleanupFailure(t *testing.T) {
 	if !errors.Is(err, casErr) || !errors.Is(err, revokeErr) { t.Fatalf("Rotate error = %v, want CAS and revoke errors", err) }
 	if provisioner.revokeCalls != 1 { t.Fatalf("revoke calls = %d, want 1", provisioner.revokeCalls) }
 }
+
+func TestHostBackedCredentialRotationRevokesReferenceReturnedWithProvisioningError(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	config := AIConfiguration{Ref: "config", Name: "provider", Type: "remote", ImplementationRef: "test", CredentialRef: "cred_old"}
+	if err := store.Create(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	provisionErr := errors.New("activation outcome uncertain")
+	provisioner := &rotationProvisioner{ref: "cred_host_partial", createErr: provisionErr}
+	rotation := NewCredentialRotationServiceWithProvisioner(store, provisioner, &rotationInvalidator{})
+
+	_, err := rotation.Rotate(ctx, config.Ref, config.CredentialRef, []byte("new-secret"))
+	if !errors.Is(err, provisionErr) {
+		t.Fatalf("Rotate error = %v, want provisioning error", err)
+	}
+	if provisioner.revokeCalls != 1 {
+		t.Fatalf("revoke calls = %d, want 1", provisioner.revokeCalls)
+	}
+	current, err := store.GetByRef(ctx, config.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.CredentialRef != config.CredentialRef {
+		t.Fatal("configuration changed after provisioning error")
+	}
+}
