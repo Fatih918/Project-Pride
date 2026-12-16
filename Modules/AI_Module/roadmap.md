@@ -295,21 +295,30 @@ Architecture invariants:
 
 #### M2.7 — Configuration and credential management lifecycle
 
-**Status: Partially implemented at service layer; public management integration remains open.**
+**Status: Partially implemented at service layer; authenticated Host-to-Module management integration remains open.**
 
 - [x] Validate caller-supplied credential references before configuration persistence and compensate newly created credentials on failed configuration writes (PR #274).
 - [x] Enforce SQLite credential-reference integrity and concurrent create/delete behavior (PR #277).
 - [x] Implement scoped credential rotation using a new reference and compare-and-swap replacement (PR #278).
 - [x] Implement service-level configuration deletion with provider-cache invalidation before deletion (PR #279).
 - [x] Add a Host-backed credential rotation service path; replacement credentials are Host-provisioned and failed reference swaps trigger Host revocation (PR #334 merged; AI SDK Protocol merge workflow #215 passed).
-- [ ] Provide an authenticated management API/RPC for configuration create/update/select/delete and credential create/rotate/delete; no public management RPC/UI currently exists.
-- [ ] Coordinate management operations across processes so cache invalidation and reference replacement cannot silently diverge.
 - [x] Define credential deletion semantics for shared references and reject deletion while any configuration still references the credential (PR #277 SQLite referential-integrity and concurrent create/delete tests).
-- [ ] Verify selected-configuration behavior after disablement, deletion, and invalid configuration state.
 
-PR #334 is merged and adds the Host-backed rotation service path, closing the legacy credential-creation bypass for compositions that explicitly use the Host provisioner. It does not add a public management RPC or close the crash window between successful Host provisioning and configuration reference replacement; both remain open requirements. The merge commit's AI SDK Protocol workflow #215 passed.
+**Management RPC delivery milestones**
 
-**Exit criteria:** All management mutations use one authenticated service boundary and preserve referential integrity, active-selection semantics, and provider-cache correctness.
+- [ ] **M2.7.1 — Trust boundary and contract:** define a private Host-to-AI-Module management service, separate from the workload-facing AIService.Execute; require the dedicated mTLS control-plane listener and exact Host SPIFFE identity. Host remains responsible for caller/operator authentication and authorization; Module must not trust caller-supplied user or role metadata.
+- [ ] **M2.7.2 — Read-only management surface:** expose list/get configuration state and credential-reference metadata without returning credential plaintext, ciphertext, DEKs, KEKs, provisioning handles, or other secret material.
+- [ ] **M2.7.3 — Configuration create and select:** expose validated create/select operations through the authenticated management service; secret-bearing create requests must use Host-backed provisioning in production composition.
+- [ ] **M2.7.4 — Configuration update and delete:** define patch semantics, active-configuration behavior, and safe provider-cache invalidation before exposing mutations.
+- [ ] **M2.7.5 — Credential rotate and delete:** expose Host-backed rotation and shared-reference-safe deletion; preserve compare-and-swap semantics and never revoke a credential still referenced by any configuration.
+- [ ] **M2.7.6 — Cross-process consistency:** coordinate mutation serialization, configuration revision/CAS, provider-cache invalidation, and recovery across multiple AI Module processes.
+- [ ] **M2.7.7 — Lifecycle acceptance:** verify selected-configuration behavior after disablement, deletion, and invalid state; add authenticated cross-process tests from Host request through persistence and provider execution.
+
+**Boundary decision proposed by ADR-021:** management RPC is a private Host-to-Module control-plane contract, not a workload-facing SDK API and not a direct UI endpoint. The canonical Host remains the only external management gateway. The Module owns configuration and encrypted-payload persistence; Host owns administrative authorization and credential lifecycle authority. Secret-bearing requests are permitted only over the authenticated control plane and must never be copied into logs or metadata.
+
+PR #334 closes the Host-backed rotation service-path gap for compositions that explicitly use the Host provisioner. It does not add management RPC, cross-process coordination, or reconciliation for a crash between Host provisioning and configuration reference replacement; those remain explicit M2.7/M2.8 requirements.
+
+**Exit criteria:** All management mutations pass through one authenticated Host gateway and preserve referential integrity, active-selection semantics, credential ownership, and provider-cache correctness.
 
 #### M2.8 — Crash recovery, redaction, and acceptance evidence
 
