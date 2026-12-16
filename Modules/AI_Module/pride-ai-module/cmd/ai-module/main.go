@@ -184,12 +184,15 @@ func run() error {
 	// separate mTLS-only listener with an exact Host SPIFFE identity.
 	var lifecycleServer *server.CredentialLifecycleGRPCServer
 	if lifecycleAddress != "" {
+		if credentialProvisioner == nil {
+			return fmt.Errorf("private Host management control plane requires Host-backed credential provisioning; legacy credential mode is not permitted")
+		}
 		payloadService, err := credentiallifecycle.NewPayloadService(credentialService)
 		if err != nil {
 			return fmt.Errorf("create Host credential lifecycle payload service: %w", err)
 		}
 		lifecycleServer, err = server.NewCredentialLifecycleGRPCServer(
-			payloadService, configurationStore, lifecycleAddress, lifecycleTransportCredentials,
+			payloadService, configurationStore, configurationService, lifecycleAddress, lifecycleTransportCredentials,
 		)
 		if err != nil {
 			return fmt.Errorf("create Host credential lifecycle gRPC server: %w", err)
