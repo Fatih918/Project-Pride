@@ -14,6 +14,13 @@ func TestSQLiteStoreListPageUsesStableReferenceOrdering(t *testing.T) {
 	}
 	defer store.Close()
 
+	if _, err := store.db.Exec(`CREATE TABLE credentials (ref TEXT PRIMARY KEY, value BLOB NOT NULL);`); err != nil {
+		t.Fatalf("create credential reference fixture: %v", err)
+	}
+	if _, err := store.db.Exec(`INSERT INTO credentials (ref, value) VALUES (?, ?)`, "cred-z", []byte("encrypted-payload-fixture")); err != nil {
+		t.Fatalf("insert credential reference fixture: %v", err)
+	}
+
 	for _, item := range []AIConfiguration{
 		{Ref: "cfg-z", Name: "Z", Type: "local", ImplementationRef: "ollama", CredentialRef: "cred-z"},
 		{Ref: "cfg-a", Name: "A", Type: "remote", ImplementationRef: "openai", Enabled: true},
