@@ -26,19 +26,20 @@ func TestCredentialLifecycleGRPCServerRequiresPolicyIssuedMTLSCredentials(t *tes
 		t.Fatal(err)
 	}
 	configurations := configuration.NewMemoryStore()
-	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "127.0.0.1:0", nil); err == nil {
+	manager := configuration.NewConfigurationService(configurations, nil)
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, manager, "127.0.0.1:0", nil); err == nil {
 		t.Fatal("server unexpectedly accepted missing mTLS credentials")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "", nil); err == nil {
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, manager, "", nil); err == nil {
 		t.Fatal("server unexpectedly accepted empty address")
 	}
 	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "0.0.0.0:50053", nil); err == nil {
 		t.Fatal("server unexpectedly accepted a non-loopback address")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, nil, "127.0.0.1:0", nil); err == nil {
+	if _, err := NewCredentialLifecycleGRPCServer(service, nil, manager, "127.0.0.1:0", nil); err == nil {
 		t.Fatal("server unexpectedly accepted missing configuration reader")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "127.0.0.1:0", &grpcsecurity.LifecycleTransportCredentials{}); err == nil {
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, manager, "127.0.0.1:0", &grpcsecurity.LifecycleTransportCredentials{}); err == nil {
 		t.Fatal("server unexpectedly accepted a zero-value transport policy")
 	}
 }
@@ -59,7 +60,8 @@ func TestCredentialLifecycleListenerRegistersManagementOnlyOnPrivateMTLSServer(t
 		t.Fatal(err)
 	}
 	configurations := configuration.NewMemoryStore()
-	server, err := NewCredentialLifecycleGRPCServer(payloadService, configurations, "127.0.0.1:0", transportCredentials)
+	manager := configuration.NewConfigurationService(configurations, nil)
+	server, err := NewCredentialLifecycleGRPCServer(payloadService, configurations, manager, "127.0.0.1:0", transportCredentials)
 	if err != nil {
 		t.Fatalf("create private control-plane server: %v", err)
 	}
