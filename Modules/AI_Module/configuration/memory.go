@@ -3,6 +3,7 @@ package configuration
 import (
 	"context"
 	"errors"
+	"sort"
 	"sync"
 )
 
@@ -88,6 +89,44 @@ func (s *MemoryStore) GetByRef(
 	}
 
 	return cloneConfiguration(configuration), nil
+}
+
+// ListPage returns configurations ordered by reference, strictly after
+// afterRef. The caller must bound limit to protect management RPC resources.
+func (s *MemoryStore) ListPage(
+	ctx context.Context,
+	afterRef string,
+	limit int,
+) ([]AIConfiguration, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s == nil {
+		return nil, errors.New("configuration store must not be nil")
+	}
+	if limit <= 0 {
+		return nil, errors.New("configuration page limit must be positive")
+	}
+
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	refs := make([]string, 0, len(s.configurations))
+	for ref := range s.configurations {
+		if ref > afterRef {
+			refs = append(refs, ref)
+		}
+	}
+	sort.Strings(refs)
+	if len(refs) > limit {
+		refs = refs[:limit]
+	}
+
+	result := make([]AIConfiguration, 0, len(refs))
+	for _, ref := range refs {
+		result = append(result, cloneConfiguration(s.configurations[ref]))
+	}
+	return result, nil
 }
 
 func (s *MemoryStore) Delete(
@@ -208,7 +247,6 @@ func (s *MemoryStore) Select(
 }
 
 var _ Store = (*MemoryStore)(nil)
-
 var _ ConfigurationStore = (*MemoryStore)(nil)
-
+var _ ConfigurationLister = (*MemoryStore)(nil)
 var _ AIConfigurationProvider = (*MemoryStore)(nil)

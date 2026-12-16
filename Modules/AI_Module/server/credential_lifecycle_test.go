@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"pride-ai-module/configuration"
 	"pride-ai-module/credential"
 	credentiallifecycle "pride-ai-module/credentiallifecycle"
 	grpcsecurity "pride-ai-module/transport/grpc"
@@ -21,17 +22,23 @@ import (
 
 func TestCredentialLifecycleGRPCServerRequiresPolicyIssuedMTLSCredentials(t *testing.T) {
 	service, err := credentiallifecycle.NewPayloadService(credential.NewService(credential.NewMemoryStore()))
-	if err != nil { t.Fatal(err) }
-	if _, err := NewCredentialLifecycleGRPCServer(service, "127.0.0.1:0", nil); err == nil {
+	if err != nil {
+		t.Fatal(err)
+	}
+	configurations := configuration.NewMemoryStore()
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "127.0.0.1:0", nil); err == nil {
 		t.Fatal("server unexpectedly accepted missing mTLS credentials")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, "", nil); err == nil {
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "", nil); err == nil {
 		t.Fatal("server unexpectedly accepted empty address")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, "0.0.0.0:50053", nil); err == nil {
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "0.0.0.0:50053", nil); err == nil {
 		t.Fatal("server unexpectedly accepted a non-loopback address")
 	}
-	if _, err := NewCredentialLifecycleGRPCServer(service, "127.0.0.1:0", &grpcsecurity.LifecycleTransportCredentials{}); err == nil {
+	if _, err := NewCredentialLifecycleGRPCServer(service, nil, "127.0.0.1:0", nil); err == nil {
+		t.Fatal("server unexpectedly accepted missing configuration reader")
+	}
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, "127.0.0.1:0", &grpcsecurity.LifecycleTransportCredentials{}); err == nil {
 		t.Fatal("server unexpectedly accepted a zero-value transport policy")
 	}
 }
@@ -44,11 +51,18 @@ func TestCredentialLifecycleListenerRegistersManagementOnlyOnPrivateMTLSServer(t
 	t.Setenv("PRIDE_AI_LIFECYCLE_ALLOWED_HOST_SPIFFE_ID", "spiffe://pride.test/service/host")
 
 	transportCredentials, err := grpcsecurity.LifecycleServerTransportCredentialsFromEnv()
-	if err != nil { t.Fatalf("create exact-identity mTLS policy: %v", err) }
+	if err != nil {
+		t.Fatalf("create exact-identity mTLS policy: %v", err)
+	}
 	payloadService, err := credentiallifecycle.NewPayloadService(credential.NewService(credential.NewMemoryStore()))
-	if err != nil { t.Fatal(err) }
-	server, err := NewCredentialLifecycleGRPCServer(payloadService, "127.0.0.1:0", transportCredentials)
-	if err != nil { t.Fatalf("create private control-plane server: %v", err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	configurations := configuration.NewMemoryStore()
+	server, err := NewCredentialLifecycleGRPCServer(payloadService, configurations, "127.0.0.1:0", transportCredentials)
+	if err != nil {
+		t.Fatalf("create private control-plane server: %v", err)
+	}
 	defer server.Stop()
 
 	services := server.server.GetServiceInfo()
@@ -69,9 +83,13 @@ func writeLifecycleServerTestCertificate(t *testing.T) (string, string, string) 
 	t.Helper()
 	dir := t.TempDir()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil { t.Fatalf("generate key: %v", err) }
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
 	identity, err := url.Parse("spiffe://pride.test/service/host")
-	if err != nil { t.Fatalf("parse SPIFFE identity: %v", err) }
+	if err != nil {
+		t.Fatalf("parse SPIFFE identity: %v", err)
+	}
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject: pkix.Name{CommonName: "PRIDE test Host"},
@@ -85,16 +103,22 @@ func writeLifecycleServerTestCertificate(t *testing.T) (string, string, string) 
 		URIs: []*url.URL{identity},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil { t.Fatalf("create certificate: %v", err) }
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
 	keyDER, err := x509.MarshalECPrivateKey(key)
-	if err != nil { t.Fatalf("marshal key: %v", err) }
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
 	certFile := filepath.Join(dir, "certificate.pem")
 	keyFile := filepath.Join(dir, "key.pem")
 	caFile := filepath.Join(dir, "ca.pem")
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 	for path, data := range map[string][]byte{certFile: certPEM, keyFile: keyPEM, caFile: certPEM} {
-		if err := os.WriteFile(path, data, 0o600); err != nil { t.Fatalf("write %s: %v", path, err) }
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
 	}
 	return certFile, keyFile, caFile
 }

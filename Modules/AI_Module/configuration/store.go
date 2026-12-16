@@ -36,3 +36,13 @@ type ConfigurationStore interface {
 		newCredentialRef string,
 	) error
 }
+
+// ConfigurationLister provides bounded, stable keyset pagination without
+// changing the write-oriented ConfigurationStore contract.
+type ConfigurationLister interface {
+	ListPage(
+		ctx context.Context,
+		afterRef string,
+		limit int,
+	) ([]AIConfiguration, error)
+}

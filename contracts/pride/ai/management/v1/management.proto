@@ -9,15 +9,54 @@ option go_package = "pride-ai-module/pride/ai/management/v1;aimanagementpb";
 // exact canonical Host SPIFFE identity. It is not a workload-facing SDK API.
 service ManagementControlPlaneService {
   // Returns non-secret protocol metadata for compatibility negotiation.
-  // This method does not expose configuration or credential state.
   rpc GetProtocolInfo(GetProtocolInfoRequest) returns (GetProtocolInfoResponse);
+
+  // Lists configuration metadata in stable reference order. Secret material
+  // and arbitrary connection parameters are deliberately excluded.
+  rpc ListConfigurations(ListConfigurationsRequest) returns (ListConfigurationsResponse);
+
+  // Returns metadata for one configuration reference, never provider secrets.
+  rpc GetConfiguration(GetConfigurationRequest) returns (GetConfigurationResponse);
 }
 
 message GetProtocolInfoRequest {}
 
 message GetProtocolInfoResponse {
-  // Fully-qualified protobuf service name.
   string service_name = 1;
-  // Major contract version, currently "v1".
   string contract_version = 2;
+}
+
+message ListConfigurationsRequest {
+  // Defaults to 50. Values above 100 are rejected.
+  uint32 page_size = 1;
+  // Opaque continuation token returned by the previous page.
+  string page_token = 2;
+}
+
+message ListConfigurationsResponse {
+  repeated ConfigurationMetadata configurations = 1;
+  string next_page_token = 2;
+}
+
+message GetConfigurationRequest {
+  string configuration_ref = 1;
+}
+
+message GetConfigurationResponse {
+  ConfigurationMetadata configuration = 1;
+}
+
+// ConfigurationMetadata is intentionally an allow-list. Do not add arbitrary
+// connection parameters or credential payload fields to this message.
+message ConfigurationMetadata {
+  string configuration_ref = 1;
+  string name = 2;
+  string type = 3;
+  string implementation_ref = 4;
+  bool enabled = 5;
+  // Opaque reference only; never a credential value or encrypted payload.
+  string credential_ref = 6;
+  // True when credential_ref is non-empty; this does not verify payload
+  // availability or Host lifecycle state.
+  bool has_credential = 7;
 }
