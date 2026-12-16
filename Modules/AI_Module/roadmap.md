@@ -2,7 +2,7 @@
 
 > **Purpose:** Record the evidence-based state of the PRIDE AI Module and guide the work required to make its Module runtime and AI SDK integration dependable for Core and other platform consumers.
 >
-> **Last reviewed:** 2026-12-13  
+> **Last reviewed:** 2026-12-16  
 > **Status:** PRs #259–261 are merged. PR #264 adds a reusable Generation v1 provider conformance suite for Gemini, Ollama, and OpenAI, plus consistent provider-level `INVALID_REQUEST` and `CAPABILITY_UNSUPPORTED` classification. AI SDK Protocol CI run #77 passed all 14 steps, including AI Module tests and vet. This is provider contract-test evidence, not live-provider verification. Ollama live acceptance passed locally with `qwen3:1.7b`; no live OpenAI API call was run and Gemini live verification remains open.  
 > **Scope:** `Modules/AI_Module`, `sdks/ai`, and their normative AI Module, AI SDK, AI Configuration, and AI Capability contracts.
 
@@ -301,13 +301,13 @@ Architecture invariants:
 - [x] Enforce SQLite credential-reference integrity and concurrent create/delete behavior (PR #277).
 - [x] Implement scoped credential rotation using a new reference and compare-and-swap replacement (PR #278).
 - [x] Implement service-level configuration deletion with provider-cache invalidation before deletion (PR #279).
-- [ ] Add a Host-backed credential rotation service path; replacement credentials are Host-provisioned and failed reference swaps trigger Host revocation (PR #334, under review).
+- [x] Add a Host-backed credential rotation service path; replacement credentials are Host-provisioned and failed reference swaps trigger Host revocation (PR #334 merged; AI SDK Protocol merge workflow #215 passed).
 - [ ] Provide an authenticated management API/RPC for configuration create/update/select/delete and credential create/rotate/delete; no public management RPC/UI currently exists.
 - [ ] Coordinate management operations across processes so cache invalidation and reference replacement cannot silently diverge.
-- [ ] Define credential deletion semantics for shared references and reject deletion while any configuration still references the credential.
+- [x] Define credential deletion semantics for shared references and reject deletion while any configuration still references the credential (PR #277 SQLite referential-integrity and concurrent create/delete tests).
 - [ ] Verify selected-configuration behavior after disablement, deletion, and invalid configuration state.
 
-PR #334 proposes a Host-backed rotation path to close the legacy credential-creation bypass at the service boundary. It does not close the crash window between successful Host provisioning and configuration reference replacement; that reconciliation remains an explicit M2.8 requirement. Keep this item open until review and CI evidence pass.
+PR #334 is merged and adds the Host-backed rotation service path, closing the legacy credential-creation bypass for compositions that explicitly use the Host provisioner. It does not add a public management RPC or close the crash window between successful Host provisioning and configuration reference replacement; both remain open requirements. The merge commit's AI SDK Protocol workflow #215 passed.
 
 **Exit criteria:** All management mutations use one authenticated service boundary and preserve referential integrity, active-selection semantics, and provider-cache correctness.
 
@@ -316,7 +316,7 @@ PR #334 proposes a Host-backed rotation path to close the legacy credential-crea
 **Status: Partially implemented; operational gates remain open.**
 
 - [x] Add public gRPC AIError metadata sanitization and audit current production metadata producers (PR #280).
-- [ ] Reconcile orphan credentials if rotation crashes after creating the replacement but before reference replacement.
+- [ ] Reconcile orphan credentials if rotation crashes after creating the replacement but before reference replacement (not covered by PR #334).
 - [ ] Invalidate/recreate cached provider clients after a crash that occurs after reference replacement.
 - [ ] Audit and sanitize application logs, panic/crash diagnostics, and support bundles; the PR #280 audit covered public gRPC error metadata only.
 - [ ] Add end-to-end tests for credential reference resolution and configuration lifecycle across Module restart.
