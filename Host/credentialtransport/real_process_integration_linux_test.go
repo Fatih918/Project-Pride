@@ -5,7 +5,7 @@ package credentialtransport_test
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -27,6 +27,8 @@ import (
 )
 
 const realProcessHelperEnv = "PRIDE_CREDENTIAL_PROCESS_HELPER_SOCKET"
+
+var errDedicatedCgroupRequired = errors.New("test workload must run in a non-root cgroup")
 
 // TestCredentialKeyServiceClientProcess is the child-process entry point. It
 // deliberately uses only the public protobuf client, as a separately launched
@@ -86,8 +88,8 @@ func (l *registeringListener) Accept() (net.Conn, error) {
 	if err != nil { _ = conn.Close(); return nil, err }
 	if evidence.CgroupPath == "/" {
 		_ = conn.Close()
-		l.registered <- errorsNewDedicatedCgroup()
-		return nil, errorsNewDedicatedCgroup()
+		l.registered <- errDedicatedCgroupRequired
+		return nil, errDedicatedCgroupRequired
 	}
 	id, err := identity.NewRegistrationID()
 	if err == nil {
@@ -108,10 +110,6 @@ func (l *registeringListener) Accept() (net.Conn, error) {
 	l.registered <- err
 	if err != nil { _ = conn.Close(); return nil, err }
 	return conn, nil
-}
-
-func errorsNewDedicatedCgroup() error {
-	return fmt.Errorf("test workload must run in a non-root cgroup; Host registration correctly rejects cgroup /")
 }
 
 type realProcessKeyStore struct { material []byte }
@@ -162,6 +160,7 @@ func TestCredentialKeyServiceAcrossRealProcessBoundary(t *testing.T) {
 	output, runErr := cmd.CombinedOutput()
 	select {
 	case registrationErr := <-wrappedListener.registered:
+		if errors.Is(registrationErr, errDedicatedCgroupRequired) { t.Skip("Host correctly rejects workload registration from the root cgroup") }
 		if registrationErr != nil { t.Fatalf("register child process from kernel peer evidence: %v", registrationErr) }
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for child peer registration: %s", output)
