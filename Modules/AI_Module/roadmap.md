@@ -307,6 +307,7 @@ Architecture invariants:
 **Management RPC delivery milestones**
 
 - [ ] **M2.7.1 — Trust boundary and contract:** define a private Host-to-AI-Module management service, separate from the workload-facing AIService.Execute; require the dedicated mTLS control-plane listener and exact Host SPIFFE identity. Host remains responsible for caller/operator authentication and authorization; Module must not trust caller-supplied user or role metadata.
+  - PR #337 implementation in progress: introduces a separate `pride.ai.management.v1` contract with protocol metadata only, registers it on the existing dedicated lifecycle mTLS listener, and adds registration/handler tests. The listener's existing TLS 1.3 policy continues to enforce the exact configured Host SPIFFE identity. CI evidence is pending; this does not yet expose configuration or credential operations.
 - [ ] **M2.7.2 — Read-only management surface:** expose list/get configuration state and credential-reference metadata without returning credential plaintext, ciphertext, DEKs, KEKs, provisioning handles, or other secret material.
 - [ ] **M2.7.3 — Configuration create and select:** expose validated create/select operations through the authenticated management service; secret-bearing create requests must use Host-backed provisioning in production composition.
 - [ ] **M2.7.4 — Configuration update and delete:** define patch semantics, active-configuration behavior, and safe provider-cache invalidation before exposing mutations.

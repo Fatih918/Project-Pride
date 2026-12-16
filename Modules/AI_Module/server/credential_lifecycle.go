@@ -6,6 +6,8 @@ import (
 	"net"
 
 	credentiallifecycle "pride-ai-module/credentiallifecycle"
+	aimanagement "pride-ai-module/management"
+	aimanagementpb "pride-ai-module/pride/ai/management/v1"
 	credentiallifecyclepb "pride-ai-module/pride/credentials/v1"
 
 	"google.golang.org/grpc"
@@ -19,6 +21,8 @@ type CredentialLifecycleGRPCServer struct {
 
 // NewCredentialLifecycleGRPCServer requires non-nil transport credentials.
 // It intentionally cannot be started in plaintext or insecure-local mode.
+// Both private Host-to-Module services share this dedicated listener so the
+// exact Host SPIFFE identity policy cannot be bypassed by a second endpoint.
 func NewCredentialLifecycleGRPCServer(
 	service *credentiallifecycle.PayloadService,
 	address string,
@@ -47,6 +51,7 @@ func NewCredentialLifecycleGRPCServer(
 		return nil, fmt.Errorf("create Host credential lifecycle handler: %w", err)
 	}
 	credentiallifecyclepb.RegisterCredentialLifecycleServiceServer(grpcServer, handler)
+	aimanagementpb.RegisterManagementControlPlaneServiceServer(grpcServer, aimanagement.NewGRPCServer())
 	return &CredentialLifecycleGRPCServer{server: grpcServer, listener: listener}, nil
 }
 

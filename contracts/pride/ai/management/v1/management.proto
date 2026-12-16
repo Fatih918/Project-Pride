@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package pride.ai.management.v1;
+
+option go_package = "pride-ai-module/pride/ai/management/v1;aimanagementpb";
+
+// ManagementControlPlaneService is a private Host-to-AI-Module protocol.
+// It is registered only on the dedicated TLS 1.3 mTLS listener that pins the
+// exact canonical Host SPIFFE identity. It is not a workload-facing SDK API.
+service ManagementControlPlaneService {
+  // Returns non-secret protocol metadata for compatibility negotiation.
+  // This method does not expose configuration or credential state.
+  rpc GetProtocolInfo(GetProtocolInfoRequest) returns (GetProtocolInfoResponse);
+}
+
+message GetProtocolInfoRequest {}
+
+message GetProtocolInfoResponse {
+  // Fully-qualified protobuf service name.
+  string service_name = 1;
+  // Major contract version, currently "v1".
+  string contract_version = 2;
+}
