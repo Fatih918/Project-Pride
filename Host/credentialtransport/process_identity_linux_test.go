@@ -4,6 +4,7 @@ package credentialtransport
 
 import (
 	"net"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,6 +85,13 @@ func TestCredentialPeerRegistrationUsesKernelEvidence(t *testing.T) {
 		t.Fatalf("accept independent workload process: %v", err)
 	}
 	defer conn.Close()
+	ready := make([]byte, 5)
+	if _, err := io.ReadFull(conn, ready); err != nil {
+		t.Fatalf("read workload readiness signal: %v", err)
+	}
+	if string(ready) != "ready" {
+		t.Fatalf("unexpected workload readiness signal %q", ready)
+	}
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {
 		t.Fatal("accepted connection is not a Unix socket")
