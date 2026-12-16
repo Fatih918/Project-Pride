@@ -188,7 +188,7 @@ func (s *ConfigurationService) Create(
 }
 
 
- // CreateHostManaged is the management-plane entry point. When a secret is
+// CreateHostManaged is the management-plane entry point. When a secret is
  // supplied it fails closed unless Host-backed provisioning is configured;
  // it never falls back to the Module's legacy credential store.
 func (s *ConfigurationService) CreateHostManaged(
