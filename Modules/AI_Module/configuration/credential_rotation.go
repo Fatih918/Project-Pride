@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"pride-ai-module/credential"
 )
@@ -14,21 +15,41 @@ type ConfigurationInvalidator interface {
 	InvalidateConfiguration(configurationRef string) error
 }
 
-type CredentialRotationService struct {
-	store             ConfigurationStore
-	credentials       *credential.Service
-	invalidator       ConfigurationInvalidator
+// CredentialRotationProvisioner creates Host-owned credentials and revokes
+// newly provisioned credentials when a compare-and-swap replacement fails.
+type CredentialRotationProvisioner interface {
+	Create(context.Context, []byte) (string, error)
+	RevokeCredential(context.Context, string) error
 }
 
+type CredentialRotationService struct {
+	store       ConfigurationStore
+	credentials *credential.Service
+	provisioner CredentialRotationProvisioner
+	invalidator ConfigurationInvalidator
+}
+
+// NewCredentialRotationService retains the legacy credential-store path for
+// explicit development/test compositions.
 func NewCredentialRotationService(
 	store ConfigurationStore,
 	credentials *credential.Service,
 	invalidator ConfigurationInvalidator,
 ) *CredentialRotationService {
 	return &CredentialRotationService{
-		store: store,
-		credentials: credentials,
-		invalidator: invalidator,
+		store: store, credentials: credentials, invalidator: invalidator,
+	}
+}
+
+// NewCredentialRotationServiceWithProvisioner makes Host-issued provisioning
+// the credential creation and compensation authority for rotation.
+func NewCredentialRotationServiceWithProvisioner(
+	store ConfigurationStore,
+	provisioner CredentialRotationProvisioner,
+	invalidator ConfigurationInvalidator,
+) *CredentialRotationService {
+	return &CredentialRotationService{
+		store: store, provisioner: provisioner, invalidator: invalidator,
 	}
 }
 
@@ -44,8 +65,8 @@ func (s *CredentialRotationService) Rotate(
 	if s == nil || s.store == nil {
 		return AIConfiguration{}, errors.New("credential rotation configuration store must not be nil")
 	}
-	if s.credentials == nil {
-		return AIConfiguration{}, errors.New("credential rotation credential service must not be nil")
+	if s.credentials == nil && s.provisioner == nil {
+		return AIConfiguration{}, errors.New("credential rotation provisioner must not be nil")
 	}
 	if s.invalidator == nil {
 		return AIConfiguration{}, errors.New("credential rotation invalidator must not be nil")
@@ -74,13 +95,14 @@ func (s *CredentialRotationService) Rotate(
 		return AIConfiguration{}, ErrCredentialReferenceConflict
 	}
 
-	newRef, err := s.credentials.Create(ctx, newSecret)
+	newRef, err := s.createCredential(ctx, newSecret)
 	if err != nil {
 		return AIConfiguration{}, fmt.Errorf("create rotated credential: %w", err)
 	}
 
 	if err := s.store.ReplaceCredentialRef(ctx, configurationRef, expectedCredentialRef, newRef); err != nil {
-		if cleanupErr := s.credentials.Delete(context.Background(), newRef); cleanupErr != nil {
+		cleanupErr := s.revokeOrDelete(newRef)
+		if cleanupErr != nil {
 			return AIConfiguration{}, errors.Join(
 				fmt.Errorf("replace configuration credential reference: %w", err),
 				fmt.Errorf("rollback rotated credential %q: %w", newRef, cleanupErr),
@@ -97,4 +119,20 @@ func (s *CredentialRotationService) Rotate(
 		return updated, fmt.Errorf("invalidate provider clients after credential rotation: %w", err)
 	}
 	return updated, nil
+}
+
+func (s *CredentialRotationService) createCredential(ctx context.Context, secret []byte) (string, error) {
+	if s.provisioner != nil {
+		return s.provisioner.Create(ctx, secret)
+	}
+	return s.credentials.Create(ctx, secret)
+}
+
+func (s *CredentialRotationService) revokeOrDelete(ref string) error {
+	if s.provisioner != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return s.provisioner.RevokeCredential(ctx, ref)
+	}
+	return s.credentials.Delete(context.Background(), ref)
 }
