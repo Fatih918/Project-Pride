@@ -109,5 +109,5 @@ func (s *CredentialLifecycleGRPCServer) Stop() {
 
 // Ensure the concrete SQLite and memory stores remain usable through the
 // read-only management boundary without widening ConfigurationStore writes.
-var _ aiaimanagement.ConfigurationReader = (*configuration.SQLiteStore)(nil)
-var _ aiaimanagement.ConfigurationReader = (*configuration.MemoryStore)(nil)
+var _ aimanagement.ConfigurationReader = (*configuration.SQLiteStore)(nil)
+var _ aimanagement.ConfigurationReader = (*configuration.MemoryStore)(nil)
