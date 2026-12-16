@@ -118,8 +118,12 @@ func TestCreateConfigurationFailsClosedWithoutHostProvisioner(t *testing.T) {
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("status = %v, want FailedPrecondition", status.Code(err))
 	}
-	if _, err := store.GetByRef(context.Background(), ""); err == nil {
-		t.Fatal("unexpected configuration created")
+	items, err := store.ListPage(context.Background(), "", 10)
+	if err != nil {
+		t.Fatalf("ListPage: %v", err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("configurations created without Host provisioner: %#v", items)
 	}
 }
 
