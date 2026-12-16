@@ -142,7 +142,7 @@ func TestCredentialPeerRegistrationUsesKernelEvidence(t *testing.T) {
 		t.Fatalf("acknowledge helper: %v", err)
 	}
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("wait for workload helper PID %s: %w", strconv.Itoa(cmd.Process.Pid), err)
+		t.Fatalf("wait for workload helper PID %s: %w", fmt.Sprint(cmd.Process.Pid), err)
 	}
 	if err := registry.Revoke(registrationID); err != nil {
 		t.Fatalf("revoke process registration: %v", err)
