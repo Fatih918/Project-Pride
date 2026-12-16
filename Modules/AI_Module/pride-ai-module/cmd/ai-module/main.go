@@ -189,7 +189,7 @@ func run() error {
 			return fmt.Errorf("create Host credential lifecycle payload service: %w", err)
 		}
 		lifecycleServer, err = server.NewCredentialLifecycleGRPCServer(
-			payloadService, configurationStore, lifecycleAddress, lifecycleTransportCredentials,
+			payloadService, configurationStore, configurationService, lifecycleAddress, lifecycleTransportCredentials,
 		)
 		if err != nil {
 			return fmt.Errorf("create Host credential lifecycle gRPC server: %w", err)
