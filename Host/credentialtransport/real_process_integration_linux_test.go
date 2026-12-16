@@ -5,6 +5,7 @@ package credentialtransport_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
