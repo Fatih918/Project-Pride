@@ -1,6 +1,7 @@
 package management
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -73,7 +74,7 @@ func TestListConfigurationsUsesStableBoundedPaginationAndAllowListedMetadata(t *
 		t.Fatalf("marshal metadata: %v", err)
 	}
 	for _, forbidden := range []string{"must-not-leak-a", "api_key", "connection_parameters"} {
-		if containsBytes(wire, []byte(forbidden)) {
+		if bytes.Contains(wire, []byte(forbidden)) {
 			t.Fatalf("metadata leaked forbidden field/value %q", forbidden)
 		}
 	}
@@ -132,7 +133,7 @@ func TestGetConfigurationReturnsOnlyAllowListedMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if containsBytes(wire, []byte("never-return-this")) || containsBytes(wire, []byte("api_key")) {
+	if bytes.Contains(wire, []byte("never-return-this")) || bytes.Contains(wire, []byte("api_key")) {
 		t.Fatal("GetConfiguration leaked arbitrary connection parameters")
 	}
 }
