@@ -11,6 +11,8 @@ import (
 	"pride-ai-module/credential"
 )
 
+var ErrHostCredentialProvisionerUnavailable = errors.New("Host credential provisioner is unavailable")
+
 type ConfigurationService struct {
 	store             ConfigurationStore
 	credentialService *credential.Service
@@ -183,6 +185,23 @@ func (s *ConfigurationService) Create(
 	}
 
 	return configuration, nil
+}
+
+
+// CreateHostManaged is the management-plane entry point. When a secret is
+ // supplied it fails closed unless Host-backed provisioning is configured;
+ // it never falls back to the Module's legacy credential store.
+func (s *ConfigurationService) CreateHostManaged(
+	ctx context.Context,
+	request CreateConfigurationRequest,
+) (AIConfiguration, error) {
+	if s == nil {
+		return AIConfiguration{}, fmt.Errorf("configuration service must not be nil")
+	}
+	if (len(request.Secret) > 0 || request.CredentialRef != "") && s.credentialProvisioner == nil {
+		return AIConfiguration{}, ErrHostCredentialProvisionerUnavailable
+	}
+	return s.Create(ctx, request)
 }
 
 func (s *ConfigurationService) Select(

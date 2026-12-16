@@ -1081,3 +1081,23 @@ func TestConfigurationServiceSelectEmptyReference(
 		)
 	}
 }
+
+
+func TestCreateHostManagedRejectsLegacyCredentialFallback(t *testing.T) {
+	service := NewConfigurationService(NewMemoryStore(), nil)
+	_, err := service.CreateHostManaged(context.Background(), CreateConfigurationRequest{
+		Name: "managed", Type: "remote", ImplementationRef: "provider",
+		Secret: []byte("must-not-enter-legacy-store"),
+	})
+	if !errors.Is(err, ErrHostCredentialProvisionerUnavailable) {
+		t.Fatalf("error = %v, want ErrHostCredentialProvisionerUnavailable", err)
+	}
+
+	_, err = service.CreateHostManaged(context.Background(), CreateConfigurationRequest{
+		Name: "managed-reference", Type: "remote", ImplementationRef: "provider",
+		CredentialRef: "legacy-or-unverified-reference",
+	})
+	if !errors.Is(err, ErrHostCredentialProvisionerUnavailable) {
+		t.Fatalf("credential-reference error = %v, want ErrHostCredentialProvisionerUnavailable", err)
+	}
+}

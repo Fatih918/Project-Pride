@@ -27,6 +27,7 @@ type CredentialLifecycleGRPCServer struct {
 func NewCredentialLifecycleGRPCServer(
 	service *credentiallifecycle.PayloadService,
 	configurations aimanagement.ConfigurationReader,
+	manager aimanagement.ConfigurationManager,
 	address string,
 	transportCredentials *grpcsecurity.LifecycleTransportCredentials,
 ) (*CredentialLifecycleGRPCServer, error) {
@@ -35,6 +36,9 @@ func NewCredentialLifecycleGRPCServer(
 	}
 	if configurations == nil {
 		return nil, fmt.Errorf("AI configuration reader must not be nil")
+	}
+	if manager == nil {
+		return nil, fmt.Errorf("AI configuration manager must not be nil")
 	}
 	if address == "" {
 		return nil, fmt.Errorf("credential lifecycle address must not be empty")
@@ -62,7 +66,7 @@ func NewCredentialLifecycleGRPCServer(
 		return nil, fmt.Errorf("create Host credential lifecycle handler: %w", err)
 	}
 	credentiallifecyclepb.RegisterCredentialLifecycleServiceServer(grpcServer, handler)
-	aimanagementpb.RegisterManagementControlPlaneServiceServer(grpcServer, aimanagement.NewGRPCServer(configurations))
+	aimanagementpb.RegisterManagementControlPlaneServiceServer(grpcServer, aimanagement.NewGRPCServer(configurations, manager))
 	return &CredentialLifecycleGRPCServer{server: grpcServer, listener: listener}, nil
 }
 
@@ -111,3 +115,4 @@ func (s *CredentialLifecycleGRPCServer) Stop() {
 // read-only management boundary without widening ConfigurationStore writes.
 var _ aimanagement.ConfigurationReader = (*configuration.SQLiteStore)(nil)
 var _ aimanagement.ConfigurationReader = (*configuration.MemoryStore)(nil)
+var _ aimanagement.ConfigurationManager = (*configuration.ConfigurationService)(nil)
