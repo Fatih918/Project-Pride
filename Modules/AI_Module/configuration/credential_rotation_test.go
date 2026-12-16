@@ -33,7 +33,7 @@ func (p *rotationProvisioner) Create(_ context.Context, secret []byte) (string, 
 	p.createCalls++
 	p.secret = append([]byte(nil), secret...)
 	if p.createErr != nil {
-		return "", p.createErr
+		return p.ref, p.createErr
 	}
 	return p.ref, nil
 }
