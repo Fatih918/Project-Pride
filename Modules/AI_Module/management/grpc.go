@@ -29,10 +29,17 @@ type ConfigurationReader interface {
 type GRPCServer struct {
 	aimanagementpb.UnimplementedManagementControlPlaneServiceServer
 	configurations ConfigurationReader
+	manager        ConfigurationManager
 }
 
 func NewGRPCServer(configurations ConfigurationReader) *GRPCServer {
 	return &GRPCServer{configurations: configurations}
+}
+
+// NewGRPCServerWithManager enables the mutation RPCs only when an explicit
+// configuration service is supplied by the composition root.
+func NewGRPCServerWithManager(configurations ConfigurationReader, manager ConfigurationManager) *GRPCServer {
+	return &GRPCServer{configurations: configurations, manager: manager}
 }
 
 func (s *GRPCServer) GetProtocolInfo(
