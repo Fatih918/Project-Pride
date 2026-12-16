@@ -26,7 +26,7 @@ type CredentialLifecycleGRPCServer struct {
 // exact Host SPIFFE identity policy cannot be bypassed by a second endpoint.
 func NewCredentialLifecycleGRPCServer(
 	service *credentiallifecycle.PayloadService,
-	configurations management.ConfigurationReader,
+	configurations aimanagement.ConfigurationReader,
 	address string,
 	transportCredentials *grpcsecurity.LifecycleTransportCredentials,
 ) (*CredentialLifecycleGRPCServer, error) {
@@ -109,5 +109,5 @@ func (s *CredentialLifecycleGRPCServer) Stop() {
 
 // Ensure the concrete SQLite and memory stores remain usable through the
 // read-only management boundary without widening ConfigurationStore writes.
-var _ management.ConfigurationReader = (*configuration.SQLiteStore)(nil)
-var _ management.ConfigurationReader = (*configuration.MemoryStore)(nil)
+var _ aiaimanagement.ConfigurationReader = (*configuration.SQLiteStore)(nil)
+var _ aiaimanagement.ConfigurationReader = (*configuration.MemoryStore)(nil)
