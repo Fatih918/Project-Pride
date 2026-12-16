@@ -108,7 +108,40 @@ func TestCreateConfigurationRejectsLocalCredential(t *testing.T) {
 
 func TestSelectConfigurationChangesActiveConfiguration(t *testing.T) {
 	server, store, _ := newMutationServer()
-	first, err := store.CreateAndReturnForTest(context.Background(), configuration.AIConfiguration{})
-	_ = first
-	_ = err
+	created, err := server.CreateConfiguration(context.Background(), &aimanagementpb.CreateConfigurationRequest{
+		Name: "Local model",
+		Type: "local",
+		ImplementationRef: "ollama",
+		ConnectionParameters: map[string]string{"model": "qwen3:1.7b"},
+	})
+	if err != nil {
+		t.Fatalf("CreateConfiguration() error = %v", err)
+	}
+	ref := created.GetConfiguration().GetConfigurationRef()
+	selected, err := server.SelectConfiguration(context.Background(), &aimanagementpb.SelectConfigurationRequest{
+		ConfigurationRef: ref,
+	})
+	if err != nil {
+		t.Fatalf("SelectConfiguration() error = %v", err)
+	}
+	if selected.GetConfiguration() == nil || !selected.GetConfiguration().GetEnabled() {
+		t.Fatalf("selected metadata is not enabled: %#v", selected.GetConfiguration())
+	}
+	active, err := store.GetActive(context.Background())
+	if err != nil {
+		t.Fatalf("GetActive() error = %v", err)
+	}
+	if active.Ref != ref {
+		t.Fatalf("active ref = %q, want %q", active.Ref, ref)
+	}
+}
+
+func TestMutationRPCsFailClosedWithoutManager(t *testing.T) {
+	server := NewGRPCServer(configuration.NewMemoryStore())
+	if _, err := server.CreateConfiguration(context.Background(), &aimanagementpb.CreateConfigurationRequest{}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("CreateConfiguration status = %v, want Unavailable", status.Code(err))
+	}
+	if _, err := server.SelectConfiguration(context.Background(), &aimanagementpb.SelectConfigurationRequest{ConfigurationRef: "ref"}); status.Code(err) != codes.Unavailable {
+		t.Fatalf("SelectConfiguration status = %v, want Unavailable", status.Code(err))
+	}
 }
