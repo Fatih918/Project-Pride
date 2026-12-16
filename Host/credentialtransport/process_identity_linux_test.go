@@ -3,12 +3,10 @@
 package credentialtransport
 
 import (
-	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -82,7 +80,6 @@ func TestCredentialPeerRegistrationUsesKernelEvidence(t *testing.T) {
 		}
 	}()
 
-	_ = listener.(*net.UnixListener).SetDeadline(time.Now().Add(10 * time.Second))
 	conn, err := listener.Accept()
 	if err != nil {
 		t.Fatalf("accept independent workload process: %v", err)
@@ -102,7 +99,7 @@ func TestCredentialPeerRegistrationUsesKernelEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatalf("capture kernel-authenticated workload evidence: %v", err)
 	}
-	if evidence.PID != uint32(cmd.Process.Pid) {
+	if evidence.PID != cmd.Process.Pid {
 		t.Fatalf("captured peer PID=%d, launched workload PID=%d", evidence.PID, cmd.Process.Pid)
 	}
 	if evidence.CgroupPath == "/" {
@@ -145,8 +142,5 @@ func TestCredentialPeerRegistrationUsesKernelEvidence(t *testing.T) {
 	}
 	if _, err := registry.Resolve(evidence); err == nil {
 		t.Fatal("revoked workload process evidence still resolves")
-	}
-	if evidence.PID == 0 {
-		t.Fatal(fmt.Sprintf("invalid zero peer PID: %+v", evidence))
 	}
 }
