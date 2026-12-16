@@ -33,6 +33,7 @@ func (s *GRPCServer) CreateConfiguration(
 	if req == nil {
 		return nil, status.Error(codes.InvalidArgument, "configuration create request is invalid")
 	}
+	defer clear(req.Secret)
 	createRequest, err := validatedCreateRequest(req)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
