@@ -2,7 +2,6 @@ package management
 
 import (
 	"context"
-	"encoding/base64"
 	"testing"
 
 	"pride-ai-module/configuration"
@@ -167,28 +166,3 @@ func TestReadOnlyManagementRejectsInvalidRequestsAndUnavailableStore(t *testing.
 	}
 }
 
-func TestDecodeContinuationTokenRejectsEmptyDecodedReference(t *testing.T) {
-	token := base64.RawURLEncoding.EncodeToString(nil)
-	if token != "" {
-		t.Fatalf("empty raw URL token = %q, want empty", token)
-	}
-}
-
-func containsBytes(haystack, needle []byte) bool {
-	if len(needle) == 0 || len(needle) > len(haystack) {
-		return false
-	}
-	for i := 0; i <= len(haystack)-len(needle); i++ {
-		match := true
-		for j := range needle {
-			if haystack[i+j] != needle[j] {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
-		}
-	}
-	return false
-}
