@@ -39,6 +39,9 @@ func TestCredentialLifecycleGRPCServerRequiresPolicyIssuedMTLSCredentials(t *tes
 	if _, err := NewCredentialLifecycleGRPCServer(service, nil, manager, "127.0.0.1:0", nil); err == nil {
 		t.Fatal("server unexpectedly accepted missing configuration reader")
 	}
+	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, nil, "127.0.0.1:0", nil); err == nil {
+		t.Fatal("server unexpectedly accepted missing configuration manager")
+	}
 	if _, err := NewCredentialLifecycleGRPCServer(service, configurations, manager, "127.0.0.1:0", &grpcsecurity.LifecycleTransportCredentials{}); err == nil {
 		t.Fatal("server unexpectedly accepted a zero-value transport policy")
 	}
