@@ -6,9 +6,9 @@ import (
 	"net"
 
 	credentiallifecycle "pride-ai-module/credentiallifecycle"
-	credentiallifecyclepb "pride-ai-module/pride/credentials/v1"
 	aimanagement "pride-ai-module/management"
 	aimanagementpb "pride-ai-module/pride/ai/management/v1"
+	credentiallifecyclepb "pride-ai-module/pride/credentials/v1"
 
 	"google.golang.org/grpc"
 	grpcsecurity "pride-ai-module/transport/grpc"
