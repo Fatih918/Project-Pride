@@ -10,17 +10,18 @@ option go_package = "pride-ai-module/pride/ai/management/v1;aimanagementpb";
 service ManagementControlPlaneService {
   // Returns non-secret protocol metadata for compatibility negotiation.
   rpc GetProtocolInfo(GetProtocolInfoRequest) returns (GetProtocolInfoResponse);
-
-  // Lists configuration metadata in stable reference order. Secret material
-  // and arbitrary connection parameters are deliberately excluded.
+  // Lists configuration metadata in stable reference order.
   rpc ListConfigurations(ListConfigurationsRequest) returns (ListConfigurationsResponse);
-
   // Returns metadata for one configuration reference, never provider secrets.
   rpc GetConfiguration(GetConfigurationRequest) returns (GetConfigurationResponse);
+  // Creates a disabled configuration. Secret bytes are accepted only over the
+  // private mTLS control plane and are provisioned through Host authority.
+  rpc CreateConfiguration(CreateConfigurationRequest) returns (CreateConfigurationResponse);
+  // Selects an existing configuration as the single active configuration.
+  rpc SelectConfiguration(SelectConfigurationRequest) returns (SelectConfigurationResponse);
 }
 
 message GetProtocolInfoRequest {}
-
 message GetProtocolInfoResponse {
   string service_name = 1;
   string contract_version = 2;
@@ -32,19 +33,28 @@ message ListConfigurationsRequest {
   // Opaque continuation token returned by the previous page.
   string page_token = 2;
 }
-
 message ListConfigurationsResponse {
   repeated ConfigurationMetadata configurations = 1;
   string next_page_token = 2;
 }
+message GetConfigurationRequest { string configuration_ref = 1; }
+message GetConfigurationResponse { ConfigurationMetadata configuration = 1; }
 
-message GetConfigurationRequest {
-  string configuration_ref = 1;
+// Create accepts only the currently supported non-secret configuration
+// parameters. Provider secrets must use secret or an existing opaque ref;
+// they must never be embedded in configuration_parameters.
+message CreateConfigurationRequest {
+  string name = 1;
+  string type = 2;
+  string implementation_ref = 3;
+  map<string, string> connection_parameters = 4;
+  string credential_ref = 5;
+  bytes secret = 6;
 }
+message CreateConfigurationResponse { ConfigurationMetadata configuration = 1; }
 
-message GetConfigurationResponse {
-  ConfigurationMetadata configuration = 1;
-}
+message SelectConfigurationRequest { string configuration_ref = 1; }
+message SelectConfigurationResponse { ConfigurationMetadata configuration = 1; }
 
 // ConfigurationMetadata is intentionally an allow-list. Do not add arbitrary
 // connection parameters or credential payload fields to this message.
