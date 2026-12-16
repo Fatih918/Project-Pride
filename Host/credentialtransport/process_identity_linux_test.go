@@ -3,8 +3,9 @@
 package credentialtransport
 
 import (
-	"net"
+	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,7 +36,7 @@ func TestCredentialPeerProcessHelper(t *testing.T) {
 		t.Fatalf("helper signal readiness: %v", err)
 	}
 	reply := make([]byte, 2)
-	if _, err := conn.Read(reply); err != nil {
+	if _, err := io.ReadFull(conn, reply); err != nil {
 		t.Fatalf("helper receive acknowledgement: %v", err)
 	}
 	if string(reply) != "ok" {
